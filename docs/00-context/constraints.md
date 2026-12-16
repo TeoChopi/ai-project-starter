@@ -1,9 +1,9 @@
 ---
-status: draft
+status: approved
 version: 0.1
 owner: ""
-approved_by: ""
-approved_at: ""
+approved_by: "TeoChopi"
+approved_at: "2026-12-16"
 approval_ref: ""
 ---
 # Restricciones y preferencias
