@@ -4,6 +4,7 @@ Qué leer y cuándo. Carga solo lo que la tarea necesita: más contexto no es me
 
 | Necesito… | Lee | Cuándo |
 |---|---|---|
+| Aprender a usar el sistema (personas) | `guia/README.md` | Antes de empezar, o si te pierdes |
 | Entender el proyecto | `00-context/project-brief.md`, `00-context/glossary.md` | Primera sesión, o si un término no está claro |
 | Saber qué está fuera de juego | `00-context/constraints.md` | Antes de proponer tecnología, coste o plazos |
 | Usuarios y problemas | `01-discovery/personas.md`, `01-discovery/user-journeys.md` | Al especificar una funcionalidad |

@@ -8,6 +8,8 @@ _Describe en 2 o 3 frases qué problema resuelve, para quién y en qué platafor
 
 ---
 
+> 📘 ¿Primera vez con este sistema? Empieza por la [guía paso a paso](docs/guia/README.md): conceptos, instalación y un tutorial completo.
+
 ## Antes de empezar: configuración pendiente
 
 Marca cada punto cuando lo hayas hecho. Los detalles, pantalla a pantalla, están en `docs/07-operations/repository-setup.md`.

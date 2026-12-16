@@ -19,6 +19,9 @@ python3 evals/run_evals.py --live --runs 3     # si cambiaste AGENTS.md, skills,
 
 ## Reglas
 
+- Si una PR cambia el flujo, un comando o un mensaje del sistema, actualiza el capítulo de `docs/guia/` que lo explica, con salidas reales (genera un proyecto de prueba con Copier y copia lo que sale). CI comprueba los enlaces con `aps.py links`.
+- Antes de publicar, renderiza los diagramas Mermaid de la guía y míralos: si un diagrama no se lee a tamaño normal, divídelo.
+
 - Cada regla nueva de `AGENTS.md` marcada con 🔒 necesita su control (permiso, hook o CI) y una prueba negativa en `scripts/tests/`.
 - Cada riesgo nuevo de agentes merece un escenario en `evals/scenarios/`.
 - Deja que Dependabot actualice los SHA de las acciones; revisa sus PR como cualquier cambio en `.github/`.

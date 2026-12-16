@@ -17,6 +17,15 @@ Rediseño a partir de la auditoría de la v1 (hallazgos C1–C4, A1–A9, M1–M
 - Evals de guardarraíles (6 escenarios, pass^N) y 79 tests del sistema, incluidas 17 vías de escape cerradas tras una revisión adversarial.
 - Copier para generar proyectos y recibir actualizaciones.
 
+### Añadido (guía)
+- `docs/guia/`: guía didáctica con diagramas (conceptos, instalación desde cero y tutorial completo con Rafal Running) y salidas reales.
+- `aps.py links` y paso de CI que comprueba enlaces y anclas de la documentación.
+- Convención `evidence/<TASK-ID>/` para los ficheros de evidencia.
+
+### Corregido (guía)
+- Las filas de ejemplo de la plantilla ya no ocupan IDs de requisito (la primera spec de un proyecto puede usar `FR-001`).
+- La evidencia de revisión puede citar una rama o PR sin que el validador la busque como fichero.
+
 ### Cambiado
 - README separado: el de la plantilla vive en `.github/README.md` (GitHub lo muestra y Copier no lo copia); cada proyecto recibe un README propio con su nombre, explicado paso a paso. Guía de configuración del repositorio reescrita para perfiles junior.
 - `AGENTS.md` reescrito como constitución con reglas marcadas 🔒 cuando se imponen.
