@@ -198,3 +198,21 @@ class GlobTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LinksTest(unittest.TestCase):
+    def test_slug_and_broken_links(self):
+        import tempfile
+        from apslib import links
+        self.assertEqual(links.github_slug("1.4 Vocabulario básico"), "14-vocabulario-básico")
+        self.assertEqual(links.github_slug("Paso 7 · 🚦 Pasar TASK-001 a `ready`"), "paso-7---pasar-task-001-a-ready")
+        d = Path(tempfile.mkdtemp())
+        (d / "docs/guia").mkdir(parents=True)
+        (d / "docs/guia/a.md").write_text("# Título\n[ok](b.md#sección) [roto](c.md) [ancla](b.md#no-existe) [web](https://x.example)\n")
+        (d / "docs/guia/b.md").write_text("## Sección\n")
+        problems = links.check(d, ["docs/guia/*.md"])
+        self.assertEqual(len(problems), 2, problems)
+
+    def test_repository_docs_have_no_broken_links(self):
+        from apslib import links
+        self.assertEqual(links.check(REPO), [])

@@ -38,6 +38,8 @@ jobs:
         run: python evals/run_evals.py --selftest
       - name: Validar el proyecto
         run: python scripts/aps.py validate
+      - name: Enlaces de la documentación
+        run: python scripts/aps.py links
       - name: Validar el ejemplo
         run: python scripts/aps.py --root examples/rafal-running validate
       - name: Trazabilidad y exportación
