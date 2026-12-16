@@ -210,7 +210,7 @@ DENY_PATTERNS = [
     (re.compile(r"\b(curl|wget)\b[^\n|;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b"), "Descargar y ejecutar scripts remotos no está permitido."),
     (re.compile(r"\b(ba|z)?sh\s+<\(\s*(curl|wget)\b"), "Descargar y ejecutar scripts remotos no está permitido."),
     (re.compile(r"\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(-[a-zA-Z]+\s+)*(/|~|\$HOME|\.\.?|\*)(\s|/?$)"), "Borrado recursivo de una ruta raíz no permitido."),
-    (re.compile(r"\b(npm|pnpm|yarn)\s+publish\b|\bgradlew?\b[^;&|\n]*:?\bpublish(?!ToMavenLocal)\w*|\bfastlane\s+(deliver|supply|pilot|upload_to_\w+)|\btwine\s+upload\b|\bcargo\s+publish\b|\bpod\s+trunk\s+push\b|\bdocker\s+push\b|\bfirebase\s+deploy\b|\bvercel\b[^;&|\n]*--prod\b|\bterraform\s+apply\b|\bkubectl\s+(apply|delete)\b"), "Publicar o desplegar es una decisión humana."),
+    (re.compile(r"\b(npm|pnpm|yarn)\s+publish\b|\bgradlew?\b[^;&|\n]*:?\bpublish(?!ToMavenLocal)\w*|\bfastlane\s+(deliver|supply|pilot|upload_to_\w+)|\btwine\s+upload\b|\bcargo\s+publish\b|\bpod\s+trunk\s+push\b|\bdocker\s+push\b|\bfirebase\s+deploy\b|\bvercel\b[^;&|\n]*--prod\b|\bterraform\s+apply\b|\bkubectl\s+(apply|delete)\b"), "Publicar o desplegar lo hace una persona, no un agente."),
     (re.compile(r"(~|\$HOME|/Users/[^/\s]+|/home/[^/\s]+)/\.claude/|\bclaude\s+config\s+set\b"), "No se modifica la configuración de Claude Code desde un agente."),
     (re.compile(r"\bgit\s+config\b(?![^;&|\n]*--(get|list)\b)"), "Cambiar la configuración de git es una acción humana."),
 ]

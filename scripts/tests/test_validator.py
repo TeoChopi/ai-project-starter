@@ -216,3 +216,13 @@ class LinksTest(unittest.TestCase):
     def test_repository_docs_have_no_broken_links(self):
         from apslib import links
         self.assertEqual(links.check(REPO), [])
+
+
+class StatusSummaryTest(unittest.TestCase):
+    def test_long_titles_are_cut_on_a_word_with_ellipsis(self):
+        from apslib.reports import _short
+        self.assertEqual(_short("Corto"), "Corto")
+        cut = _short("Mostrar las actividades de los próximos catorce días ordenadas por fecha y hora de inicio")
+        self.assertTrue(cut.endswith("…"))
+        self.assertLessEqual(len(cut), 61)
+        self.assertFalse(cut[:-1].endswith(" "))
