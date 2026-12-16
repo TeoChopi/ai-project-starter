@@ -1,0 +1,38 @@
+{
+  "$schema": "../../../../../schemas/task.schema.json",
+  "schema_version": 2,
+  "id": "RR-002",
+  "epic_id": "EP-001",
+  "spec_id": "SPEC-001",
+  "title": "Escribir los tests de aceptación de la lista del calendario",
+  "type": "test",
+  "status": "backlog",
+  "priority": "high",
+  "risk": "low",
+  "description": "Tests de aceptación de AC-001 y AC-002 antes de implementar. Quedarán en locked_paths de la tarea de implementación. Fuera de alcance: UI final y sincronización.",
+  "user_story": null,
+  "requirement_ids": ["FR-001"],
+  "dependency_ids": ["RR-001"],
+  "affected_components": ["calendar-domain"],
+  "acceptance_criteria": [
+    {"id": "AC-001", "given": "3 actividades en 14 días y 1 en el día 20", "when": "se obtiene la lista", "then": "devuelve 3 ordenadas por fecha y hora", "test_ids": ["CalendarListTest.devuelveSoloProximos14Dias"]},
+    {"id": "AC-002", "given": "ninguna actividad en 14 días", "when": "se obtiene la lista", "then": "devuelve el estado vacío", "test_ids": ["CalendarListTest.estadoVacio"]}
+  ],
+  "test_plan": ["Tests unitarios en commonTest con reloj fijo y datos sintéticos.", "Los tests deben fallar antes de implementar (rojo)."],
+  "estimation": {"points": null, "t_shirt": "S"},
+  "execution": {
+    "agent_role": "qa",
+    "instructions": "Escribe solo los tests indicados, con datos sintéticos y reloj inyectado. No implementes la lógica.",
+    "allowed_scope": ["shared/src/commonTest/kotlin/calendar/**"],
+    "forbidden_scope": ["shared/src/commonMain/**", "Cambios de UI"],
+    "locked_paths": [],
+    "max_files_changed": 3
+  },
+  "definition_of_done": ["Tests en rojo por el motivo esperado (evidencia).", "Revisión code-reviewer registrada.", "Aprobación humana (gate=done)."],
+  "evidence": [],
+  "owner": null,
+  "branch": null,
+  "pr": null,
+  "labels": ["rafal-running", "tests-first"],
+  "notes": "Ejemplo hipotético."
+}

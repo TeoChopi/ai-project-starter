@@ -1,3 +1,11 @@
+---
+status: draft
+version: 0.1
+owner: ""
+approved_by: ""
+approved_at: ""
+approval_ref: ""
+---
 # Módulos y componentes
 
 | ID | Módulo | Responsabilidad | Depende de | Expone | No debe conocer |

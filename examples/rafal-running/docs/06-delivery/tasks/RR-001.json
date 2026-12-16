@@ -1,4 +1,5 @@
 {
+  "schema_version": 2,
   "id": "RR-001",
   "epic_id": "EP-001",
   "title": "Definir las necesidades del calendario de actividades",
@@ -37,7 +38,7 @@
     "t_shirt": "S"
   },
   "execution": {
-    "agent_role": "Product Analyst",
+    "agent_role": "product-analyst",
     "instructions": "Realiza descubrimiento y documenta necesidades. No programes ni diseñes una solución definitiva sin validar el proceso actual.",
     "allowed_scope": [
       "Entrevistas o preguntas acordadas",
@@ -59,5 +60,7 @@
     "rafal-running",
     "discovery"
   ],
-  "notes": "Ejemplo hipotético. No está aprobado por el club ni debe pasar a ready sin validación."
+  "notes": "Ejemplo hipotético. No está aprobado por el club ni debe pasar a ready sin validación.",
+  "risk": "medium",
+  "evidence": []
 }

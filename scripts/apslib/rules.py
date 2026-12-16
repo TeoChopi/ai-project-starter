@@ -63,9 +63,16 @@ def lint_instructions(text: str) -> Report:
     return rep
 
 
+BUNDLED_SCHEMAS = Path(__file__).resolve().parents[2] / "schemas"
+
+
 def _schema(project: Project, name: str) -> Optional[dict]:
-    p = project.root / "schemas" / name
-    return schema_mod.load_schema(p) if p.exists() else None
+    """Esquema del proyecto o, si no existe, el que acompaña a los scripts (nunca se omite)."""
+    for base in (project.root / "schemas", BUNDLED_SCHEMAS):
+        p = base / name
+        if p.exists():
+            return schema_mod.load_schema(p)
+    return None
 
 
 def find_cycle(graph: Dict[str, List[str]]) -> Optional[List[str]]:

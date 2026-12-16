@@ -1,10 +1,7 @@
-# Tareas individuales
+# Tareas transversales
 
-- Un archivo JSON por tarea.
-- El nombre del archivo debe coincidir con el ID: `TASK-001.json`.
-- Copia `TASK-000-template.json` y completa todos los campos.
-- Usa IDs estables; no reutilices IDs borrados.
-- Mantén los criterios de aceptación comprobables y sin ambigüedades.
-- Las dependencias se expresan mediante IDs de otras tareas.
-- No pongas secretos ni datos personales reales.
-- El script `scripts/build_backlog.py` consolida y valida los archivos.
+- Un JSON por tarea; el nombre del fichero es su ID (`TASK-001.json`).
+- Créalas con `python3 scripts/aps.py new-task --epic EP-### --title "…"`: nacen en `backlog`.
+- IDs estables; no reutilices IDs borrados.
+- Las tareas de una funcionalidad van en `specs/NNN-slug/tasks/`.
+- Sin secretos ni datos personales reales.

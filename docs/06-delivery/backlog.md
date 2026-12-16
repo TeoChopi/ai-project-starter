@@ -1,32 +1,29 @@
 # Backlog
 
-Los archivos JSON de `tasks/` son el registro individual de tareas. `epics.json` contiene las épicas. No mantengas una segunda copia manual de las tareas en este Markdown.
+Las tareas JSON son la única fuente del backlog; no mantengas copias manuales en Markdown.
 
-## Épicas
+- Épicas: `docs/06-delivery/epics.json` (esquema `schemas/epics.schema.json`).
+- Tareas transversales (infraestructura, chores): `docs/06-delivery/tasks/`.
+- Tareas de una funcionalidad: `specs/NNN-slug/tasks/`.
+- Esquema de tarea: `schemas/task.schema.json`. Plantilla: `tasks/TASK-000-template.json`.
 
-Edita `epics.json` para crear o actualizar épicas.
-
-## Tareas
-
-Crea un archivo JSON por tarea en `tasks/`, siguiendo `task.schema.json` y `tasks/TASK-000-template.json`.
-
-## Validación y exportación
-
-Desde la raíz del repositorio:
+## Comandos
 
 ```bash
-python3 scripts/build_backlog.py
+python3 scripts/aps.py new-task --epic EP-001 --title "…" [--spec SPEC-001]   # nace en backlog
+python3 scripts/aps.py validate          # esquemas, reglas, definición de ready/done, inyección
+python3 scripts/aps.py status --write    # tablero en PROGRESS.md
+python3 scripts/aps.py trace             # build/traceability.md (requisito → tarea → evidencia)
+python3 scripts/aps.py export            # build/backlog.json y build/backlog.csv (CSV a prueba de fórmulas)
 ```
 
-El script verifica campos básicos, IDs únicos, referencias a épicas, dependencias existentes y ciclos. Después genera `build/backlog.json` y `build/backlog.csv`.
+## Quién escribe qué
 
-## Condición de entrada a `ready`
+| Campo | Agente | Persona |
+|---|---|---|
+| Crear tarea en `backlog`/`needs_definition` | Sí (planner) | Sí |
+| Pasar a `ready` y a `done`, `approvals` | No 🔒 | Sí |
+| Alcance de una tarea aprobada (criterios, pruebas, `allowed_scope`, `locked_paths`) | No 🔒 | Sí |
+| `status` entre estados de trabajo, `evidence`, `branch`, `pr`, `notes` | Sí | Sí |
 
-Una tarea solo puede estar `ready` si:
-
-- el objetivo y el alcance están claros;
-- los requisitos relacionados existen;
-- las dependencias están resueltas o no existen;
-- los criterios de aceptación son verificables;
-- hay un plan de pruebas;
-- no requiere una decisión pendiente que la bloquee.
+La definición de ready y de done está en `docs/WORKFLOW.md` y la comprueba `aps validate`.

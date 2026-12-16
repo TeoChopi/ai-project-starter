@@ -1,3 +1,11 @@
+---
+status: draft
+version: 0.1
+owner: ""
+approved_by: ""
+approved_at: ""
+approval_ref: ""
+---
 # Seguridad y privacidad
 
 > Documento de análisis técnico; no constituye por sí mismo una certificación ni una opinión legal.

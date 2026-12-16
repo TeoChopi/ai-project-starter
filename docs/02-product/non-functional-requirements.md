@@ -1,3 +1,11 @@
+---
+status: draft
+version: 0.1
+owner: ""
+approved_by: ""
+approved_at: ""
+approval_ref: ""
+---
 # Requisitos no funcionales
 
 Define objetivos medibles cuando sea posible. Evita expresiones vagas como «rápido», «seguro» o «escalable» sin umbrales o escenarios.

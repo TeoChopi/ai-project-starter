@@ -1,5 +1,7 @@
 # ADR-XXXX: [Título de la decisión]
 
+> Numeración: `python3 scripts/aps.py next-id ADR`. Un agente puede proponer un ADR (estado propuesta); aceptarlo es una decisión humana.
+
 - Estado: propuesta / aceptada / rechazada / sustituida
 - Fecha: AAAA-MM-DD
 - Responsables:

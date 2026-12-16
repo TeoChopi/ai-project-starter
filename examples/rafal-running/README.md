@@ -1,13 +1,12 @@
 # Ejemplo: Rafal Running
 
-Este ejemplo muestra cómo rellenar la plantilla con una idea de aplicación para un club de running.
+Proyecto de ejemplo con la estructura v2: brief, una épica, una spike de descubrimiento (RR-001), una spec en EARS (SPEC-001) y una tarea de tests de aceptación escrita antes de implementar (RR-002).
 
-**Importante:** es un ejemplo de trabajo, no una definición validada por el club. Las funciones, usuarios, permisos y prioridades deben confirmarse con sus responsables y miembros.
+**Importante:** son hipótesis para demostrar el formato, no decisiones del club. Nada está aprobado.
 
-Para iniciar un proyecto real:
+```bash
+python3 scripts/aps.py --root examples/rafal-running validate
+python3 scripts/aps.py --root examples/rafal-running trace --out /tmp/trace.md
+```
 
-1. Copia `examples/rafal-running/project-brief.md` a `docs/00-context/project-brief.md`.
-2. Sustituye las hipótesis por información confirmada.
-3. Completa objetivos y restricciones.
-4. Ejecuta el prompt de Product Analyst.
-5. No utilices la tarea de ejemplo como tarea `ready` sin validar previamente requisitos y arquitectura.
+Lo valida CI en cada cambio, así que el ejemplo no se queda desactualizado.

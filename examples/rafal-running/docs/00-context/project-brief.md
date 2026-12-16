@@ -1,6 +1,13 @@
+---
+status: draft
+version: 0.1
+owner: ""
+approved_by: ""
+approved_at: ""
+---
 # Project Brief — Rafal Running
 
-> Estado: ejemplo / hipótesis sin validar. No representa decisiones oficiales del club.
+> Ejemplo: hipótesis sin validar. No representa decisiones oficiales del club.
 
 ## 1. Descripción provisional
 

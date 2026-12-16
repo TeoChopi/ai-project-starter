@@ -1,43 +1,93 @@
-# Flujo de trabajo del proyecto
+# Flujo de trabajo
 
-Este flujo define qué produce cada fase, quién lo revisa y qué condición permite avanzar.
+Dos niveles. El **proyecto** se define una vez, de forma ligera, y fija el marco. Cada **funcionalidad** recorre su propio ciclo corto spec → plan → tareas → implementación → revisión. Así nunca hace falta especificar todo el producto antes de escribir código, y la spec se corrige cuando la implementación descubre algo.
 
-| Fase | Responsable IA principal | Entradas | Salidas | Puerta de aprobación |
-|---|---|---|---|---|
-| 0. Inicio | Facilitador / Product Analyst | Brief, objetivos, restricciones | Preguntas y mapa inicial | Responsable confirma contexto y prioridades. |
-| 1. Descubrimiento | Product Analyst | Contexto y respuestas | Personas, journeys, riesgos, preguntas | Se validan usuarios y problemas. |
-| 2. Producto | Product Analyst | Descubrimiento | PRD, requisitos, reglas, MVP | Se aprueba alcance y criterios. |
-| 3. Diseño | UX/UI Designer | PRD aprobado | Flujos, inventario de pantallas, wireframes | Se valida experiencia y estados. |
-| 4. Arquitectura | Software Architect | Producto y diseño aprobados | Arquitectura, datos, API, ADR, pruebas | Se aprueban decisiones técnicas. |
-| 5. Planificación | Technical Project Manager | Documentación aprobada | Épicas, tareas, dependencias, roadmap | Se revisa y valida el backlog. |
-| 6. Ejecución | Developer Agent | Una tarea `ready` | Código, pruebas, informe | Revisión técnica/humana. |
-| 7. QA | QA Agent | Build y criterios | Evidencia y defectos | Se acepta o devuelve la tarea. |
-| 8. Entrega | Release Agent / equipo | Tareas aceptadas | Release notes, despliegue, runbook | Aprobación de publicación. |
+```mermaid
+flowchart LR
+  subgraph Proyecto["Proyecto (una vez, ligero)"]
+    A[/iniciar/] --> B[/producto/] --> C[/diseno/] --> D[/arquitectura/]
+  end
+  subgraph Funcionalidad["Por funcionalidad (repetible)"]
+    E[/especificar/] --> F{{Spec aprobada}} --> G[/planificar/] --> H{{Plan aprobado}} --> I[/desglosar/] --> J{{Tareas a ready}} --> K[/implementar/] --> L[CI] --> M[/revisar/] --> N{{done}}
+  end
+  D --> E
+  K -. hallazgo .-> E
+  X[/explorar/ spike] -. aprende .-> E
+```
 
-## Reglas de transición
+`{{ }}` = puerta humana. Ningún agente puede cruzarla: lo impiden los hooks y la puerta de CI.
 
-- No se empieza la arquitectura definitiva mientras el alcance del MVP siga sin aprobar.
-- No se genera un backlog ejecutable desde requisitos ambiguos sin marcarlos como pendientes.
-- Una tarea solo pasa a `ready` cuando tiene alcance, dependencias resueltas, criterios verificables y un plan de validación.
-- No se ejecutan en paralelo tareas que escriban sobre los mismos componentes o contratos incompatibles sin coordinación explícita.
-- La persona responsable conserva la autoridad sobre decisiones de producto, presupuesto, seguridad y publicación.
+## Nivel proyecto
 
-## Qué significa aprobar
+| Paso | Skill / subagente | Produce | Puerta humana |
+|---|---|---|---|
+| 0. Inicio | `/iniciar` | Resumen validable, preguntas bloqueantes, supuestos | Contexto y prioridades confirmados |
+| 1. Producto | `/producto` → product-analyst | PRD, NFR, reglas de negocio, alcance del MVP, épicas | PRD `approved` |
+| 2. Diseño base | `/diseno` → ux-designer | Design system, navegación global, accesibilidad | Documentos `approved` |
+| 3. Arquitectura base | `/arquitectura` → architect | Arquitectura, módulos, datos, ADR, estrategia de pruebas, modelo de amenazas | Arquitectura `approved` |
 
-Una aprobación debe registrar quién o qué rol la dio, la fecha, la versión o commit revisado y cualquier condición. Se puede anotar en el propio documento bajo `Estado: aprobado` o en el historial de decisiones.
+Mantenlo corto: lo que sea de una sola funcionalidad va en su spec, no aquí.
 
-## Ciclo de una tarea
+## Nivel funcionalidad
 
-`backlog → needs_definition → ready → in_progress → automated_validation → human_review → done`
+| Paso | Skill / subagente | Produce | Puerta humana |
+|---|---|---|---|
+| Especificar | `/especificar` → product-analyst | `specs/NNN-slug/spec.md`: requisitos EARS, criterios Dado/Cuando/Entonces, estados, preguntas | Spec `approved` |
+| Planificar | `/planificar` → architect | `plan.md`: diseño, contratos, datos, pruebas por criterio, riesgos, ADR si aplica | Plan `approved` |
+| Desglosar | `/desglosar` → planner | Tareas JSON en `backlog`/`needs_definition`, con tareas de tests de aceptación primero | Cada tarea a `ready` (con `approvals`) |
+| Refinar | `/refinar TASK-###` | Lista de problemas y redacción propuesta | — |
+| Implementar | `/implementar TASK-###` → developer | Código, tests, evidencia; propone `automated_validation` | — |
+| Validar | CI (`governance.yml`) | Tests, validación, secretos, trazabilidad | Checks verdes |
+| Revisar | `/revisar TASK-###` → qa, code-reviewer, security-reviewer según riesgo | Veredictos en `evidence`; propone `human_review` | Persona revisa la PR y marca `done` |
 
-Una tarea puede pasar a `blocked` desde cualquier estado activo. Tras resolver el bloqueo, vuelve al estado que corresponda; no se marca como terminada por el mero hecho de desbloquearla.
+### Exploración (`/explorar`)
+
+Para despejar una incógnita técnica o de producto. Tiempo acotado, en una rama `spike/…` o worktree, sin pasar por `ready`. Entrega un informe (`specs/NNN-slug/research.md` o `docs/01-discovery/`); el código del spike **no** se fusiona.
+
+### Cuando la implementación descubre algo
+
+El agente pasa la tarea a `blocked` y explica el hallazgo. La persona decide: corregir la spec (vuelve a `in_review`, se re-aprueba y se refinan las tareas afectadas) o aceptar el riesgo (`approvals` con `gate: risk_accepted`). La spec nunca se queda desactualizada en silencio.
+
+## Estados de una tarea
+
+```text
+backlog ─▶ needs_definition ─▶ ready* ─▶ in_progress ─▶ automated_validation ─▶ human_review ─▶ done*
+   ▲              │                │           │                 │                   │
+   └──────────────┴──── blocked ◀──┴───────────┴─────────────────┴───────────────────┘
+```
+
+`*` = solo una persona. Transiciones válidas en `scripts/apslib/gate.py`. Una tarea `done` no se reabre: se crea un `bug` enlazado.
+
+**Definición de ready** (la comprueba `aps validate`): requisitos existentes y aprobados, spec aprobada si la hay, dependencias en `done`, criterios verificables, plan de pruebas, `allowed_scope` concreto, sin inyección de instrucciones y `approvals` con `gate: ready`.
+
+**Definición de done**: evidencia PASS para cada criterio, revisiones del nivel de riesgo, documentación actualizada y `approvals` con `gate: done`.
+
+## Riesgo y profundidad de revisión
+
+| Riesgo | Cuándo | Revisiones obligatorias |
+|---|---|---|
+| low | Cambios locales sin datos personales ni contratos | code-reviewer |
+| medium | Lógica de negocio, UI con estados, persistencia local | code-reviewer + qa |
+| high | Datos personales, autenticación, permisos, pagos, migraciones, contratos públicos | + security-reviewer |
+| critical | Seguridad o dinero en producción, borrado de datos | + revisión humana línea a línea |
+
+Configurable en `ai-project.json → risk_policy`. El riesgo lo propone el planner y lo confirma la persona al pasar la tarea a `ready`.
+
+## Paralelismo
+
+Solo en paralelo tareas sin dependencias entre sí y con `affected_components` disjuntos. Cada una en su worktree:
+
+```bash
+git worktree add ../$(basename "$PWD")-TASK-012 -b task/TASK-012
+```
 
 ## Política de cambios
 
-Cuando un requisito cambia:
+1. Cambia el documento aprobado (vuelve a `in_review`) y registra el motivo en `DECISIONS.md`.
+2. Re-aprobación humana.
+3. `aps trace` para ver tareas y pruebas afectadas; refínalas.
+4. Revisa el impacto en arquitectura, datos, seguridad y entregas.
 
-1. Actualizar el documento de producto afectado.
-2. Registrar el motivo y la aprobación.
-3. Identificar tareas y pruebas afectadas.
-4. Actualizar el backlog.
-5. Revisar impacto en arquitectura, datos, seguridad y entregas.
+## Qué significa aprobar
+
+Front matter de documentos: `status: approved`, `approved_by`, `approved_at` y, si existe, `approval_ref` (URL de la PR). Tareas: entrada en `approvals` con `gate`, `by`, `at` y `ref`. La prueba definitiva es la PR aprobada que contiene ese cambio (job `approval-gate`).

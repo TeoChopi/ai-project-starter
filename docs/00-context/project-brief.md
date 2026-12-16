@@ -1,6 +1,12 @@
+---
+status: draft
+version: 0.1
+owner: ""
+approved_by: ""
+approved_at: ""
+approval_ref: ""
+---
 # Project Brief
-
-> Estado: borrador | Responsable: [pendiente] | Última revisión: [AAAA-MM-DD]
 
 ## 1. Resumen
 

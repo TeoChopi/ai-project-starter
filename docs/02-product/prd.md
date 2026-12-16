@@ -1,6 +1,12 @@
+---
+status: draft
+version: 0.1
+owner: ""
+approved_by: ""
+approved_at: ""
+approval_ref: ""
+---
 # Product Requirements Document (PRD)
-
-> Estado: borrador | Versión: 0.1 | Aprobación: pendiente
 
 ## 1. Visión del producto
 
@@ -65,7 +71,4 @@
 
 ## 13. Aprobación
 
-- Responsable:
-- Fecha:
-- Versión / commit:
-- Condiciones:
+Se registra en el front matter (`status`, `approved_by`, `approved_at`, `approval_ref`) y solo la escribe una persona.

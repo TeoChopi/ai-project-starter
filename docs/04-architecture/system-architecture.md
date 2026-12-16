@@ -1,6 +1,12 @@
+---
+status: draft
+version: 0.1
+owner: ""
+approved_by: ""
+approved_at: ""
+approval_ref: ""
+---
 # Arquitectura del sistema
-
-> Estado: propuesta / aprobada | Versión: 0.1
 
 ## 1. Contexto y objetivos arquitectónicos
 

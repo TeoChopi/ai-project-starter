@@ -1,3 +1,11 @@
+---
+status: draft
+version: 0.1
+owner: ""
+approved_by: ""
+approved_at: ""
+approval_ref: ""
+---
 # Reglas de negocio
 
 | ID | Regla | Condición | Resultado esperado | Excepciones | Requisito relacionado | Estado |

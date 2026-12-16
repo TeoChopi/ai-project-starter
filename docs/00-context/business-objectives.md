@@ -1,6 +1,12 @@
+---
+status: draft
+version: 0.1
+owner: ""
+approved_by: ""
+approved_at: ""
+approval_ref: ""
+---
 # Objetivos de negocio
-
-> Estado: borrador
 
 | ID | Objetivo | Métrica | Valor inicial | Objetivo | Horizonte | Responsable |
 |---|---|---|---|---|---|---|

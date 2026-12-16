@@ -256,6 +256,36 @@ def cmd_init(args) -> int:
     return 0
 
 
+V1_ROLES = {
+    "developer agent": "developer", "developer": "developer", "qa agent": "qa", "qa": "qa",
+    "product analyst": "product-analyst", "ux/ui designer": "ux-designer", "software architect": "architect",
+    "technical project manager": "planner", "code reviewer": "code-reviewer",
+}
+
+
+def cmd_migrate_v1(args) -> int:
+    """Adapta tareas v1 al esquema v2 (roles, schema_version, risk, evidence). No toca estados."""
+    proj = _project(args)
+    changed = 0
+    for t in proj.load_tasks():
+        if not t.data or t.data.get("schema_version") == 2:
+            continue
+        d = t.data
+        d["schema_version"] = 2
+        d.setdefault("risk", "medium")
+        d.setdefault("evidence", [])
+        ex = d.get("execution") or {}
+        role = str(ex.get("agent_role", "")).strip().lower()
+        ex["agent_role"] = V1_ROLES.get(role, "developer")
+        d["execution"] = ex
+        ordered = {"schema_version": 2, **{k: v for k, v in d.items() if k != "schema_version"}}
+        t.path.write_text(json.dumps(ordered, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        changed += 1
+        print(f"Migrada {t.rel}")
+    print(f"{changed} tarea(s) migradas. Revisa risk, locked_paths y approvals de las tareas en ready o posteriores.")
+    return 0
+
+
 def cmd_metrics(args) -> int:
     data = reports.metrics(_project(args))
     if args.json:
@@ -324,6 +354,9 @@ def main(argv=None) -> int:
     p.add_argument("--approval", choices=["solo", "team"], required=True)
     p.add_argument("--approver", action="append", help="login de GitHub de quien aprueba (repetible)")
     p.set_defaults(func=cmd_init)
+
+    p = sub.add_parser("migrate-v1", help="adapta tareas v1 al esquema v2")
+    p.set_defaults(func=cmd_migrate_v1)
 
     p = sub.add_parser("metrics", help="métricas a partir del historial git")
     p.add_argument("--json", action="store_true")
