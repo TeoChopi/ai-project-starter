@@ -1,0 +1,20 @@
+# Propietarios de código. `python3 scripts/aps.py init --approver <login>` sustituye @OWNER.
+# Modo team: activa en la rama principal "Require review from Code Owners".
+# Modo solo: GitHub no deja aprobar tu propia PR; la aprobación es la etiqueta human-approved.
+
+*                       @OWNER
+
+# Guardarraíles del sistema: cualquier cambio exige revisión humana.
+/AGENTS.md              @OWNER
+/CLAUDE.md              @OWNER
+/ai-project.json        @OWNER
+/.claude/               @OWNER
+/.github/               @OWNER
+/schemas/               @OWNER
+/scripts/               @OWNER
+/evals/                 @OWNER
+/copier.yml             @OWNER
+
+# Documentación aprobada y backlog.
+/docs/                  @OWNER
+/specs/                 @OWNER

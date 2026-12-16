@@ -1,13 +1,32 @@
-# Secrets and local environment
+# --- Secretos y entorno local (nunca al repositorio) ---
 .env
 .env.*
 !.env.example
 *.pem
 *.key
+*.p8
 *.p12
+*.pfx
+*.jks
+*.keystore
 *.mobileprovision
+local.properties
+keystore.properties
+secrets.properties
+service-account*.json
+*credentials*.json
+*.tfstate
+*.tfstate.*
+.terraform/
+.netrc
+.npmrc
+.pypirc
 
-# Build outputs
+# --- Claude Code: ajustes y notas personales ---
+.claude/settings.local.json
+CLAUDE.local.md
+
+# --- Salidas de build ---
 build/
 dist/
 out/
@@ -15,18 +34,24 @@ coverage/
 .gradle/
 .kotlin/
 node_modules/
+__pycache__/
+*.pyc
+.venv/
+DerivedData/
+*.xcuserstate
 
-# IDE and OS files
-.idea/
-.vscode/
+# --- IDE y sistema ---
+.idea/*
+!.idea/codeStyles/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
 .DS_Store
 Thumbs.db
 *.iml
 
-# Logs and temporary files
+# --- Logs y temporales ---
 *.log
 *.tmp
 *.swp
 *.bak
-__pycache__/
-*.pyc

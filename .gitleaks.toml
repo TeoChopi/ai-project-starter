@@ -1,0 +1,9 @@
+# Configuración de gitleaks (v8.25+): reglas por defecto + excepciones para datos sintéticos.
+title = "ai-project-starter"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fixtures sintéticos de los tests del sistema"
+paths = ['''^scripts/tests/''']
