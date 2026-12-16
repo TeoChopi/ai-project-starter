@@ -5,7 +5,7 @@
   "language": "es",
   "approval": {
     "mode": "solo",
-    "approvers": [],
+    "approvers": ["TeoChopi"],
     "label": "human-approved",
     "min_approvals": 1
   },
