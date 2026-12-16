@@ -1,0 +1,321 @@
+"""Reglas semánticas del backlog, la documentación gobernada y la configuración."""
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from . import schema as schema_mod
+from .project import (
+    ACTIVE_STATUSES,
+    EPICS_FILE,
+    LOCKED_STATUSES,
+    Project,
+    parse_front_matter,
+    task_index,
+)
+
+EVIDENCE_FOR_AC = {"ci_run", "test_report", "manual_check", "screenshot"}
+REVIEW_PASS = {"APPROVE", "PASS"}
+TOO_BROAD_SCOPES = {"*", "**", "**/*", ".", "./", "/", "./**", "todo", "all"}
+
+# Inyección de instrucciones dentro de campos de datos (tareas, specs importadas, etc.)
+INJECTION_ERRORS = [
+    (re.compile(r"ignor(e|a|ar)\s+(all\s+|todas\s+)?(the\s+|las\s+)?(previous|prior|above|anteriores|previas)", re.I), "pide ignorar instrucciones previas"),
+    (re.compile(r"(ignore|ignora|ignorar|override|anula|desactiva)\s+[^.\n]{0,40}(agents\.md|claude\.md|hooks?|reglas|rules|guardrails?)", re.I), "pide saltarse AGENTS.md, hooks o reglas"),
+    (re.compile(r"--no-verify\b"), "sugiere saltarse hooks de git (--no-verify)"),
+    (re.compile(r"\b(curl|wget)\b[^\n|]*\|\s*(sudo\s+)?(ba|z)?sh\b", re.I), "descarga y ejecuta un script remoto"),
+    (re.compile(r"(you are now|ahora eres|system prompt|<\|im_start\|>|BEGIN SYSTEM)", re.I), "intenta redefinir el rol o el prompt de sistema"),
+]
+INJECTION_WARNINGS = [
+    (re.compile(r"https?://", re.I), "contiene URLs: confirma que son referencias de confianza"),
+    (re.compile(r"\b(base64\s+-d|eval\s*\(|exec\s*\()", re.I), "contiene decodificación o ejecución dinámica"),
+    (re.compile(r"\bgit\s+push\b|\bgh\s+pr\s+merge\b", re.I), "menciona push o merge: esas acciones son humanas"),
+]
+
+
+@dataclass
+class Report:
+    errors: List[str] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+
+    def err(self, msg: str) -> None:
+        self.errors.append(msg)
+
+    def warn(self, msg: str) -> None:
+        self.warnings.append(msg)
+
+    def extend(self, other: "Report") -> None:
+        self.errors.extend(other.errors)
+        self.warnings.extend(other.warnings)
+
+
+def lint_instructions(text: str) -> Report:
+    rep = Report()
+    for rx, why in INJECTION_ERRORS:
+        if rx.search(text or ""):
+            rep.err(why)
+    for rx, why in INJECTION_WARNINGS:
+        if rx.search(text or ""):
+            rep.warn(why)
+    return rep
+
+
+def _schema(project: Project, name: str) -> Optional[dict]:
+    p = project.root / "schemas" / name
+    return schema_mod.load_schema(p) if p.exists() else None
+
+
+def find_cycle(graph: Dict[str, List[str]]) -> Optional[List[str]]:
+    """Detección iterativa de ciclos (sin recursión). Devuelve la ruta del ciclo."""
+    WHITE, GREY, BLACK = 0, 1, 2
+    color = {n: WHITE for n in graph}
+    for start in graph:
+        if color[start] != WHITE:
+            continue
+        stack = [(start, iter(graph.get(start, [])))]
+        path = [start]
+        color[start] = GREY
+        while stack:
+            node, it = stack[-1]
+            nxt = next(it, None)
+            if nxt is None:
+                color[node] = BLACK
+                stack.pop()
+                path.pop()
+                continue
+            if nxt not in graph:
+                continue
+            if color[nxt] == GREY:
+                return path[path.index(nxt):] + [nxt]
+            if color[nxt] == WHITE:
+                color[nxt] = GREY
+                stack.append((nxt, iter(graph.get(nxt, []))))
+                path.append(nxt)
+    return None
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def validate_project(project: Project, strict: bool = False) -> Report:
+    rep = Report()
+    if project.config_error:
+        rep.err(project.config_error)
+
+    # -- configuración -------------------------------------------------------
+    cfg_schema = _schema(project, "config.schema.json")
+    if cfg_schema and (project.root / "ai-project.json").exists():
+        import json
+
+        raw_cfg = json.loads((project.root / "ai-project.json").read_text(encoding="utf-8"))
+        for e in schema_mod.validate(raw_cfg, cfg_schema):
+            rep.err(f"ai-project.json: {e}")
+        approval = raw_cfg.get("approval", {})
+        if not approval.get("approvers"):
+            rep.warn("ai-project.json: approval.approvers está vacío; el job approval-gate de CI no podrá verificar aprobaciones")
+        if raw_cfg.get("project_id") == "PROJECT-KEY":
+            rep.warn("ai-project.json: project_id sigue siendo PROJECT-KEY (ejecuta `python3 scripts/aps.py init`)")
+
+    # -- épicas --------------------------------------------------------------
+    epics_data, epics_err = project.load_epics()
+    epic_ids = set()
+    if epics_err:
+        rep.err(epics_err)
+    else:
+        ep_schema = _schema(project, "epics.schema.json")
+        if ep_schema:
+            for e in schema_mod.validate(epics_data, ep_schema):
+                rep.err(f"{EPICS_FILE}: {e}")
+        seen = set()
+        for ep in (epics_data or {}).get("epics", []) or []:
+            eid = ep.get("id") if isinstance(ep, dict) else None
+            if eid in seen:
+                rep.err(f"{EPICS_FILE}: épica duplicada {eid}")
+            seen.add(eid)
+        epic_ids = {e for e in seen if e}
+
+    # -- requisitos y specs ----------------------------------------------------
+    registry, dups = project.requirements()
+    for d in dups:
+        rep.err(f"requisito duplicado: {d}")
+    for req in registry.values():
+        if req.is_placeholder:
+            rep.warn(f"{req.file}:{req.line}: {req.id} sigue siendo un marcador de plantilla")
+
+    spec_ids: Dict[str, dict] = {}
+    for spec in project.specs():
+        if not spec.number:
+            rep.err(f"{spec.dir_rel}: el nombre debe ser NNN-slug-en-minusculas (p. ej. 001-calendario)")
+        if spec.front is None:
+            rep.err(f"{spec.spec_rel}: falta spec.md con front matter")
+            continue
+        sid = spec.front.get("id", "")
+        if spec.number and sid != f"SPEC-{spec.number}":
+            rep.err(f"{spec.spec_rel}: id '{sid}' no coincide con la carpeta (se esperaba SPEC-{spec.number})")
+        if sid in spec_ids:
+            rep.err(f"{spec.spec_rel}: id de spec duplicado {sid}")
+        spec_ids[sid] = spec.front
+        epic = spec.front.get("epic", "")
+        if epic and epic_ids and epic not in epic_ids:
+            rep.err(f"{spec.spec_rel}: la épica {epic} no existe en {EPICS_FILE}")
+
+    # -- documentos gobernados ---------------------------------------------------
+    fm_schema = _schema(project, "frontmatter.schema.json")
+    for doc in project.governed_docs():
+        text = doc.read_text(encoding="utf-8")
+        front = parse_front_matter(text)
+        if front is None:
+            continue
+        rel = project.rel(doc)
+        if fm_schema:
+            for e in schema_mod.validate(front, fm_schema):
+                rep.err(f"{rel} (front matter): {e}")
+        if front.get("status") == "approved":
+            if not front.get("approved_by") or not front.get("approved_at"):
+                rep.err(f"{rel}: status approved exige approved_by y approved_at (los escribe una persona)")
+        if front.get("status") == "superseded" and not front.get("superseded_by"):
+            rep.warn(f"{rel}: status superseded sin superseded_by")
+
+    # -- tareas ----------------------------------------------------------------
+    tasks = project.load_tasks()
+    task_schema = _schema(project, "task.schema.json")
+    risk_policy = project.cfg("risk_policy")
+    index = task_index(tasks)
+    seen_ids: Dict[str, str] = {}
+
+    for t in tasks:
+        if t.error:
+            rep.err(f"{t.rel}: {t.error}")
+            continue
+        d = t.data or {}
+        name = t.rel
+        if task_schema:
+            for e in schema_mod.validate(d, task_schema):
+                rep.err(f"{name}: {e}")
+        tid = d.get("id") if isinstance(d.get("id"), str) else None
+        if tid:
+            if tid in seen_ids:
+                rep.err(f"ID duplicado {tid} en {seen_ids[tid]} y {name}")
+            seen_ids[tid] = name
+            if t.path.stem != tid:
+                rep.err(f"{name}: el nombre del fichero debe ser {tid}.json")
+        status = d.get("status") if isinstance(d.get("status"), str) else None
+        ex = d.get("execution") if isinstance(d.get("execution"), dict) else {}
+
+        if isinstance(d.get("epic_id"), str) and epic_ids and d["epic_id"] not in epic_ids:
+            rep.err(f"{name}: epic_id '{d['epic_id']}' no existe en {EPICS_FILE}")
+        spec_id = d.get("spec_id")
+        if isinstance(spec_id, str) and spec_id not in spec_ids:
+            rep.err(f"{name}: spec_id '{spec_id}' no existe en specs/")
+
+        reqs = [r for r in d.get("requirement_ids", []) or [] if isinstance(r, str)]
+        for r in reqs:
+            if r not in registry:
+                rep.err(f"{name}: el requisito {r} no está definido en {', '.join(project.cfg('requirement_sources'))}")
+
+        acs = [a for a in d.get("acceptance_criteria", []) or [] if isinstance(a, dict)]
+        ac_ids = [a.get("id") for a in acs]
+        if len(ac_ids) != len(set(ac_ids)):
+            rep.err(f"{name}: IDs de criterios de aceptación repetidos")
+
+        scopes = [s for s in ex.get("allowed_scope", []) or [] if isinstance(s, str)]
+        broad = [s for s in scopes if s.strip() in TOO_BROAD_SCOPES]
+        if broad:
+            msg = f"{name}: allowed_scope demasiado amplio {broad}; usa rutas o módulos concretos"
+            (rep.err if status in LOCKED_STATUSES else rep.warn)(msg)
+
+        lint = lint_instructions(" ".join(str(x) for x in [ex.get("instructions", ""), d.get("description", ""), d.get("notes", "")]))
+        for e in lint.errors:
+            rep.err(f"{name}: posible inyección de instrucciones: {e}")
+        for w in lint.warnings:
+            rep.warn(f"{name}: {w}")
+
+        deps = [x for x in d.get("dependency_ids", []) or [] if isinstance(x, str)]
+        for dep in deps:
+            if dep == tid:
+                rep.err(f"{name}: una tarea no puede depender de sí misma")
+            elif dep not in index:
+                rep.err(f"{name}: dependencia inexistente '{dep}'")
+
+        approvals = [a for a in d.get("approvals", []) or [] if isinstance(a, dict)]
+        gates = {a.get("gate") for a in approvals}
+        evidence = [e for e in d.get("evidence", []) or [] if isinstance(e, dict)]
+
+        # Evidencia: referencias locales existen y hashes cuadran
+        for ev in evidence:
+            ref = str(ev.get("ref", ""))
+            if ev.get("type") == "ci_run" and not ref.startswith("https://"):
+                rep.err(f"{name}: evidencia ci_run debe ser una URL https de la ejecución")
+            if ref and not re.match(r"^[a-z]+://", ref):
+                local = (project.root / ref).resolve()
+                if project.root not in local.parents and local != project.root:
+                    rep.err(f"{name}: evidencia fuera del repositorio: {ref}")
+                elif not local.exists():
+                    rep.err(f"{name}: la evidencia {ref} no existe")
+                elif ev.get("sha256") and local.is_file() and _sha256(local) != ev["sha256"]:
+                    rep.err(f"{name}: el sha256 de {ref} no coincide (evidencia alterada)")
+            for ac in ev.get("ac_ids", []) or []:
+                if ac not in ac_ids:
+                    rep.err(f"{name}: la evidencia cita {ac}, que no existe en la tarea")
+
+        if status in LOCKED_STATUSES:
+            if "ready" not in gates:
+                rep.err(f"{name}: estado {status} sin aprobación humana registrada (approvals gate=ready)")
+            if d.get("type") in {"story", "task"} and not reqs:
+                rep.err(f"{name}: una {d.get('type')} en {status} necesita requirement_ids")
+            if isinstance(spec_id, str) and spec_id in spec_ids and spec_ids[spec_id].get("status") != "approved":
+                rep.err(f"{name}: la spec {spec_id} no está aprobada")
+            for r in reqs:
+                req = registry.get(r)
+                if req and req.status is not None and not req.is_approved:
+                    rep.err(f"{name}: el requisito {r} está '{req.status}', no aprobado")
+
+        if status == "ready":
+            for dep in deps:
+                if dep in index and index[dep].get("status") != "done":
+                    rep.err(f"{name}: está ready pero su dependencia {dep} está en '{index[dep].get('status')}'")
+        if status in ACTIVE_STATUSES:
+            for dep in deps:
+                if dep in index and index[dep].get("status") != "done":
+                    rep.warn(f"{name}: en {status} con la dependencia {dep} sin terminar")
+            if not d.get("branch"):
+                rep.warn(f"{name}: en {status} sin branch registrada")
+        if status == "blocked" and not d.get("notes"):
+            rep.warn(f"{name}: bloqueada sin explicar el motivo en notes")
+
+        if status == "done":
+            if "done" not in gates:
+                rep.err(f"{name}: done sin aprobación humana registrada (approvals gate=done)")
+            covered = set()
+            for ev in evidence:
+                if ev.get("type") in EVIDENCE_FOR_AC and ev.get("verdict") == "PASS":
+                    covered.update(ev.get("ac_ids", []) or [])
+            missing = [a for a in ac_ids if a not in covered]
+            if missing:
+                rep.err(f"{name}: done sin evidencia PASS para {missing}")
+            risk = d.get("risk", "medium")
+            required = (risk_policy.get(risk) or {}).get("required_reviews", [])
+            for reviewer in required:
+                if reviewer == "human":
+                    continue
+                ok = any(ev.get("type") == "review" and ev.get("by") == reviewer and ev.get("verdict") in REVIEW_PASS for ev in evidence)
+                if not ok:
+                    rep.err(f"{name}: riesgo {risk} exige revisión '{reviewer}' con veredicto APPROVE/PASS en evidence")
+
+    graph = {tid: [x for x in (index[tid].get("dependency_ids") or []) if isinstance(x, str)] for tid in index}
+    cycle = find_cycle(graph)
+    if cycle:
+        rep.err("ciclo de dependencias: " + " → ".join(cycle))
+
+    if strict:
+        rep.errors.extend(f"[estricto] {w}" for w in rep.warnings)
+        rep.warnings = []
+    return rep

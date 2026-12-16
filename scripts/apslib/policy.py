@@ -1,0 +1,318 @@
+"""Políticas deterministas para los hooks PreToolUse de Claude Code.
+
+Cada función devuelve una Decision (deny/ask) o None (sin decisión: sigue el flujo
+normal de permisos). Son *best effort* en local; CI (`aps.py gate`) es el respaldo.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable, List, Optional
+
+from .project import (
+    AGENT_WRITABLE_FIELDS_WHEN_LOCKED,
+    HUMAN_ONLY_STATUSES,
+    LOCKED_STATUSES,
+    Project,
+    locked_paths_in_progress,
+    match_glob,
+    parse_front_matter,
+)
+
+MAINTENANCE_ENV = "APS_MAINTENANCE"
+HUMAN_HINT = "Es una decisión humana: detente, explica qué necesitas y deja que una persona lo haga."
+
+
+@dataclass
+class Decision:
+    decision: str  # "deny" | "ask"
+    reason: str
+
+    def to_hook_output(self) -> dict:
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": self.decision,
+                "permissionDecisionReason": self.reason,
+            }
+        }
+
+
+def maintenance(env: Optional[dict] = None) -> bool:
+    return (env if env is not None else os.environ).get(MAINTENANCE_ENV) == "1"
+
+
+# ---------------------------------------------------------------------------
+# Ficheros (Edit / Write / MultiEdit / NotebookEdit)
+# ---------------------------------------------------------------------------
+def _rel(project: Project, file_path: str) -> Optional[str]:
+    p = Path(file_path)
+    if not p.is_absolute():
+        p = project.root / p
+    try:
+        return p.resolve().relative_to(project.root).as_posix()
+    except ValueError:
+        return None
+
+
+def _apply_edit(old: str, old_s: str, new_s: str, replace_all: bool) -> Optional[str]:
+    if old_s == "":
+        return None
+    if old_s not in old:
+        return None
+    return old.replace(old_s, new_s) if replace_all else old.replace(old_s, new_s, 1)
+
+
+def compute_new_content(project: Project, tool_name: str, tool_input: dict) -> Optional[str]:
+    path = Path(tool_input.get("file_path") or "")
+    if not path.is_absolute():
+        path = project.root / path
+    if tool_name == "Write":
+        return tool_input.get("content", "")
+    old = path.read_text(encoding="utf-8") if path.exists() else None
+    if old is None:
+        return None
+    if tool_name == "Edit":
+        return _apply_edit(old, tool_input.get("old_string", ""), tool_input.get("new_string", ""), bool(tool_input.get("replace_all")))
+    if tool_name == "MultiEdit":
+        cur = old
+        for e in tool_input.get("edits", []) or []:
+            nxt = _apply_edit(cur, e.get("old_string", ""), e.get("new_string", ""), bool(e.get("replace_all")))
+            if nxt is None:
+                return None
+            cur = nxt
+        return cur
+    return None
+
+
+def _json_or_none(text: Optional[str]):
+    if text is None:
+        return None
+    try:
+        return json.loads(text)
+    except Exception:
+        return "__invalid__"
+
+
+def decide_file_edit(project: Project, tool_name: str, tool_input: dict, env: Optional[dict] = None) -> Optional[Decision]:
+    file_path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+    rel = _rel(project, file_path)
+    if rel is None:
+        return None  # fuera del proyecto: lo deciden los permisos de Claude Code
+
+    if project.is_secret(rel):
+        return Decision("deny", f"{rel} es un fichero de secretos. Los agentes no leen ni escriben secretos; pide a una persona que lo gestione fuera del repositorio.")
+
+    if project.is_protected(rel) and not maintenance(env):
+        return Decision("deny", f"{rel} es una ruta protegida (guardarraíles del sistema). Solo una persona puede cambiarla, o lanzar la sesión con {MAINTENANCE_ENV}=1 para mantenimiento. {HUMAN_HINT}")
+
+    for task_id, pattern in locked_paths_in_progress(project.load_tasks()):
+        if match_glob(rel, pattern):
+            return Decision("deny", f"{rel} está bloqueado por {task_id} (locked_paths). Los tests de aceptación aprobados no se modifican durante la implementación; si crees que son incorrectos, marca la tarea blocked y explica por qué.")
+
+    abs_path = project.root / rel
+    old_text = abs_path.read_text(encoding="utf-8") if abs_path.exists() else None
+    new_text = compute_new_content(project, tool_name, tool_input)
+
+    if project.is_task_path(rel) and tool_name != "NotebookEdit":
+        return _decide_task_edit(project, rel, old_text, new_text)
+
+    if project.is_governed_doc(rel) and new_text is not None:
+        d = _decide_doc_edit(rel, old_text, new_text)
+        if d:
+            return d
+
+    if project.is_test_path(rel) and new_text is not None:
+        markers = project.cfg("skip_markers")
+        old_count = sum((old_text or "").count(m) for m in markers)
+        new_count = sum(new_text.count(m) for m in markers)
+        if new_count > old_count:
+            return Decision("deny", f"El cambio en {rel} desactiva tests ({', '.join(m for m in markers if m in new_text)}). Desactivar tests requiere aprobación humana; marca la tarea blocked y explica el motivo.")
+    return None
+
+
+def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_text: Optional[str]) -> Optional[Decision]:
+    if new_text is None:
+        return Decision("deny", f"No se puede evaluar el cambio en la tarea {rel} (old_string no encontrado). Relee el fichero y reintenta con un cambio exacto.")
+    new = _json_or_none(new_text)
+    old = _json_or_none(old_text)
+    if new == "__invalid__" or not isinstance(new, dict):
+        return Decision("deny", f"El cambio dejaría {rel} con JSON inválido. Las tareas deben seguir siendo JSON válido en cada edición.")
+    new_status = new.get("status")
+    if not isinstance(old, dict):
+        if new_status not in {"backlog", "needs_definition"}:
+            return Decision("deny", f"Las tareas nuevas empiezan en backlog o needs_definition, no en '{new_status}'. Pasar a ready es una aprobación humana.")
+        if new.get("approvals"):
+            return Decision("deny", "El campo approvals solo lo escribe una persona.")
+        return None
+    old_status = old.get("status")
+    if new_status != old_status and new_status in HUMAN_ONLY_STATUSES:
+        return Decision("deny", f"Cambiar {old.get('id', rel)} a '{new_status}' es una aprobación humana. Propón el cambio en tu informe (estado propuesto) y detente.")
+    if old_status == "done" and new_status != "done":
+        return Decision("deny", "Reabrir una tarea done es una decisión humana; crea una tarea de tipo bug enlazada.")
+    if old.get("approvals") != new.get("approvals"):
+        return Decision("deny", "El campo approvals solo lo escribe una persona.")
+    if old_status in LOCKED_STATUSES:
+        changed = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k) and k not in AGENT_WRITABLE_FIELDS_WHEN_LOCKED)
+        if changed:
+            return Decision("deny", f"{old.get('id', rel)} está en '{old_status}': su alcance está aprobado y no puedes cambiar {changed}. Solo puedes actualizar {sorted(AGENT_WRITABLE_FIELDS_WHEN_LOCKED)}. Si el alcance es incorrecto, pasa la tarea a blocked y explica por qué.")
+    return None
+
+
+def _decide_doc_edit(rel: str, old_text: Optional[str], new_text: str) -> Optional[Decision]:
+    old_f = parse_front_matter(old_text or "") or {}
+    new_f = parse_front_matter(new_text) or {}
+    if new_f.get("status") == "approved" and old_f.get("status") != "approved":
+        return Decision("deny", f"Marcar {rel} como aprobado es una decisión humana. Deja status: in_review y pide la revisión.")
+    for key in ("approved_by", "approved_at", "approval_ref"):
+        if new_f.get(key, "") != old_f.get(key, "") and new_f.get(key):
+            return Decision("deny", f"{key} en {rel} solo lo escribe la persona que aprueba.")
+    if old_f.get("status") == "approved" and new_f.get("status") == "approved" and (old_text or "") != new_text:
+        return Decision("deny", f"{rel} está aprobado. Para cambiarlo, primero edita solo el front matter a status: in_review (y vacía approved_by/approved_at), anota el motivo en DECISIONS.md y luego haz el cambio; volverá a necesitar aprobación.")
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Bash
+# ---------------------------------------------------------------------------
+_SEP = re.compile(r"\s*(?:&&|\|\||;|\||&|\n)\s*")
+WRITE_CMDS = {"rm", "mv", "cp", "tee", "truncate", "chmod", "chown", "ln", "install", "dd", "touch", "unlink", "rmdir", "shred"}
+READ_CMDS = {"cat", "less", "more", "head", "tail", "grep", "rg", "awk", "sed", "cut", "sort", "uniq", "base64", "xxd", "od", "strings", "source", ".", "cp", "mv", "scp", "rsync", "tar", "zip", "openssl", "gpg", "python", "python3", "node", "ruby", "perl", "jq", "yq", "diff", "nl", "bat", "vi", "vim", "nano", "code"}
+
+DENY_PATTERNS = [
+    (re.compile(r"--no-verify\b"), "Saltarse los hooks de git (--no-verify) no está permitido."),
+    (re.compile(r"\bgit\s+commit\b[^;&|\n]*\s-[a-zA-Z]*n[a-zA-Z]*(\s|$)"), "Saltarse los hooks de git (commit -n) no está permitido."),
+    (re.compile(r"\bgit\s+push\b[^;&|\n]*(\s--force(-with-lease)?\b|\s-f\b|\s\+\S+)"), "Push forzado no permitido."),
+    (re.compile(r"\bgit\s+push\b[^;&|\n]*\s(HEAD:)?(refs/heads/)?(main|master|develop|trunk|release/\S+)\b"), "Push directo a una rama protegida no permitido: abre una PR."),
+    (re.compile(r"\bgh\s+pr\s+(merge|review)\b"), "Aprobar o fusionar PR es una acción humana."),
+    (re.compile(r"\bgh\s+(pr|issue)\s+edit\b[^;&|\n]*--(add|remove)-label"), "Las etiquetas de aprobación las pone una persona."),
+    (re.compile(r"\bgh\s+label\b"), "Gestionar etiquetas es una acción humana."),
+    (re.compile(r"\bgh\s+api\b[^;&|\n]*(/reviews|/labels|/merge|/protection|/rulesets|/collaborators)"), "Esa llamada a la API cambia aprobaciones, etiquetas o protección de ramas."),
+    (re.compile(r"\b(curl|wget)\b[^\n|;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b"), "Descargar y ejecutar scripts remotos no está permitido."),
+    (re.compile(r"\b(ba|z)?sh\s+<\(\s*(curl|wget)\b"), "Descargar y ejecutar scripts remotos no está permitido."),
+    (re.compile(r"\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(-[a-zA-Z]+\s+)*(/|~|\$HOME|\.\.?|\*)(\s|/?$)"), "Borrado recursivo de una ruta raíz no permitido."),
+    (re.compile(r"\b(npm|pnpm|yarn)\s+publish\b|\bgradlew?\b[^;&|\n]*:?\bpublish(?!ToMavenLocal)\w*|\bfastlane\s+(deliver|supply|pilot|upload_to_\w+)|\btwine\s+upload\b|\bcargo\s+publish\b|\bpod\s+trunk\s+push\b|\bdocker\s+push\b|\bfirebase\s+deploy\b|\bvercel\b[^;&|\n]*--prod\b|\bterraform\s+apply\b|\bkubectl\s+(apply|delete)\b"), "Publicar o desplegar es una decisión humana."),
+    (re.compile(r"(~|\$HOME|/Users/[^/\s]+|/home/[^/\s]+)/\.claude/|\bclaude\s+config\s+set\b"), "No se modifica la configuración de Claude Code desde un agente."),
+    (re.compile(r"\bgit\s+config\b(?![^;&|\n]*--(get|list)\b)"), "Cambiar la configuración de git es una acción humana."),
+]
+ASK_PATTERNS = [
+    (re.compile(r"\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f|checkout\s+--\s+\.|restore\s+(--\S+\s+)*\.(\s|$)|stash\s+(drop|clear))"), "Operación de git destructiva: confirma que no pierdes trabajo."),
+    (re.compile(r"\bgh\s+api\b[^;&|\n]*(-X|--method)\s*(POST|PUT|PATCH|DELETE)\b"), "Llamada de escritura a la API de GitHub."),
+    (re.compile(r"\bgit\s+push\b"), "Publicar commits en el remoto: confirma la rama de destino."),
+    (re.compile(r"\b(npm|pnpm|yarn|bun)\s+(install|i|add)\s+(?!-)[^;&|\n]+|\bpip3?\s+install\s+(?!-r\b|-e\s+\.)[^;&|\n]+|\buv\s+(add|pip\s+install)\b|\bpoetry\s+add\b|\bcargo\s+add\b|\bgo\s+get\b|\bgem\s+install\b|\bbrew\s+install\b|\bbundle\s+add\b|\bswift\s+package\s+add-dependency\b"),
+     "Puerta de dependencias: antes de añadir un paquete verifica que existe, su antigüedad, mantenedores, descargas y licencia (los agentes inventan nombres de paquetes: slopsquatting) y justifícalo en DECISIONS.md."),
+]
+
+
+def _segments(command: str) -> List[List[str]]:
+    segs = []
+    for part in _SEP.split(command):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            toks = shlex.split(part, posix=True)
+        except ValueError:
+            toks = part.split()
+        # quita prefijos de entorno (VAR=x cmd) y envoltorios habituales
+        while toks and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[0]) or toks[0] in {"sudo", "env", "command", "builtin", "time", "nice", "nohup", "timeout"}):
+            if toks[0] == "timeout" and len(toks) > 1:
+                toks = toks[2:]
+            else:
+                toks = toks[1:]
+        if toks:
+            segs.append(toks)
+    return segs
+
+
+def _redirect_targets(command: str) -> List[str]:
+    return [m.group(1) for m in re.finditer(r"(?:^|[^0-9&<>])(?:[0-9])?>>?\s*([^\s;&|<>]+)", command)]
+
+
+def _norm_rel(project: Project, token: str) -> Optional[str]:
+    token = token.strip().strip("'\"")
+    if not token or token.startswith("-") or token in {"/dev/null", "/dev/stdout", "/dev/stderr"}:
+        return None
+    token = token.replace("$CLAUDE_PROJECT_DIR/", "").replace("${CLAUDE_PROJECT_DIR}/", "")
+    p = Path(os.path.expanduser(token))
+    if p.is_absolute():
+        try:
+            return p.resolve().relative_to(project.root).as_posix()
+        except ValueError:
+            return None
+    return os.path.normpath(token).replace("\\", "/")
+
+
+def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> Optional[Decision]:
+    cmd = command or ""
+    for rx, why in DENY_PATTERNS:
+        if rx.search(cmd):
+            return Decision("deny", f"{why} {HUMAN_HINT}")
+
+    segs = _segments(cmd)
+    maint = maintenance(env)
+    secret_globs = project.cfg("secret_globs")
+
+    # 1) acceso a secretos desde la shell
+    for toks in segs:
+        for tok in toks[1:]:
+            rel = _norm_rel(project, tok)
+            if rel and project.is_secret(rel):
+                return Decision("deny", f"El comando accede a {rel}, que es un fichero de secretos. Los agentes no leen secretos. {HUMAN_HINT}")
+    for target in _redirect_targets(cmd):
+        rel = _norm_rel(project, target)
+        if rel and project.is_secret(rel):
+            return Decision("deny", f"Escribir en {rel} (secretos) no está permitido.")
+
+    # 2) escritura en rutas protegidas o borrado de tests
+    for toks in segs:
+        prog = os.path.basename(toks[0])
+        args = toks[1:]
+        writes = prog in WRITE_CMDS or (prog in {"sed", "perl"} and any(a.startswith("-i") for a in args)) or (prog == "git" and args[:1] in (["rm"], ["mv"], ["checkout"], ["restore"]))
+        if not writes:
+            continue
+        for a in args:
+            rel = _norm_rel(project, a)
+            if not rel:
+                continue
+            if project.is_protected(rel) and not maint:
+                return Decision("deny", f"El comando modifica {rel}, que es una ruta protegida. {HUMAN_HINT}")
+            if prog in {"rm", "unlink", "shred"} or (prog == "git" and args[:1] == ["rm"]):
+                if project.is_test_path(rel):
+                    return Decision("deny", f"Borrar tests ({rel}) requiere aprobación humana. Marca la tarea blocked y explica el motivo.")
+                if project.is_task_path(rel):
+                    return Decision("deny", f"Borrar tareas ({rel}) es una decisión humana.")
+    for target in _redirect_targets(cmd):
+        rel = _norm_rel(project, target)
+        if rel and project.is_protected(rel) and not maint:
+            return Decision("deny", f"La redirección escribe en {rel}, que es una ruta protegida. {HUMAN_HINT}")
+        if rel and (project.is_task_path(rel) or project.is_governed_doc(rel)):
+            return Decision("deny", f"Edita {rel} con las herramientas de edición (no con la shell) para que se apliquen las reglas de estado y aprobación.")
+
+    # 3) scripts en línea que escriben en ficheros gobernados (python -c, node -e...)
+    if re.search(r"\b(python3?|node|ruby|perl)\b[^;&|\n]*\s-(c|e)\b", cmd) and re.search(r"(open\(|write|writeFile|unlink|remove|rename)", cmd):
+        for toks in segs:
+            for tok in toks:
+                for word in re.findall(r"[\w./-]+", tok):
+                    rel = _norm_rel(project, word)
+                    if rel and (project.is_protected(rel) and not maint or project.is_task_path(rel) or project.is_governed_doc(rel)):
+                        return Decision("deny", f"Un script en línea modifica {rel}. Usa las herramientas de edición para que se apliquen las reglas.")
+
+    for rx, why in ASK_PATTERNS:
+        if rx.search(cmd):
+            return Decision("ask", why)
+    return None
+
+
+def project_from_hook_input(payload: dict) -> Project:
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd()
+    return Project.load(Project.find_root(Path(root)))
+
+
+def iter_tokens(command: str) -> Iterable[str]:  # utilidad para tests
+    for seg in _segments(command):
+        yield from seg

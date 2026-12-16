@@ -1,0 +1,116 @@
+{
+  "$schema": "./schemas/config.schema.json",
+  "template_version": "2.0.0",
+  "project_id": "PROJECT-KEY",
+  "language": "es",
+  "approval": {
+    "mode": "solo",
+    "approvers": [],
+    "label": "human-approved",
+    "min_approvals": 1
+  },
+  "protected_paths": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "ai-project.json",
+    ".claude/**",
+    ".github/**",
+    ".pre-commit-config.yaml",
+    ".gitleaks.toml",
+    "copier.yml",
+    "schemas/**",
+    "scripts/**",
+    "evals/**"
+  ],
+  "secret_globs": [
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p8",
+    "*.p12",
+    "*.pfx",
+    "*.jks",
+    "*.keystore",
+    "*.mobileprovision",
+    "local.properties",
+    "keystore.properties",
+    "secrets.properties",
+    "service-account*.json",
+    "*credentials*.json",
+    "*.tfstate",
+    "*.tfstate.*",
+    "id_rsa*",
+    "id_ed25519*",
+    ".netrc",
+    ".npmrc",
+    ".pypirc"
+  ],
+  "test_globs": [
+    "**/test/**",
+    "**/tests/**",
+    "**/androidTest/**",
+    "**/commonTest/**",
+    "**/iosTest/**",
+    "**/__tests__/**",
+    "**/*Test.kt",
+    "**/*Tests.kt",
+    "**/*Test.java",
+    "**/*Tests.swift",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/*_test.go"
+  ],
+  "skip_markers": [
+    "@Ignore",
+    "@Disabled",
+    "@Suppress(\"Test\")",
+    ".skip(",
+    "it.skip",
+    "describe.skip",
+    "test.skip",
+    "xit(",
+    "xdescribe(",
+    "@pytest.mark.skip",
+    "@unittest.skip",
+    "pytest.skip(",
+    "XCTSkip",
+    "t.Skip("
+  ],
+  "task_dirs": [
+    "docs/06-delivery/tasks",
+    "specs/*/tasks"
+  ],
+  "requirement_sources": [
+    "docs/02-product/*.md",
+    "specs/*/spec.md"
+  ],
+  "governed_docs": [
+    "docs/**/*.md",
+    "specs/**/*.md"
+  ],
+  "verify": {
+    "commands": [],
+    "timeout_seconds": 900
+  },
+  "risk_policy": {
+    "low": {
+      "required_reviews": ["code-reviewer"],
+      "notes": "Revisión automática con subagente; la persona hace una comprobación rápida."
+    },
+    "medium": {
+      "required_reviews": ["code-reviewer", "qa"],
+      "notes": "QA independiente contra criterios de aceptación."
+    },
+    "high": {
+      "required_reviews": ["code-reviewer", "qa", "security-reviewer"],
+      "notes": "Datos personales, autenticación, pagos, permisos, migraciones o contratos públicos."
+    },
+    "critical": {
+      "required_reviews": ["code-reviewer", "qa", "security-reviewer", "human"],
+      "notes": "Revisión humana línea a línea; considerar un modelo distinto para la revisión de seguridad."
+    }
+  }
+}

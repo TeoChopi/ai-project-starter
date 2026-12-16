@@ -1,11 +1,15 @@
 {
+  "$schema": "../../../schemas/task.schema.json",
+  "schema_version": 2,
   "id": "TASK-000",
   "epic_id": "EP-001",
+  "spec_id": null,
   "title": "Verbo + resultado concreto",
   "type": "task",
-  "status": "needs_definition",
+  "status": "backlog",
   "priority": "medium",
-  "description": "Describe qué hay que hacer, por qué es necesario y qué queda expresamente fuera del alcance.",
+  "risk": "medium",
+  "description": "Qué hay que hacer, por qué y qué queda expresamente fuera del alcance.",
   "user_story": null,
   "requirement_ids": ["FR-001"],
   "dependency_ids": [],
@@ -15,7 +19,8 @@
       "id": "AC-001",
       "given": "Dado un contexto y unas precondiciones concretas",
       "when": "Cuando se realiza una acción definida",
-      "then": "Entonces se observa un resultado verificable"
+      "then": "Entonces se observa un resultado verificable",
+      "test_ids": []
     }
   ],
   "test_plan": [
@@ -27,17 +32,23 @@
     "t_shirt": "M"
   },
   "execution": {
-    "agent_role": "Developer Agent",
-    "instructions": "Lee AGENTS.md y la documentación relacionada. Implementa únicamente el alcance descrito.",
-    "allowed_scope": ["Módulos expresamente relacionados con la tarea"],
-    "forbidden_scope": ["Cambios no relacionados", "Decisiones de producto no aprobadas"]
+    "agent_role": "developer",
+    "instructions": "Implementa únicamente el alcance descrito. Sigue el plan de la spec enlazada.",
+    "allowed_scope": ["src/feature-x/**"],
+    "forbidden_scope": ["Cambios no relacionados", "Contratos públicos", "Modelo de datos"],
+    "locked_paths": [],
+    "max_files_changed": 15
   },
   "definition_of_done": [
-    "Criterios de aceptación verificados con evidencia.",
-    "Pruebas pertinentes ejecutadas y superadas.",
+    "Cada criterio de aceptación tiene evidencia PASS verificable (CI, informe de tests o comprobación manual documentada).",
+    "Revisiones exigidas por el nivel de riesgo registradas en evidence.",
     "Documentación afectada actualizada.",
-    "Revisión humana completada."
+    "Aprobación humana registrada (approvals gate=done)."
   ],
+  "evidence": [],
+  "owner": null,
+  "branch": null,
+  "pr": null,
   "labels": [],
-  "notes": "Sustituye todos los valores de ejemplo antes de utilizar esta tarea."
+  "notes": "Sustituye todos los valores de ejemplo. Crea tareas nuevas con `python3 scripts/aps.py new-task`."
 }

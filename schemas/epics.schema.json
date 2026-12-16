@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/schemas/ai-project-epics.v2.schema.json",
+  "title": "AI Project Epics (v2)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["project_id", "epics"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "project_id": {"type": "string", "pattern": "^[A-Z][A-Z0-9_-]*$"},
+    "epics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "status"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^EP-[0-9]{3,}$"},
+          "title": {"type": "string", "minLength": 3},
+          "description": {"type": "string"},
+          "status": {"enum": ["proposed", "approved", "in_progress", "done", "dropped"]},
+          "priority": {"enum": ["critical", "high", "medium", "low"]},
+          "release": {"type": "string"},
+          "requirement_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^(FR|NFR|BR)-[0-9]{3,}$"}
+          }
+        }
+      }
+    }
+  }
+}

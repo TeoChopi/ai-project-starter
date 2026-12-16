@@ -1,0 +1,337 @@
+"""Carga del proyecto: configuración, tareas, épicas, documentos, requisitos y specs."""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional, Tuple
+
+CONFIG_FILE = "ai-project.json"
+EPICS_FILE = "docs/06-delivery/epics.json"
+
+# Núcleo siempre protegido: la configuración puede ampliar la lista, nunca reducirla.
+# Evita que un agente se desproteja editando ai-project.json por una vía no vigilada.
+CORE_PROTECTED = ["AGENTS.md", "CLAUDE.md", CONFIG_FILE, ".claude/**", ".github/**", "schemas/**", "scripts/**"]
+
+STATUSES = ["backlog", "needs_definition", "ready", "in_progress", "automated_validation", "human_review", "done", "blocked"]
+HUMAN_ONLY_STATUSES = {"ready", "done"}
+LOCKED_STATUSES = {"ready", "in_progress", "automated_validation", "human_review", "done"}
+ACTIVE_STATUSES = {"in_progress", "automated_validation", "human_review"}
+AGENT_WRITABLE_FIELDS_WHEN_LOCKED = {"status", "evidence", "branch", "pr", "notes", "owner"}
+REQ_ID_RE = re.compile(r"^(FR|NFR|BR)-[0-9]{3,}$")
+PLACEHOLDER_RE = re.compile(r"\[\.\.\.\]|\[pendiente\]|\.\.\.$")
+
+DEFAULT_CONFIG = {
+    "template_version": "2.0.0",
+    "project_id": "PROJECT-KEY",
+    "approval": {"mode": "solo", "approvers": [], "label": "human-approved", "min_approvals": 1},
+    "protected_paths": ["AGENTS.md", "CLAUDE.md", "ai-project.json", ".claude/**", ".github/**", "schemas/**", "scripts/**"],
+    "secret_globs": [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.jks", "*.keystore", "local.properties"],
+    "test_globs": ["**/test/**", "**/tests/**", "**/*.test.*", "**/*.spec.*", "**/test_*.py"],
+    "skip_markers": ["@Ignore", "@Disabled", ".skip(", "xit(", "@pytest.mark.skip"],
+    "task_dirs": ["docs/06-delivery/tasks", "specs/*/tasks"],
+    "requirement_sources": ["docs/02-product/*.md", "specs/*/spec.md"],
+    "governed_docs": ["docs/**/*.md", "specs/**/*.md"],
+    "verify": {"commands": [], "timeout_seconds": 900},
+    "risk_policy": {
+        "low": {"required_reviews": ["code-reviewer"]},
+        "medium": {"required_reviews": ["code-reviewer", "qa"]},
+        "high": {"required_reviews": ["code-reviewer", "qa", "security-reviewer"]},
+        "critical": {"required_reviews": ["code-reviewer", "qa", "security-reviewer", "human"]},
+    },
+}
+
+
+# ---------------------------------------------------------------------------
+# Globs con semántica tipo gitignore
+# ---------------------------------------------------------------------------
+@lru_cache(maxsize=1024)
+def _glob_regex(pattern: str) -> "re.Pattern[str]":
+    pat = pattern.strip()
+    anchored = "/" in pat.rstrip("/")
+    if pat.startswith("./"):
+        pat = pat[2:]
+    pat = pat.lstrip("/")
+    out = []
+    i = 0
+    while i < len(pat):
+        if pat.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pat.startswith("/**", i) and i + 3 == len(pat):
+            out.append("(?:/.*)?")
+            i += 3
+        elif pat.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pat[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pat[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pat[i]))
+            i += 1
+    body = "".join(out)
+    if anchored:
+        regex = f"^{body}(?:/.*)?$"
+    else:
+        regex = f"^(?:.*/)?{body}(?:/.*)?$"
+    return re.compile(regex)
+
+
+def match_glob(rel_path: str, pattern: str) -> bool:
+    rel = rel_path.replace("\\", "/")
+    while rel.startswith("./"):
+        rel = rel[2:]
+    return bool(_glob_regex(pattern).match(rel))
+
+
+def match_any(rel_path: str, patterns: Iterable[str]) -> bool:
+    return any(match_glob(rel_path, p) for p in patterns)
+
+
+def is_secret_path(rel_path: str, secret_globs: Iterable[str]) -> bool:
+    name = rel_path.replace("\\", "/").rsplit("/", 1)[-1]
+    if name.endswith((".example", ".sample", ".template")) or ".example." in name:
+        return False
+    return match_any(rel_path, secret_globs)
+
+
+# ---------------------------------------------------------------------------
+# Front matter (subconjunto YAML clave: valor)
+# ---------------------------------------------------------------------------
+FRONT_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|\Z)", re.S)
+
+
+def parse_front_matter(text: str) -> Optional[Dict[str, str]]:
+    m = FRONT_RE.match(text)
+    if not m:
+        return None
+    data: Dict[str, str] = {}
+    for raw in m.group(1).splitlines():
+        line = raw.rstrip()
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        value = value.strip()
+        if " #" in value and not (value.startswith('"') or value.startswith("'")):
+            value = value.split(" #", 1)[0].rstrip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        data[key.strip()] = value
+    return data
+
+
+# ---------------------------------------------------------------------------
+# Modelo
+# ---------------------------------------------------------------------------
+@dataclass
+class Requirement:
+    id: str
+    file: str
+    line: int
+    text: str
+    status: Optional[str]
+
+    @property
+    def is_placeholder(self) -> bool:
+        return bool(PLACEHOLDER_RE.search(self.text))
+
+    @property
+    def is_approved(self) -> bool:
+        return (self.status or "").strip().lower() in {"aprobado", "aprobada", "approved", "confirmado"}
+
+
+@dataclass
+class TaskFile:
+    path: Path
+    rel: str
+    data: Optional[dict]
+    error: Optional[str] = None
+
+
+@dataclass
+class Spec:
+    dir_rel: str
+    spec_rel: str
+    number: str
+    front: Optional[Dict[str, str]]
+
+
+@dataclass
+class Project:
+    root: Path
+    config: dict = field(default_factory=dict)
+    config_error: Optional[str] = None
+
+    # -- carga -------------------------------------------------------------
+    @classmethod
+    def load(cls, root: Path) -> "Project":
+        root = Path(root).resolve()
+        proj = cls(root=root)
+        cfg_path = root / CONFIG_FILE
+        if cfg_path.exists():
+            try:
+                proj.config = json.loads(cfg_path.read_text(encoding="utf-8"))
+            except Exception as exc:  # pragma: no cover - mensaje al usuario
+                proj.config_error = f"{CONFIG_FILE}: JSON inválido: {exc}"
+                proj.config = dict(DEFAULT_CONFIG)
+        else:
+            proj.config = dict(DEFAULT_CONFIG)
+        for key, value in DEFAULT_CONFIG.items():
+            proj.config.setdefault(key, value)
+        return proj
+
+    @staticmethod
+    def find_root(start: Path) -> Path:
+        cur = Path(start).resolve()
+        for candidate in [cur, *cur.parents]:
+            if (candidate / CONFIG_FILE).exists():
+                return candidate
+        return cur
+
+    def rel(self, path: Path) -> str:
+        try:
+            return Path(path).resolve().relative_to(self.root).as_posix()
+        except ValueError:
+            return Path(path).as_posix()
+
+    def cfg(self, key: str):
+        return self.config.get(key, DEFAULT_CONFIG.get(key))
+
+    # -- rutas ---------------------------------------------------------------
+    def _expand(self, patterns: Iterable[str], suffix: str = "") -> List[Path]:
+        found: Dict[str, Path] = {}
+        for pattern in patterns:
+            for p in sorted(self.root.glob(pattern + suffix)):
+                rel = self.rel(p)
+                if any(part.startswith("_") for part in rel.split("/")):
+                    continue  # specs/_template y similares
+                if any(part in {".git", "node_modules", "build"} for part in rel.split("/")):
+                    continue
+                found[rel] = p
+        return [found[k] for k in sorted(found)]
+
+    def task_paths(self) -> List[Path]:
+        paths = self._expand(self.cfg("task_dirs"), "/*.json")
+        return [p for p in paths if "template" not in p.name.lower()]
+
+    def is_task_path(self, rel_path: str) -> bool:
+        if not rel_path.endswith(".json") or "template" in rel_path.rsplit("/", 1)[-1].lower():
+            return False
+        parent = rel_path.rsplit("/", 1)[0] if "/" in rel_path else ""
+        if any(part.startswith("_") for part in rel_path.split("/")):
+            return False
+        return any(match_glob(parent, d) and parent.count("/") == d.count("/") for d in self.cfg("task_dirs"))
+
+    def is_governed_doc(self, rel_path: str) -> bool:
+        return rel_path.endswith(".md") and match_any(rel_path, self.cfg("governed_docs"))
+
+    def is_test_path(self, rel_path: str) -> bool:
+        return match_any(rel_path, self.cfg("test_globs"))
+
+    def is_protected(self, rel_path: str) -> bool:
+        return match_any(rel_path, list(CORE_PROTECTED) + list(self.cfg("protected_paths") or []))
+
+    def is_secret(self, rel_path: str) -> bool:
+        return is_secret_path(rel_path, self.cfg("secret_globs"))
+
+    # -- datos -----------------------------------------------------------------
+    def load_tasks(self) -> List[TaskFile]:
+        out = []
+        for p in self.task_paths():
+            rel = self.rel(p)
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    out.append(TaskFile(p, rel, None, "el contenido debe ser un objeto JSON"))
+                    continue
+                out.append(TaskFile(p, rel, data))
+            except Exception as exc:
+                out.append(TaskFile(p, rel, None, f"JSON inválido: {exc}"))
+        return out
+
+    def load_epics(self) -> Tuple[Optional[dict], Optional[str]]:
+        p = self.root / EPICS_FILE
+        if not p.exists():
+            return None, f"no existe {EPICS_FILE}"
+        try:
+            return json.loads(p.read_text(encoding="utf-8")), None
+        except Exception as exc:
+            return None, f"{EPICS_FILE}: JSON inválido: {exc}"
+
+    def governed_docs(self) -> List[Path]:
+        return self._expand(self.cfg("governed_docs"))
+
+    def specs(self) -> List[Spec]:
+        out = []
+        specs_dir = self.root / "specs"
+        if not specs_dir.is_dir():
+            return out
+        for d in sorted(specs_dir.iterdir()):
+            if not d.is_dir() or d.name.startswith((".", "_")):
+                continue
+            m = re.match(r"^([0-9]{3,})-[a-z0-9][a-z0-9-]*$", d.name)
+            spec_file = d / "spec.md"
+            front = parse_front_matter(spec_file.read_text(encoding="utf-8")) if spec_file.exists() else None
+            out.append(Spec(self.rel(d), self.rel(spec_file), m.group(1) if m else "", front))
+        return out
+
+    def requirements(self) -> Tuple[Dict[str, Requirement], List[str]]:
+        """Registro de requisitos: filas de tabla Markdown cuya 1.ª celda es FR/NFR/BR-###."""
+        registry: Dict[str, Requirement] = {}
+        duplicates: List[str] = []
+        for p in self._expand(self.cfg("requirement_sources")):
+            rel = self.rel(p)
+            lines = p.read_text(encoding="utf-8").splitlines()
+            header: Optional[List[str]] = None
+            in_code = False
+            for idx, line in enumerate(lines):
+                if line.strip().startswith("```"):
+                    in_code = not in_code
+                    continue
+                if in_code:
+                    continue
+                if not line.lstrip().startswith("|"):
+                    header = None
+                    continue
+                cells = [c.strip() for c in line.strip().strip("|").split("|")]
+                if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+                    continue
+                if header is None:
+                    header = [c.lower() for c in cells]
+                    continue
+                if not cells or not REQ_ID_RE.match(cells[0]):
+                    continue
+                status = None
+                for name in ("estado", "status"):
+                    if name in header:
+                        pos = header.index(name)
+                        status = cells[pos] if pos < len(cells) else None
+                text = " | ".join(cells[1:])
+                req = Requirement(cells[0], rel, idx + 1, text, status)
+                if req.id in registry:
+                    duplicates.append(f"{req.id} definido en {registry[req.id].file}:{registry[req.id].line} y en {rel}:{idx + 1}")
+                    continue
+                registry[req.id] = req
+        return registry, duplicates
+
+
+def task_index(tasks: List[TaskFile]) -> Dict[str, dict]:
+    return {t.data["id"]: t.data for t in tasks if t.data and isinstance(t.data.get("id"), str)}
+
+
+def locked_paths_in_progress(tasks: List[TaskFile]) -> List[Tuple[str, str]]:
+    out = []
+    for t in tasks:
+        d = t.data or {}
+        if d.get("status") in ACTIVE_STATUSES:
+            for p in (d.get("execution") or {}).get("locked_paths", []) or []:
+                out.append((d.get("id", "?"), p))
+    return out

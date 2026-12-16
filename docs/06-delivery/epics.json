@@ -1,4 +1,5 @@
 {
+  "$schema": "../../schemas/epics.schema.json",
   "project_id": "PROJECT-KEY",
   "epics": []
 }

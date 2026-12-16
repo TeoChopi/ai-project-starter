@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/schemas/ai-project-task.v2.schema.json",
+  "title": "AI Project Task (v2)",
+  "description": "Una tarea ejecutable por un agente. Los estados ready y done, y el campo approvals, solo los escribe una persona.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id", "epic_id", "title", "type", "status", "priority", "description",
+    "requirement_ids", "dependency_ids", "affected_components", "acceptance_criteria",
+    "test_plan", "execution", "definition_of_done"
+  ],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schema_version": {"const": 2},
+    "id": {"type": "string", "pattern": "^[A-Z][A-Z0-9_-]*-[0-9]{3,}$"},
+    "epic_id": {"type": "string", "pattern": "^EP-[0-9]{3,}$"},
+    "spec_id": {"type": ["string", "null"], "pattern": "^SPEC-[0-9]{3,}$"},
+    "title": {"type": "string", "minLength": 5, "maxLength": 120},
+    "type": {"enum": ["story", "task", "bug", "spike", "test", "chore"]},
+    "status": {"enum": ["backlog", "needs_definition", "ready", "in_progress", "automated_validation", "human_review", "done", "blocked"]},
+    "priority": {"enum": ["critical", "high", "medium", "low"]},
+    "risk": {"enum": ["low", "medium", "high", "critical"]},
+    "description": {"type": "string", "minLength": 10},
+    "user_story": {"type": ["string", "null"]},
+    "requirement_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^(FR|NFR|BR)-[0-9]{3,}$"}
+    },
+    "dependency_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-Z][A-Z0-9_-]*-[0-9]{3,}$"}
+    },
+    "affected_components": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "acceptance_criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "given", "when", "then"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^AC-[0-9]{3,}$"},
+          "given": {"type": "string", "minLength": 3},
+          "when": {"type": "string", "minLength": 3},
+          "then": {"type": "string", "minLength": 3},
+          "test_ids": {"type": "array", "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "test_plan": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 3}},
+    "estimation": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "points": {"type": ["integer", "null"], "minimum": 0},
+        "t_shirt": {"enum": ["XS", "S", "M", "L", "XL", null]}
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent_role", "instructions", "allowed_scope", "forbidden_scope"],
+      "properties": {
+        "agent_role": {"enum": ["developer", "qa", "product-analyst", "ux-designer", "architect", "planner", "security-reviewer", "code-reviewer", "human"]},
+        "instructions": {"type": "string", "minLength": 10, "maxLength": 2000},
+        "allowed_scope": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "forbidden_scope": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "locked_paths": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "max_files_changed": {"type": "integer", "minimum": 1}
+      }
+    },
+    "definition_of_done": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 3}},
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "ref", "summary"],
+        "properties": {
+          "type": {"enum": ["ci_run", "test_report", "coverage", "screenshot", "review", "manual_check", "other"]},
+          "ref": {"type": "string", "minLength": 3},
+          "summary": {"type": "string", "minLength": 3},
+          "ac_ids": {"type": "array", "items": {"type": "string", "pattern": "^AC-[0-9]{3,}$"}},
+          "by": {"type": "string"},
+          "verdict": {"enum": ["PASS", "FAIL", "BLOCKED", "APPROVE", "REQUEST_CHANGES", "NEEDS_HUMAN_DECISION"]},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "created_at": {"type": "string"}
+        }
+      }
+    },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gate", "by", "at"],
+        "properties": {
+          "gate": {"enum": ["ready", "done", "risk_accepted"]},
+          "by": {"type": "string", "minLength": 2},
+          "at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}"},
+          "ref": {"type": "string"},
+          "conditions": {"type": "string"}
+        }
+      }
+    },
+    "owner": {"type": ["string", "null"]},
+    "branch": {"type": ["string", "null"]},
+    "pr": {"type": ["string", "null"]},
+    "labels": {"type": "array", "items": {"type": "string"}},
+    "notes": {"type": "string"}
+  }
+}
