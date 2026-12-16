@@ -133,6 +133,13 @@ class ValidatorTest(unittest.TestCase):
         self.p.write("specs/001-calendario/spec.md", "---\nid: SPEC-001\nstatus: draft\n---\n| ID | Req | Estado |\n|---|---|---|\n| FR-101 | otra | Propuesto |\n")
         self.assertError(self.run_rules(), "duplicado")
 
+    def test_template_placeholder_rows_do_not_take_ids(self):
+        self.p.write("docs/02-product/business-rules.md", "| ID | Regla | Estado |\n|---|---|---|\n| FR-001 | Cuando [...], el sistema deberá [...] | Propuesto |\n")
+        self.p.write("specs/001-calendario/spec.md", "---\nid: SPEC-001\nstatus: draft\n---\n| ID | Req | Estado |\n|---|---|---|\n| FR-001 | Cuando abro, la app deberá listar | Propuesto |\n")
+        rep = self.run_rules()
+        self.assertFalse(any("duplicado" in e for e in rep.errors), rep.errors)
+        self.assertTrue(any("fila de ejemplo" in w for w in rep.warnings))
+
     # --- A2: CSV -----------------------------------------------------------
     def test_csv_formula_injection_neutralized(self):
         self.p.write_task(task(title='=HYPERLINK("https://evil.example","click")'))

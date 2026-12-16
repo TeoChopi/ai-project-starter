@@ -153,9 +153,8 @@ def validate_project(project: Project, strict: bool = False) -> Report:
     registry, dups = project.requirements()
     for d in dups:
         rep.err(f"requisito duplicado: {d}")
-    for req in registry.values():
-        if req.is_placeholder:
-            rep.warn(f"{req.file}:{req.line}: {req.id} sigue siendo un marcador de plantilla")
+    for req in project.placeholder_requirements:
+        rep.warn(f"{req.file}:{req.line}: {req.id} es una fila de ejemplo de la plantilla: sustitúyela o bórrala (no ocupa el ID)")
 
     spec_ids: Dict[str, dict] = {}
     for spec in project.specs():
