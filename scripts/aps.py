@@ -14,6 +14,7 @@ Uso rápido (desde la raíz del repositorio):
     python3 scripts/aps.py new-spec calendario --title "Calendario de actividades" --epic EP-001
     python3 scripts/aps.py new-task --epic EP-001 --title "Mostrar calendario" [--spec SPEC-001]
     python3 scripts/aps.py metrics
+    python3 scripts/aps.py links               # enlaces internos de la guía y los README
     python3 scripts/aps.py init --project-id MI-APP --approval solo --approver mi-usuario   # solo personas
 
 Requiere Python 3.9+. No necesita paquetes externos (usa jsonschema si está instalado).
@@ -292,6 +293,19 @@ def cmd_migrate_v1(args) -> int:
     return 0
 
 
+def cmd_links(args) -> int:
+    from apslib import links
+
+    problems = links.check(_project(args).root)
+    for pr in problems:
+        print(f"ERROR: {pr}", file=sys.stderr)
+    if problems:
+        print(f"Enlaces: {len(problems)} problema(s).", file=sys.stderr)
+        return 1
+    print("OK: enlaces internos de la documentación correctos.")
+    return 0
+
+
 def cmd_metrics(args) -> int:
     data = reports.metrics(_project(args))
     if args.json:
@@ -363,6 +377,9 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("migrate-v1", help="adapta tareas v1 al esquema v2")
     p.set_defaults(func=cmd_migrate_v1)
+
+    p = sub.add_parser("links", help="comprueba enlaces y anclas de la documentación")
+    p.set_defaults(func=cmd_links)
 
     p = sub.add_parser("metrics", help="métricas a partir del historial git")
     p.add_argument("--json", action="store_true")

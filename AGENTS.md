@@ -59,7 +59,7 @@ Tareas y documentos gobernados se editan solo con las herramientas de edición, 
 Compilar no es demostrar que funciona. Una tarea solo puede proponerse para revisión cuando:
 
 - `python3 scripts/aps.py verify` pasa.
-- Cada criterio de aceptación tiene evidencia **verificable** en `evidence` (informe de tests, URL de la ejecución de CI, comprobación manual documentada con pasos y resultado), con `ac_ids` y `verdict`.
+- Cada criterio de aceptación tiene evidencia **verificable** en `evidence` (informe de tests, URL de la ejecución de CI, comprobación manual documentada con pasos y resultado), con `ac_ids` y `verdict`. Los ficheros de evidencia se guardan en `evidence/<TASK-ID>/` y se suben con el commit: `build/` no se sube y CI no los encontraría.
 - Has ejecutado las revisiones que exige el riesgo de la tarea (`ai-project.json → risk_policy`) con `/revisar`.
 
 Nunca afirmes que algo pasó si no lo ejecutaste. Si no pudiste probar algo, dilo y explica por qué.

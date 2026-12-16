@@ -103,6 +103,14 @@ class ValidatorTest(unittest.TestCase):
                                approvals=READY_APPROVAL + [{"gate": "done", "by": "teo", "at": "2026-12-17"}]))
         self.assertEqual(self.run_rules().errors, [])
 
+    def test_review_evidence_can_reference_a_branch(self):
+        ev = [{"type": "review", "ref": "task/TASK-001", "summary": "sin hallazgos", "by": "code-reviewer", "verdict": "APPROVE"},
+              {"type": "test_report", "ref": "build/no-existe.xml", "summary": "x", "ac_ids": ["AC-001"], "verdict": "PASS"}]
+        self.p.write_task(task(evidence=ev))
+        errors = self.run_rules().errors
+        self.assertFalse(any("task/TASK-001" in e for e in errors), errors)
+        self.assertTrue(any("build/no-existe.xml" in e for e in errors), errors)
+
     def test_tampered_evidence_hash(self):
         self.p.write("build/reports/junit.xml", "<testsuite/>")
         ev = [{"type": "test_report", "ref": "build/reports/junit.xml", "summary": "ok", "ac_ids": ["AC-001"], "verdict": "PASS", "sha256": "0" * 64}]
@@ -132,6 +140,13 @@ class ValidatorTest(unittest.TestCase):
     def test_duplicate_requirement(self):
         self.p.write("specs/001-calendario/spec.md", "---\nid: SPEC-001\nstatus: draft\n---\n| ID | Req | Estado |\n|---|---|---|\n| FR-101 | otra | Propuesto |\n")
         self.assertError(self.run_rules(), "duplicado")
+
+    def test_template_placeholder_rows_do_not_take_ids(self):
+        self.p.write("docs/02-product/business-rules.md", "| ID | Regla | Estado |\n|---|---|---|\n| FR-001 | Cuando [...], el sistema deberá [...] | Propuesto |\n")
+        self.p.write("specs/001-calendario/spec.md", "---\nid: SPEC-001\nstatus: draft\n---\n| ID | Req | Estado |\n|---|---|---|\n| FR-001 | Cuando abro, la app deberá listar | Propuesto |\n")
+        rep = self.run_rules()
+        self.assertFalse(any("duplicado" in e for e in rep.errors), rep.errors)
+        self.assertTrue(any("fila de ejemplo" in w for w in rep.warnings))
 
     # --- A2: CSV -----------------------------------------------------------
     def test_csv_formula_injection_neutralized(self):
@@ -183,3 +198,21 @@ class GlobTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LinksTest(unittest.TestCase):
+    def test_slug_and_broken_links(self):
+        import tempfile
+        from apslib import links
+        self.assertEqual(links.github_slug("1.4 Vocabulario básico"), "14-vocabulario-básico")
+        self.assertEqual(links.github_slug("Paso 7 · 🚦 Pasar TASK-001 a `ready`"), "paso-7---pasar-task-001-a-ready")
+        d = Path(tempfile.mkdtemp())
+        (d / "docs/guia").mkdir(parents=True)
+        (d / "docs/guia/a.md").write_text("# Título\n[ok](b.md#sección) [roto](c.md) [ancla](b.md#no-existe) [web](https://x.example)\n")
+        (d / "docs/guia/b.md").write_text("## Sección\n")
+        problems = links.check(d, ["docs/guia/*.md"])
+        self.assertEqual(len(problems), 2, problems)
+
+    def test_repository_docs_have_no_broken_links(self):
+        from apslib import links
+        self.assertEqual(links.check(REPO), [])

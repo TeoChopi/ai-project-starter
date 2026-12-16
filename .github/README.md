@@ -8,6 +8,8 @@ Sirve para cualquier tecnología: apps Android, iOS o Kotlin Multiplatform, web,
 
 > Este es el README **de la plantilla**. Cada proyecto que crees tendrá su propio README, con su nombre y sus primeros pasos.
 
+> 📘 **¿Primera vez?** La [guía completa](/docs/guia/README.md) lo explica con diagramas: conceptos, instalación y un tutorial de una funcionalidad de principio a fin.
+
 ---
 
 ## Crear un proyecto nuevo, paso a paso

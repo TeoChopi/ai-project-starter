@@ -175,6 +175,7 @@ class Project:
     root: Path
     config: dict = field(default_factory=dict)
     config_error: Optional[str] = None
+    placeholder_requirements: List["Requirement"] = field(default_factory=list)
 
     # -- carga -------------------------------------------------------------
     @classmethod
@@ -293,6 +294,7 @@ class Project:
         """Registro de requisitos: filas de tabla Markdown cuya 1.ª celda es FR/NFR/BR-###."""
         registry: Dict[str, Requirement] = {}
         duplicates: List[str] = []
+        self.placeholder_requirements = []
         for p in self._expand(self.cfg("requirement_sources")):
             rel = self.rel(p)
             lines = p.read_text(encoding="utf-8").splitlines()
@@ -322,6 +324,10 @@ class Project:
                         status = cells[pos] if pos < len(cells) else None
                 text = " | ".join(cells[1:])
                 req = Requirement(cells[0], rel, idx + 1, text, status)
+                if req.is_placeholder:
+                    # Filas de ejemplo de la plantilla: avisan, pero no ocupan el ID.
+                    self.placeholder_requirements.append(req)
+                    continue
                 if req.id in registry:
                     duplicates.append(f"{req.id} definido en {registry[req.id].file}:{registry[req.id].line} y en {rel}:{idx + 1}")
                     continue
