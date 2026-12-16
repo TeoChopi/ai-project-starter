@@ -5,4 +5,4 @@ para validar esquemas; si no, se usa un validador interno del subconjunto que us
 esquemas de `schemas/`.
 """
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"

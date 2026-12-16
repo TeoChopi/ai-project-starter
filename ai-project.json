@@ -1,6 +1,6 @@
 {
   "$schema": "./schemas/config.schema.json",
-  "template_version": "2.0.0",
+  "template_version": "2.1.0",
   "project_id": "PROJECT-KEY",
   "language": "es",
   "approval": {
