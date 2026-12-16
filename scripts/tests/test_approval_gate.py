@@ -35,6 +35,13 @@ class ApprovalGateTest(unittest.TestCase):
         human = [{"event": "labeled", "label": {"name": "human-approved"}, "actor": {"login": "Teo", "type": "User"}}]
         self.assertTrue(run(GATED, SOLO, labels=["human-approved"], label_events=human)[0])
 
+    def test_solo_stale_label_rejected(self):
+        ev = [{"event": "labeled", "label": {"name": "human-approved"}, "actor": {"login": "Teo", "type": "User"}, "created_at": "2026-12-16T12:49:00Z"}]
+        stale = run(GATED, SOLO, labels=["human-approved"], label_events=ev, head_committed_at="2026-12-16T12:55:00Z")
+        self.assertFalse(stale[0])
+        fresh = run(GATED, SOLO, labels=["human-approved"], label_events=ev, head_committed_at="2026-12-16T12:40:00Z")
+        self.assertTrue(fresh[0])
+
     def test_team_requires_review_on_head_from_other_person(self):
         stale = [{"user": {"login": "ana", "type": "User"}, "state": "APPROVED", "commit_id": "old"}]
         self.assertFalse(run(GATED, TEAM, reviews=stale)[0])

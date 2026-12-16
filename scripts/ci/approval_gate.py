@@ -22,7 +22,7 @@ API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
 
 def evaluate(findings: List[dict], cfg: dict, *, author: str, head_sha: str, reviews: List[dict],
-             labels: List[str], label_events: List[dict]) -> Tuple[bool, List[str]]:
+             labels: List[str], label_events: List[dict], head_committed_at: str = "") -> Tuple[bool, List[str]]:
     msgs: List[str] = []
     invalid = [f for f in findings if f.get("kind") == "invalid"]
     gated = [f for f in findings if f.get("kind") == "human_gate"]
@@ -66,6 +66,9 @@ def evaluate(findings: List[dict], cfg: dict, *, author: str, head_sha: str, rev
     actor = ((last or {}).get("actor") or {})
     if not last or actor.get("type") != "User" or actor.get("login", "").lower() not in approvers:
         return False, msgs + [f"La etiqueta '{label}' no la ha puesto un aprobador ({sorted(approvers)})."]
+    # Defensa adicional: la etiqueta tiene que ser posterior al último commit revisado, por si no se pudo retirar.
+    if head_committed_at and (last.get("created_at") or "") < head_committed_at:
+        return False, msgs + [f"La etiqueta '{label}' es anterior al último commit ({head_committed_at}): quítala, revisa los cambios nuevos y vuelve a ponerla."]
     return True, msgs + [f"Aprobado con la etiqueta '{label}' por {actor.get('login')}."]
 
 
@@ -82,6 +85,17 @@ def _api(path: str, token: str, method: str = "GET") -> Optional[object]:
             print(f"AVISO: {method} {path} → {exc.code}", file=sys.stderr)
             return None
         raise
+
+
+def _api_ok(path: str, token: str, method: str) -> bool:
+    req = urllib.request.Request(f"{API}{path}", method=method, headers={
+        "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
+    try:
+        with urllib.request.urlopen(req, timeout=30):
+            return True
+    except urllib.error.HTTPError as exc:
+        print(f"AVISO: {method} {path} → {exc.code}", file=sys.stderr)
+        return False
 
 
 def _paged(path: str, token: str) -> List[dict]:
@@ -109,14 +123,19 @@ def main() -> int:
     labels = [l.get("name") for l in pr.get("labels", [])]
 
     if event.get("action") == "synchronize" and label in labels:
-        _api(f"/repos/{repo}/issues/{number}/labels/{label}", token, method="DELETE")
+        removed = _api_ok(f"/repos/{repo}/issues/{number}/labels/{label}", token, method="DELETE")
         labels.remove(label)
-        print(f"Push nuevo: se retira '{label}'. Hay que revisar y aprobar de nuevo.")
+        if removed:
+            print(f"Push nuevo: se retira '{label}'. Hay que revisar y aprobar de nuevo.")
+        else:
+            print(f"::error::Push nuevo, pero no se pudo retirar '{label}'. Quítala a mano antes de volver a aprobar.")
 
     reviews = _paged(f"/repos/{repo}/pulls/{number}/reviews", token)
+    head_commit = _api(f"/repos/{repo}/commits/{head_sha}", token) or {}
+    head_committed_at = ((head_commit.get("commit") or {}).get("committer") or {}).get("date", "")
     events = _paged(f"/repos/{repo}/issues/{number}/events", token)
     ok, msgs = evaluate(findings, cfg, author=(pr.get("user") or {}).get("login", ""), head_sha=head_sha,
-                        reviews=reviews, labels=labels, label_events=events)
+                        reviews=reviews, labels=labels, label_events=events, head_committed_at=head_committed_at)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     text = "\n".join(f"- {m}" for m in msgs)
     if summary:
