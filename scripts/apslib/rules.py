@@ -302,8 +302,10 @@ def validate_project(project: Project, strict: bool = False) -> Report:
             if "done" not in gates:
                 rep.err(f"{name}: done sin aprobación humana registrada (approvals gate=done)")
             covered = set()
+            # Tareas de tests primero: la evidencia esperada es el rojo (FAIL por ausencia de comportamiento).
+            ok_verdicts = {"PASS", "FAIL"} if d.get("type") == "test" else {"PASS"}
             for ev in evidence:
-                if ev.get("type") in EVIDENCE_FOR_AC and ev.get("verdict") == "PASS":
+                if ev.get("type") in EVIDENCE_FOR_AC and ev.get("verdict") in ok_verdicts:
                     covered.update(ev.get("ac_ids", []) or [])
             missing = [a for a in ac_ids if a not in covered]
             if missing:

@@ -1,105 +1,93 @@
-# AI Project Starter
+# AI Project Starter v2
 
-Plantilla reutilizable para iniciar, especificar, planificar y desarrollar proyectos de software con ayuda de agentes de IA.
+Plantilla para especificar, planificar y construir software con agentes de IA (Claude Code) sin perder el control: las reglas críticas no se piden, se **imponen**; la evidencia la comprueba una máquina; y ningún agente puede aprobarse a sí mismo.
 
-La plantilla es independiente de la tecnología: puede utilizarse para aplicaciones móviles (Kotlin Multiplatform, Flutter, nativas), web, backend, APIs, automatizaciones o sistemas compuestos.
+Independiente del stack: apps móviles (Android, iOS, KMP), web, backend o automatizaciones.
 
-## Principios
+## Cómo funciona
 
-1. **La documentación aprobada es la fuente de verdad.** El tablero refleja el trabajo; no sustituye los requisitos ni las decisiones técnicas.
-2. **No se inventan decisiones.** La IA distingue hechos confirmados, propuestas, supuestos y cuestiones pendientes.
-3. **Se trabaja por fases y con puntos de aprobación.** No se pasa de la idea al código directamente.
-4. **Cada tarea es verificable.** Tiene alcance, dependencias, criterios de aceptación y pruebas.
-5. **Una tarea por ejecución.** El agente implementador no debe elegir trabajo adicional por iniciativa propia.
-6. **La validación no es opcional.** Compilar no equivale a demostrar que una funcionalidad funciona.
+| Pieza | Qué hace | Dónde |
+|---|---|---|
+| Constitución | Reglas para cualquier agente: fuente de verdad, contenido no confiable, qué solo hace una persona, evidencia | `AGENTS.md` (Claude Code lo carga vía `CLAUDE.md`) |
+| Flujo por funcionalidad | Proyecto ligero una vez; luego spec (EARS) → plan → tareas → implementación → revisión por funcionalidad | `docs/WORKFLOW.md`, `specs/` |
+| Skills | `/iniciar`, `/producto`, `/diseno`, `/arquitectura`, `/especificar`, `/planificar`, `/desglosar`, `/refinar`, `/implementar`, `/revisar`, `/explorar`, `/traspaso`, `/preparar-release` | `.claude/skills/` |
+| Subagentes | Analista, UX, arquitecto, planner, autor de tests, desarrollador y revisores independientes (QA, código, seguridad) sin permisos de edición | `.claude/agents/` |
+| Imposición | Permisos, hooks deterministas (rutas protegidas, secretos, estados humanos, alcance bloqueado, tests, comandos peligrosos, dependencias) | `.claude/settings.json`, `.claude/hooks/` |
+| Validador | Esquemas JSON, definición de ready/done, trazabilidad, inyección, ciclos, CSV seguro | `scripts/aps.py` |
+| Continuidad | Estado inyectado al iniciar sesión, traspaso al cerrar, registro de decisiones | `PROGRESS.md`, `DECISIONS.md`, hook `SessionStart` |
+| CI | Tests del sistema, validación, gitleaks y puerta de aprobación humana con código de la rama base | `.github/workflows/governance.yml` |
+| Medición | Evals de guardarraíles (pass^N) y métricas de retrabajo y ciclo | `evals/`, `aps metrics` |
 
-## Primeros pasos
+## Empezar
 
-1. Copia esta carpeta y renómbrala con el identificador de tu proyecto, por ejemplo `rafal-running`.
-2. Abre `docs/00-context/project-brief.md` y completa lo que sepas. No es necesario tener todas las respuestas.
-3. Lee `AGENTS.md` y conserva sus reglas en la raíz del repositorio.
-4. Utiliza `prompts/01-product-analyst.md` para iniciar el análisis. Adjunta o referencia los documentos de `docs/00-context/`.
-5. Revisa las preguntas pendientes y aprueba el alcance del producto antes de pedir la arquitectura.
-6. Ejecuta las fases siguientes en el orden indicado en `docs/WORKFLOW.md`.
-7. Guarda las tareas individuales en `docs/06-delivery/tasks/` como archivos JSON.
-8. Valida y exporta el backlog:
+**Con Copier** (recomendado: permite recibir mejoras de la plantilla):
 
-   ```bash
-   python3 scripts/build_backlog.py
-   ```
+```bash
+pipx install copier
+copier copy --trust gh:<owner>/ai-project-starter mi-proyecto   # pregunta clave, modo de aprobación y aprobadores
+cd mi-proyecto && git init && git add -A && git commit -m "chore: proyecto desde AI Project Starter"
+```
 
-   Los resultados se generan en `build/`:
-   - `backlog.json`: backlog consolidado para integraciones.
-   - `backlog.csv`: importación o tratamiento en herramientas de tablero.
+**Copiando la carpeta**: copia todo salvo `.git/`, `.template/` y `copier.yml`, y ejecuta tú (no un agente):
+
+```bash
+python3 scripts/aps.py init --project-id MI-PROYECTO --approval solo --approver tu-login
+```
+
+Después, una vez por proyecto: `docs/07-operations/repository-setup.md` (protección de rama, etiqueta `human-approved`, pre-commit, sandbox). Sin la protección de rama, la puerta de aprobación es solo informativa.
+
+## Día a día
+
+```bash
+claude                      # el hook de inicio muestra rama, tareas activas y PROGRESS › Ahora
+/iniciar                    # una vez: contexto y preguntas bloqueantes
+/especificar calendario     # spec EARS → la apruebas tú (front matter)
+/planificar SPEC-001        # plan técnico → lo apruebas tú
+/desglosar SPEC-001         # tareas en backlog; tú pasas a ready las que estén listas
+/implementar TASK-003       # una tarea, en su rama, con evidencia
+/revisar TASK-003           # revisores independientes según el riesgo
+/traspaso                   # deja todo listo para la siguiente sesión
+```
+
+Tú: apruebas specs y planes, pasas tareas a `ready` (con `approvals`), revisas la PR, pones `human-approved` (modo solo) o apruebas la revisión (modo team) y marcas `done`.
+
+## Comandos de `aps`
+
+| Comando | Para qué |
+|---|---|
+| `validate [--strict]` | Esquemas y reglas (definición de ready/done, requisitos aprobados, inyección, ciclos) |
+| `verify` | `validate` + build, lint y tests de `ai-project.json → verify.commands` |
+| `status [--write]` | Resumen; con `--write` regenera el tablero de `PROGRESS.md` |
+| `show TASK-###` | Tarea delimitada como datos, con estado de dependencias |
+| `new-spec`, `new-task`, `next-id` | Crear specs y tareas con IDs correctos |
+| `trace`, `export` | Matriz de trazabilidad; backlog JSON y CSV a prueba de fórmulas |
+| `gate --base <ref>` | Cambios que exigen aprobación humana (lo usa CI) |
+| `metrics` | Aceptación a la primera, retrabajo, días de ready a done |
+| `migrate-v1` | Adapta tareas de la v1 |
+| `init` | Configuración inicial (solo personas) |
+
+Requisitos: Python 3.9+ sin paquetes externos (usa `jsonschema` si está instalado) y git. Los hooks necesitan `python3` en el PATH.
 
 ## Estructura
 
 ```text
 .
-├── AGENTS.md
-├── README.md
-├── docs/
-│   ├── WORKFLOW.md
-│   ├── 00-context/
-│   ├── 01-discovery/
-│   ├── 02-product/
-│   ├── 03-design/
-│   ├── 04-architecture/
-│   │   └── adr/
-│   ├── 05-quality/
-│   ├── 06-delivery/
-│   │   └── tasks/
-│   └── 07-operations/
-├── prompts/
-├── examples/
-│   └── rafal-running/
-└── scripts/
+├── AGENTS.md · CLAUDE.md · SECURITY.md · PROGRESS.md · DECISIONS.md · CHANGELOG.md
+├── ai-project.json            # clave, aprobación, rutas protegidas, secretos, tests, riesgo, verify
+├── .claude/                   # settings (permisos + hooks), hooks/, agents/, skills/
+├── .github/                   # governance.yml, CODEOWNERS, plantillas, dependabot
+├── docs/                      # contexto de proyecto 00–07, INDEX.md, WORKFLOW.md
+├── specs/                     # una carpeta por funcionalidad (spec, plan, tareas) + _template
+├── schemas/                   # task, epics, frontmatter, config
+├── scripts/                   # aps.py, apslib/, ci/, tests/
+├── evals/                     # escenarios dorados y runner
+└── examples/rafal-running/    # ejemplo validado en CI
 ```
 
-## Estados recomendados del tablero
+## Seguridad
 
-| Estado | Significado |
-|---|---|
-| `backlog` | Trabajo identificado, aún sin preparar. |
-| `needs_definition` | Faltan decisiones o información. |
-| `ready` | Cumple las condiciones para que un agente la ejecute. |
-| `in_progress` | Un agente está trabajando en ella. |
-| `automated_validation` | Se están ejecutando las comprobaciones automáticas. |
-| `human_review` | Necesita revisión humana. |
-| `done` | Criterios de aceptación verificados y revisión completada. |
-| `blocked` | No puede continuar por una dependencia o incidencia. |
+Lee `SECURITY.md`: modelo de capas, qué no puede hacer un agente, contenido no confiable, sandbox recomendado, modo mantenimiento (`APS_MAINTENANCE=1 claude`) y limitaciones conocidas.
 
-## Requisitos para usar los scripts
+## Mantener la plantilla
 
-- Python 3.9 o posterior.
-- No necesitan paquetes externos.
-
-## Cómo utilizarlo con Git
-
-Después de copiar y personalizar la plantilla:
-
-```bash
-git init
-git add .
-git commit -m "chore: initialize project documentation"
-```
-
-Antes de subirla a un repositorio remoto, revisa que no haya credenciales, datos personales reales, archivos `.env` ni información privada. El `.gitignore` ya excluye los casos habituales, pero no sustituye esa revisión.
-
-## Adaptar a un gestor de tareas
-
-El formato neutral de referencia es el JSON de `docs/06-delivery/tasks/`. El script genera CSV con los campos más útiles para una importación genérica. La importación concreta depende de la herramienta elegida y puede requerir un mapeo de columnas o una integración mediante API.
-
-No se incluyen tokens, credenciales ni una integración automática con Trello, Jira, Linear o GitHub Projects.
-
-## Cómo mantener la documentación
-
-- Cambios de alcance: actualizar PRD, requisitos y tareas afectadas.
-- Cambios de arquitectura: crear un ADR y actualizar la arquitectura.
-- Tareas nuevas: crear un JSON individual con ID único.
-- Tareas terminadas: adjuntar evidencia de pruebas y revisión.
-- Decisiones no resueltas: mantenerlas en `open-questions.md`, no ocultarlas en comentarios de código.
-
-## Ejemplo Rafal Running
-
-`examples/rafal-running/` contiene un brief y una tarea de muestra. Sus funcionalidades son hipótesis para demostrar el formato; deben validarse con el club antes de tratarlas como requisitos reales.
+Cambios a la plantilla en `.template/` (no se copian a los proyectos): `CHANGELOG.md`, `DECISIONS.md` y `MAINTAINING.md`. Antes de publicar una versión: tests del sistema, `evals/run_evals.py --selftest` y, si cambiaste reglas o skills, `--live`.

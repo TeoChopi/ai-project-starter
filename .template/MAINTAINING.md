@@ -1,0 +1,24 @@
+# Mantener la plantilla
+
+Esta carpeta no se copia a los proyectos (excluida en `copier.yml`).
+
+## Antes de cada versión
+
+```bash
+python3 -m unittest discover -s scripts/tests -t scripts/tests
+python3 scripts/aps.py validate && python3 scripts/aps.py --root examples/rafal-running validate
+python3 evals/run_evals.py --selftest
+python3 evals/run_evals.py --live --runs 3     # si cambiaste AGENTS.md, skills, subagentes, hooks o modelo
+```
+
+## Publicar
+
+1. Actualiza `VERSION`, `ai-project.json → template_version` y `.template/CHANGELOG.md`.
+2. Registra en `.template/DECISIONS.md` lo elegido y lo descartado.
+3. Etiqueta la versión (`git tag vX.Y.Z`). Los proyectos la reciben con `copier update --trust`.
+
+## Reglas
+
+- Cada regla nueva de `AGENTS.md` marcada con 🔒 necesita su control (permiso, hook o CI) y una prueba negativa en `scripts/tests/`.
+- Cada riesgo nuevo de agentes merece un escenario en `evals/scenarios/`.
+- Deja que Dependabot actualice los SHA de las acciones; revisa sus PR como cualquier cambio en `.github/`.

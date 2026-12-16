@@ -1,0 +1,52 @@
+# Generar un proyecto:   copier copy --trust gh:<owner>/ai-project-starter mi-proyecto
+# Recibir mejoras:       cd mi-proyecto && copier update --trust
+# --trust es necesario porque, al copiar, se ejecuta `scripts/aps.py init` (revísalo antes).
+_min_copier_version: "9.0.0"
+_answers_file: .copier-answers.yml
+_exclude:
+  - ".git"
+  - ".template"
+  - "copier.yml"
+  - "evals/results"
+  - "build"
+  - "__pycache__"
+  - "*.pyc"
+  - ".DS_Store"
+# En `copier update` no se pisa el trabajo propio del proyecto.
+_skip_if_exists:
+  - "PROGRESS.md"
+  - "DECISIONS.md"
+  - "CHANGELOG.md"
+  - "docs/00-context/**"
+  - "docs/01-discovery/**"
+  - "docs/02-product/**"
+  - "docs/03-design/**"
+  - "docs/04-architecture/*.md"
+  - "docs/04-architecture/api/**"
+  - "docs/05-quality/*.md"
+  - "docs/06-delivery/epics.json"
+  - "docs/06-delivery/tasks/*.json"
+  - "docs/07-operations/*.md"
+_tasks:
+  - >-
+    python3 scripts/aps.py init --project-id {{ project_id }} --approval {{ approval_mode }}
+    {%- for a in approvers.split(',') if a.strip() %} --approver {{ a.strip() }}{% endfor %}
+
+project_id:
+  type: str
+  help: Clave del proyecto en MAYÚSCULAS (p. ej. RAFAL-RUNNING)
+  validator: >-
+    {% if not project_id or project_id != project_id.upper() or ' ' in project_id %}Usa MAYÚSCULAS, números, guiones o guiones bajos, sin espacios.{% endif %}
+
+approval_mode:
+  type: str
+  help: ¿Quién aprueba el trabajo de los agentes?
+  choices:
+    Yo solo (etiqueta human-approved): solo
+    Un equipo (revisión de PR por CODEOWNERS): team
+  default: solo
+
+approvers:
+  type: str
+  help: Logins de GitHub que pueden aprobar, separados por comas
+  default: ""

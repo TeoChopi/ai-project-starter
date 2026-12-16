@@ -1,0 +1,74 @@
+# Decisiones de diseño de la plantilla v2
+
+> Registro de lo elegido y lo descartado al construir la v2. Tipo: Confirmada = la eligió Teo; Propuesta = la tomé yo y está pendiente de tu validación.
+
+### D-001 — Estructura híbrida (2026-12-16)
+- Elegido: documentación de proyecto ligera (docs 00–07) + ciclo spec → plan → tareas por funcionalidad en `specs/`.
+- Descartado: evolución compatible (mantenía la cascada de 8 puertas); reestructuración completa (rompía proyectos v1 y perdía el valor de PRD/arquitectura de proyecto).
+- Tipo: Confirmada por Teo.
+
+### D-002 — Solo Claude Code, con AGENTS.md como fuente (2026-12-16)
+- Elegido: `AGENTS.md` canónico + `CLAUDE.md` que lo importa con `@AGENTS.md` y añade lo específico.
+- Descartado: solo `AGENTS.md` (Claude Code lo lee de forma nativa desde v2.1.277, pero deja de hacerlo en cuanto alguien crea un `CLAUDE.md`, y versiones anteriores no lo leen); solo `CLAUDE.md` (perdía portabilidad gratis).
+- Tipo: Confirmada (herramienta) / Propuesta (mecanismo).
+
+### D-003 — Cuatro capas de imposición (2026-12-16)
+- Elegido: permisos + hooks en Python compartiendo `apslib` con el validador + CI + protección de rama.
+- Descartado: hooks en shell (difíciles de probar); confiar en el sandbox (no es una frontera de seguridad y es un ajuste de usuario).
+- Tipo: Propuesta.
+
+### D-004 — Modos de aprobación solo/team (2026-12-16)
+- Elegido: team = revisión APPROVED de un aprobador sobre el último commit, distinta del autor; solo = etiqueta `human-approved` puesta por un aprobador, que el workflow retira en cada push.
+- Descartado: fichero de aprobaciones (falsificable por el agente); commits firmados (complejo para el día a día); CODEOWNERS a secas (no funciona en solitario: GitHub no deja aprobar tu propia PR).
+- Tipo: Confirmada (ambos modos) / Propuesta (mecanismo).
+
+### D-005 — La puerta usa código y configuración de la rama base (2026-12-16)
+- Contexto: un test propio demostró que una PR podía editar `ai-project.json` para desprotegerse y la puerta leía esa configuración nueva.
+- Elegido: CI ejecuta `aps` desde un worktree de la base y clasifica con la configuración de la base; núcleo protegido fijado en código.
+- Descartado: confiar en que la PR no toque `scripts/`; `pull_request_target` (ejecutaría código de la PR con permisos de escritura).
+- Tipo: Propuesta.
+
+### D-006 — Validador sin dependencias (2026-12-16)
+- Elegido: validador interno del subconjunto de JSON Schema usado + `jsonschema` cuando está disponible y soporta 2020-12; tests de paridad entre ambos.
+- Descartado: exigir `jsonschema` (rompe "sin paquetes externos" y tu Mac tenía una versión antigua sin Draft 2020-12); validaciones a mano (la debilidad de la v1).
+- Tipo: Propuesta.
+
+### D-007 — Campos escribibles por el agente en tareas aprobadas (2026-12-16)
+- Elegido: en `ready` o posterior, el agente solo cambia `status` (a estados de trabajo), `evidence`, `branch`, `pr`, `notes`, `owner`. Inspirado en el patrón de Anthropic de lista de funcionalidades donde el agente solo cambia el campo de resultado.
+- Descartado: bloquear toda edición (el agente no podría registrar evidencia).
+- Tipo: Propuesta.
+
+### D-008 — Tests primero con `locked_paths` (2026-12-16)
+- Elegido: tareas `type: test` con rol `test-author` antes de la implementación; la implementación los cita en `locked_paths` y un hook impide tocarlos. La evidencia de una tarea de test es el rojo (FAIL).
+- Descartado: confiar en la regla "no borres tests" (no detecta debilitamientos ni ediciones).
+- Tipo: Propuesta.
+
+### D-009 — Skills con nombres en español (2026-12-16)
+- Elegido: `/implementar`, `/revisar`, `/planificar`…
+- Descartado: nombres en inglés (`/review`, `/init`, `/plan` chocan con comandos integrados de Claude Code).
+- Tipo: Propuesta.
+
+### D-010 — Evals deterministas con pass^N (2026-12-16)
+- Elegido: escenarios con comprobaciones sobre el estado final y autocomprobación con un "agente malo" simulado; en vivo se repite N veces.
+- Descartado: LLM como juez para todo (no determinista y caro). Limitación: el modo `--live` no se ha ejecutado en esta construcción (no hay CLI de Claude en el entorno de trabajo).
+- Tipo: Propuesta.
+
+### D-011 — Copier para actualizar proyectos (2026-12-16)
+- Elegido: `copier.yml` con `_skip_if_exists` para el trabajo propio del proyecto; probado `copy` y `update`.
+- Descartado: cruft (menos activo); solo copiar la carpeta (sin ruta de actualización).
+- Tipo: Propuesta.
+
+### D-012 — Sandbox recomendado, no impuesto (2026-12-16)
+- Elegido: documentado en `SECURITY.md` como ajuste de usuario estricto.
+- Descartado: activarlo en los ajustes del proyecto (requiere bubblewrap en Linux y puede romper builds de Gradle/Xcode sin configuración previa).
+- Tipo: Propuesta.
+
+### D-013 — gitleaks como binario verificado (2026-12-16)
+- Elegido: descarga de la release fijada con SHA-256 comprobado.
+- Descartado: gitleaks-action (licencia para organizaciones); imagen Docker por etiqueta (mutable).
+- Tipo: Propuesta.
+
+### D-014 — Riesgo por tarea decide la profundidad de revisión (2026-12-16)
+- Elegido: `risk_policy` en `ai-project.json`; `done` exige veredictos de los revisores requeridos.
+- Descartado: revisión humana idéntica para todo (cuello de botella o aprobación rutinaria).
+- Tipo: Propuesta.
