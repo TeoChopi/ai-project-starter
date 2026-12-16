@@ -1,4 +1,4 @@
-# Generar un proyecto:   copier copy --trust gh:<owner>/ai-project-starter mi-proyecto
+# Generar un proyecto:   copier copy --trust gh:<owner>/ia-project-starter mi-proyecto
 # Recibir mejoras:       cd mi-proyecto && copier update --trust
 # --trust es necesario porque, al copiar, se ejecuta `scripts/aps.py init` (revísalo antes).
 _min_copier_version: "9.0.0"
@@ -7,6 +7,7 @@ _exclude:
   - ".git"
   - ".template"
   - "copier.yml"
+  - ".github/README.md"   # README de la plantilla; el proyecto recibe el de la raíz
   - "evals/results"
   - "build"
   - "__pycache__"
@@ -14,6 +15,7 @@ _exclude:
   - ".DS_Store"
 # En `copier update` no se pisa el trabajo propio del proyecto.
 _skip_if_exists:
+  - "README.md"
   - "PROGRESS.md"
   - "DECISIONS.md"
   - "CHANGELOG.md"

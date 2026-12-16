@@ -1,42 +1,71 @@
 ---
 status: draft
-version: 0.1
+version: 0.2
 owner: ""
 approved_by: ""
 approved_at: ""
 ---
-# Configuración del repositorio (una vez por proyecto)
+# Configurar el repositorio (una vez por proyecto)
 
-Los ficheros del repositorio no pueden activar la protección de ramas: hazlo tú en GitHub. Sin estos pasos, la puerta de aprobación es solo informativa.
+Las comprobaciones de CI detectan lo que necesita tu aprobación, pero **solo GitHub puede impedir que se fusione** algo sin ella. Para eso hay que configurar el repositorio desde la web. Se hace una vez y lleva unos 10 minutos.
 
-## 1. Inicializar
+Antes de empezar, el proyecto tiene que estar subido a GitHub y haber pasado al menos una vez la ejecución **governance** (pestaña **Actions**). Si no, GitHub todavía no conoce los nombres de las comprobaciones que vas a pedir en el paso 3.
 
-```bash
-python3 scripts/aps.py init --project-id MI-PROYECTO --approval solo --approver tu-login-de-github
-# equipo: --approval team --approver ana --approver luis
-git add -A && git commit -m "chore: inicializar proyecto"
-```
+## Paso 1. Crea la etiqueta de aprobación
 
-## 2. Protección de la rama principal (Settings → Rules → Rulesets)
+Solo si trabajas en modo **solo**. GitHub no te deja aprobar tus propias PR, así que la aprobación es esta etiqueta.
 
-- [ ] Exigir pull request antes de fusionar.
-- [ ] Checks obligatorios: `validate`, `secrets`, `approval-gate`.
-- [ ] Bloquear force push y borrado de la rama.
-- [ ] Modo **team**: exigir aprobación y "Require review from Code Owners"; descartar aprobaciones al hacer push.
-- [ ] Modo **solo**: crea la etiqueta `human-approved`. GitHub no deja aprobar tu propia PR: la aprobación es la etiqueta, que el workflow retira en cada push.
-- [ ] No añadas excepciones (bypass) para cuentas que usen agentes.
+1. En tu repositorio, abre **Issues** (o **Pull requests**) y pulsa **Labels**.
+2. Pulsa **New label**.
+3. Nombre: `human-approved`, exactamente así.
+4. Descripción: «Revisado y aprobado por una persona». Color: el que quieras.
+5. Pulsa **Create label**.
 
-## 3. Token del agente
+## Paso 2. Activa el grafo de dependencias
 
-- [ ] Si un agente abre PR, usa un token *fine-grained* limitado a este repositorio con `contents: write` y `pull_requests: write`, **sin** administración, sin poder aprobar y sin gestión de etiquetas.
-- [ ] Nunca un token de producción ni con acceso a otros repositorios.
+Lo necesita la comprobación `dependency-review`, que avisa si una PR añade librerías con vulnerabilidades conocidas.
 
-## 4. Tu máquina
+1. **Settings → Advanced Security** (en algunas cuentas aparece como **Code security**).
+2. En **Dependency graph**, pulsa **Enable**.
 
-- [ ] `pipx install pre-commit && pre-commit install` (gitleaks + validación antes de cada commit).
-- [ ] Sandbox de Claude Code activado (`/sandbox`); ver `SECURITY.md`.
-- [ ] `ai-project.json → verify.commands` con los comandos reales del proyecto (build, lint, tests). Ejemplo Android/KMP: `./gradlew lint testDebugUnitTest`.
+## Paso 3. Protege la rama `main`
 
-## 5. Comprobación
+1. **Settings → Rules → Rulesets → New ruleset → New branch ruleset**.
+2. **Ruleset Name:** `proteger-main`.
+3. **Enforcement status:** cámbialo a **Active**. Si se queda en *Disabled*, la regla no hace nada.
+4. **Bypass list:** déjala vacía. Si te añades, podrías fusionar sin pasar las comprobaciones.
+5. **Target branches:** pulsa **Add target → Include default branch**. Debe desaparecer el aviso amarillo «This ruleset does not target any resources».
+6. En **Rules**, marca:
+   - **Restrict deletions** (nadie puede borrar `main`).
+   - **Block force pushes** (nadie puede reescribir el historial de `main`).
+   - **Require a pull request before merging**.
+     - Modo **solo**: deja **Required approvals** en `0`. Tu aprobación es la etiqueta.
+     - Modo **team**: pon **Required approvals** en `1` o más, y marca **Require review from Code Owners** y **Dismiss stale pull request approvals when new commits are pushed**.
+   - **Require status checks to pass**. Pulsa **Add checks** y añade, uno a uno: `validate`, `secrets`, `approval-gate` y `dependency-review`. Si alguno no aparece al escribirlo, es que todavía no se ha ejecutado nunca: vuelve cuando haya pasado una PR.
+7. Deja sin marcar el resto de opciones.
+8. Pulsa **Create** (o **Save changes**).
 
-Abre una PR de prueba que cambie una tarea a `ready` sin la etiqueta: `approval-gate` debe fallar. Añade la etiqueta: debe pasar. Haz otro push: la etiqueta debe desaparecer.
+## Paso 4. Comprueba que funciona
+
+Pide a Claude Code: «abre una PR de prueba que marque `docs/00-context/constraints.md` como aprobado». Después:
+
+1. Sin etiqueta, `approval-gate` debe salir en **rojo**.
+2. Pon la etiqueta `human-approved` (o aprueba la review, en modo team). En un minuto debe pasar a **verde**.
+3. Pide al agente un commit más en esa PR. La etiqueta debe **desaparecer sola** y `approval-gate` volver a **rojo**.
+4. Cierra la PR **sin fusionarla**.
+
+Si los tres resultados coinciden, el repositorio está protegido.
+
+## Paso 5. Prepara tu ordenador (recomendado)
+
+- **Buscar secretos antes de cada commit:**
+  ```bash
+  pipx install pre-commit
+  pre-commit install
+  ```
+- **Sandbox de Claude Code:** dentro de Claude Code, escribe `/sandbox` y actívalo. Limita lo que pueden hacer los comandos del agente. Más detalles en `SECURITY.md`.
+- **Comandos de verificación:** abre `ai-project.json` y pon en `verify.commands` los comandos con los que compilas y pruebas el proyecto. Por ejemplo, en Android: `["./gradlew lint testDebugUnitTest"]`. Este fichero está protegido: lo editas tú, no el agente.
+
+## Si un agente abre PR por ti
+
+Usa un token de GitHub *fine-grained* limitado a este repositorio, con permisos de escritura sobre el contenido y las pull requests, y **sin** permisos de administración. Así el agente puede proponer cambios, pero no aprobarlos ni tocar la protección de `main`. Nunca le des un token con acceso a producción ni a otros repositorios.

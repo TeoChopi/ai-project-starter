@@ -18,6 +18,7 @@ Rediseño a partir de la auditoría de la v1 (hallazgos C1–C4, A1–A9, M1–M
 - Copier para generar proyectos y recibir actualizaciones.
 
 ### Cambiado
+- README separado: el de la plantilla vive en `.github/README.md` (GitHub lo muestra y Copier no lo copia); cada proyecto recibe un README propio con su nombre, explicado paso a paso. Guía de configuración del repositorio reescrita para perfiles junior.
 - `AGENTS.md` reescrito como constitución con reglas marcadas 🔒 cuando se imponen.
 - Esquema de tarea v2 (`schemas/task.schema.json`): `risk`, `spec_id`, `evidence`, `approvals`, `locked_paths`, `max_files_changed`, roles en minúsculas.
 - Ejemplo Rafal Running con la estructura v2 y validado en CI.

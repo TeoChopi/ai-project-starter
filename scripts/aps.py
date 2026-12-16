@@ -251,6 +251,12 @@ def cmd_init(args) -> int:
     if owners.exists() and args.approver:
         handles = " ".join("@" + a.lstrip("@") for a in args.approver)
         owners.write_text(owners.read_text(encoding="utf-8").replace("@OWNER", handles), encoding="utf-8")
+    readme = proj.root / "README.md"
+    if readme.exists() and "{{PROJECT_ID}}" in readme.read_text(encoding="utf-8"):
+        readme.write_text(readme.read_text(encoding="utf-8").replace("{{PROJECT_ID}}", args.project_id), encoding="utf-8")
+    leftovers = [n for n in (".template", "copier.yml", ".github/README.md") if (proj.root / n).exists()]
+    if leftovers:
+        print(f"AVISO: parece una copia completa de la plantilla. Borra {', '.join(leftovers)}: son de la plantilla, no del proyecto.")
     print(f"Proyecto {args.project_id} inicializado (aprobación: {args.approval}; aprobadores: {cfg['approval']['approvers'] or 'pendiente'}).")
     print("Siguiente: configura la protección de la rama principal (docs/07-operations/repository-setup.md).")
     return 0

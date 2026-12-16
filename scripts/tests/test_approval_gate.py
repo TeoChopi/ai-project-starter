@@ -63,3 +63,22 @@ class CoreProtectionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InitReadmeTest(unittest.TestCase):
+    def test_init_sets_project_name_in_readme(self):
+        import os, subprocess, tempfile, shutil
+        from pathlib import Path as P
+        repo = P(__file__).resolve().parents[2]
+        d = P(tempfile.mkdtemp())
+        try:
+            for rel in ["ai-project.json", "README.md", "docs/06-delivery/epics.json"]:
+                (d / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(repo / rel, d / rel)
+            env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
+            out = subprocess.run([sys.executable, str(repo / "scripts/aps.py"), "--root", str(d), "init", "--project-id", "MI-APP",
+                                  "--approval", "solo", "--approver", "ana"], capture_output=True, text=True, env=env)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertTrue((d / "README.md").read_text().startswith("# MI-APP"))
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
