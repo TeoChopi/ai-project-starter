@@ -1,0 +1,13 @@
+{
+  "project_id": "RAFAL-RUNNING",
+  "epics": [
+    {
+      "id": "EP-001",
+      "title": "Descubrimiento y definición del producto",
+      "description": "Validar necesidades y alcance del producto con el club.",
+      "status": "proposed",
+      "priority": "high",
+      "requirement_ids": []
+    }
+  ]
+}

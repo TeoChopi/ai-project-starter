@@ -1,0 +1,43 @@
+{
+  "id": "TASK-000",
+  "epic_id": "EP-001",
+  "title": "Verbo + resultado concreto",
+  "type": "task",
+  "status": "needs_definition",
+  "priority": "medium",
+  "description": "Describe qué hay que hacer, por qué es necesario y qué queda expresamente fuera del alcance.",
+  "user_story": null,
+  "requirement_ids": ["FR-001"],
+  "dependency_ids": [],
+  "affected_components": ["component-name"],
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "given": "Dado un contexto y unas precondiciones concretas",
+      "when": "Cuando se realiza una acción definida",
+      "then": "Entonces se observa un resultado verificable"
+    }
+  ],
+  "test_plan": [
+    "Prueba del caso correcto.",
+    "Prueba de los casos límite y errores relevantes."
+  ],
+  "estimation": {
+    "points": null,
+    "t_shirt": "M"
+  },
+  "execution": {
+    "agent_role": "Developer Agent",
+    "instructions": "Lee AGENTS.md y la documentación relacionada. Implementa únicamente el alcance descrito.",
+    "allowed_scope": ["Módulos expresamente relacionados con la tarea"],
+    "forbidden_scope": ["Cambios no relacionados", "Decisiones de producto no aprobadas"]
+  },
+  "definition_of_done": [
+    "Criterios de aceptación verificados con evidencia.",
+    "Pruebas pertinentes ejecutadas y superadas.",
+    "Documentación afectada actualizada.",
+    "Revisión humana completada."
+  ],
+  "labels": [],
+  "notes": "Sustituye todos los valores de ejemplo antes de utilizar esta tarea."
+}

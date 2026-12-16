@@ -1,0 +1,22 @@
+name: Validate project backlog
+
+on:
+  push:
+    paths:
+      - 'docs/06-delivery/**'
+      - 'scripts/build_backlog.py'
+  pull_request:
+    paths:
+      - 'docs/06-delivery/**'
+      - 'scripts/build_backlog.py'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Validate and build backlog
+        run: python scripts/build_backlog.py

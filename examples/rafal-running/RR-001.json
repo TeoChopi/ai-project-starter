@@ -1,0 +1,63 @@
+{
+  "id": "RR-001",
+  "epic_id": "EP-001",
+  "title": "Definir las necesidades del calendario de actividades",
+  "type": "spike",
+  "status": "needs_definition",
+  "priority": "high",
+  "description": "Investigar y documentar cómo consulta y gestiona actualmente el club sus entrenamientos y eventos, qué información necesita mostrar cada actividad y si hace falta gestionar asistencia. Esta tarea es de descubrimiento; no implementa pantallas ni backend.",
+  "user_story": "Como responsable del producto, quiero conocer las necesidades reales del club respecto a las actividades para definir un calendario que resuelva un problema confirmado.",
+  "requirement_ids": [],
+  "dependency_ids": [],
+  "affected_components": [
+    "Product discovery",
+    "Activity management"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-001",
+      "given": "Se han consultado a los responsables y usuarios acordados",
+      "when": "Se documentan los resultados del descubrimiento",
+      "then": "Quedan identificados los tipos de actividad, campos necesarios, responsables y proceso actual, distinguiendo hechos de hipótesis"
+    },
+    {
+      "id": "AC-002",
+      "given": "Se ha investigado la necesidad de confirmar asistencia",
+      "when": "Se presenta la recomendación",
+      "then": "Se documentan las opciones, implicaciones y decisión pendiente o aprobada por el responsable"
+    }
+  ],
+  "test_plan": [
+    "Revisar el documento de resultados con al menos un responsable designado por el club.",
+    "Comprobar que todas las decisiones no confirmadas figuran como preguntas abiertas.",
+    "Verificar que no se han convertido hipótesis en requisitos aprobados."
+  ],
+  "estimation": {
+    "points": null,
+    "t_shirt": "S"
+  },
+  "execution": {
+    "agent_role": "Product Analyst",
+    "instructions": "Realiza descubrimiento y documenta necesidades. No programes ni diseñes una solución definitiva sin validar el proceso actual.",
+    "allowed_scope": [
+      "Entrevistas o preguntas acordadas",
+      "Documentación de descubrimiento",
+      "Registro de preguntas y supuestos"
+    ],
+    "forbidden_scope": [
+      "Implementación de aplicación",
+      "Decisiones de tecnología",
+      "Aprobación de reglas de negocio en nombre del club"
+    ]
+  },
+  "definition_of_done": [
+    "Resultados documentados y revisados por el responsable del producto.",
+    "Preguntas abiertas y supuestos registrados.",
+    "Recomendaciones separadas de los hechos confirmados."
+  ],
+  "labels": [
+    "rafal-running",
+    "discovery"
+  ],
+  "notes": "Ejemplo hipotético. No está aprobado por el club ni debe pasar a ready sin validación."
+}
