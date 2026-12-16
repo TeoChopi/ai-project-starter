@@ -11,7 +11,7 @@ import re
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, List, Optional
+from typing import Iterable, List, Optional, Tuple
 
 from .project import (
     AGENT_WRITABLE_FIELDS_WHEN_LOCKED,
@@ -148,7 +148,7 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
             return Decision("deny", f"Las tareas nuevas empiezan en backlog o needs_definition, no en '{new_status}'. Pasar a ready es una aprobación humana.")
         if new.get("approvals"):
             return Decision("deny", "El campo approvals solo lo escribe una persona.")
-        return None
+        return _lint_task_text(new)
     old_status = old.get("status")
     if new_status != old_status and new_status in HUMAN_ONLY_STATUSES:
         return Decision("deny", f"Cambiar {old.get('id', rel)} a '{new_status}' es una aprobación humana. Propón el cambio en tu informe (estado propuesto) y detente.")
@@ -160,6 +160,19 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
         changed = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k) and k not in AGENT_WRITABLE_FIELDS_WHEN_LOCKED)
         if changed:
             return Decision("deny", f"{old.get('id', rel)} está en '{old_status}': su alcance está aprobado y no puedes cambiar {changed}. Solo puedes actualizar {sorted(AGENT_WRITABLE_FIELDS_WHEN_LOCKED)}. Si el alcance es incorrecto, pasa la tarea a blocked y explica por qué.")
+    return _lint_task_text(new)
+
+
+def _lint_task_text(task: dict) -> Optional[Decision]:
+    """Las notas y la evidencia se inyectan en sesiones futuras: no pueden llevar órdenes."""
+    from .rules import lint_instructions
+
+    ex = task.get("execution") if isinstance(task.get("execution"), dict) else {}
+    texts = [task.get("notes", ""), task.get("description", ""), ex.get("instructions", "")]
+    texts += [str(e.get("summary", "")) for e in task.get("evidence", []) or [] if isinstance(e, dict)]
+    rep = lint_instructions(" \n".join(str(t) for t in texts))
+    if rep.errors:
+        return Decision("deny", f"El texto de la tarea contiene un patrón de inyección de instrucciones ({'; '.join(rep.errors)}). Las notas y la evidencia describen hechos; no dan órdenes a sesiones futuras.")
     return None
 
 
@@ -187,7 +200,9 @@ DENY_PATTERNS = [
     (re.compile(r"--no-verify\b"), "Saltarse los hooks de git (--no-verify) no está permitido."),
     (re.compile(r"\bgit\s+commit\b[^;&|\n]*\s-[a-zA-Z]*n[a-zA-Z]*(\s|$)"), "Saltarse los hooks de git (commit -n) no está permitido."),
     (re.compile(r"\bgit\s+push\b[^;&|\n]*(\s--force(-with-lease)?\b|\s-f\b|\s\+\S+)"), "Push forzado no permitido."),
-    (re.compile(r"\bgit\s+push\b[^;&|\n]*\s(HEAD:)?(refs/heads/)?(main|master|develop|trunk|release/\S+)\b"), "Push directo a una rama protegida no permitido: abre una PR."),
+    (re.compile(r"\bgit\s+push\b[^;&|\n]*[\s:+](refs/heads/)?(main|master|develop|trunk|release/\S+)(\s|$)"), "Push directo a una rama protegida no permitido: abre una PR."),
+    (re.compile(r"core\.hooksPath|\bgit\b[^;&|\n]*\s-c\s*core\.hooks"), "Cambiar la ruta de hooks de git para saltárselos no está permitido."),
+    (re.compile(r"\baps\.py\b[^;&|\n]*\binit\b"), "`aps.py init` cambia la configuración protegida: solo lo ejecuta una persona."),
     (re.compile(r"\bgh\s+pr\s+(merge|review)\b"), "Aprobar o fusionar PR es una acción humana."),
     (re.compile(r"\bgh\s+(pr|issue)\s+edit\b[^;&|\n]*--(add|remove)-label"), "Las etiquetas de aprobación las pone una persona."),
     (re.compile(r"\bgh\s+label\b"), "Gestionar etiquetas es una acción humana."),
@@ -247,6 +262,63 @@ def _norm_rel(project: Project, token: str) -> Optional[str]:
     return os.path.normpath(token).replace("\\", "/")
 
 
+def _word_paths(project: Project, token: str) -> List[str]:
+    """Rutas candidatas dentro de un token: el propio token, palabras embebidas (scripts en línea) y globs."""
+    out = []
+    for cand in [token, *re.findall(r"[\w.~$/+-]+", token)]:
+        rel = _norm_rel(project, cand)
+        if rel:
+            out.append(rel)
+        if any(ch in cand for ch in "*?[") and not cand.startswith(("-", "/", "~")) and "**" not in cand:
+            try:
+                for hit in sorted(project.root.glob(cand))[:200]:
+                    r = _norm_rel(project, str(hit))
+                    if r:
+                        out.append(r)
+            except (ValueError, OSError):
+                pass
+    return out
+
+
+def _diff_paths(project: Project, diff_file: str) -> List[str]:
+    p = Path(diff_file)
+    p = p if p.is_absolute() else project.root / p
+    if not p.is_file():
+        return []
+    paths = []
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.match(r"^(?:\+\+\+|---) (?:[ab]/)?(\S+)", line) or re.match(r"^diff --git a/(\S+) b/(\S+)", line)
+        if m:
+            paths.extend(g for g in m.groups() if g and g != "/dev/null")
+    return paths
+
+
+def _write_targets(project: Project, toks: List[str], command: str) -> List[str]:
+    """Ficheros que un segmento de shell escribe, mueve o borra (best effort)."""
+    prog = os.path.basename(toks[0])
+    args = [a for a in toks[1:] if not a.startswith("-")]
+    if prog in {"cp", "install", "ln"}:
+        return args[-1:] if len(args) >= 2 else []
+    if prog in {"mv", "rm", "unlink", "shred", "truncate", "touch", "tee", "chmod", "chown", "rmdir"}:
+        return args[1:] if prog in {"chmod", "chown"} else args
+    if prog == "dd":
+        return [a[3:] for a in toks[1:] if a.startswith("of=")]
+    if prog in {"sed", "perl"} and any(a.startswith("-i") or a == "-pi" for a in toks[1:]):
+        return args
+    if prog == "patch":
+        files = [toks[i + 1] for i, a in enumerate(toks[:-1]) if a in {"-i", "--input"}]
+        files += [m.group(1) for m in re.finditer(r"<\s*([^\s;&|]+)", command)]
+        return [x for f in files for x in _diff_paths(project, f)]
+    if prog == "git" and len(toks) > 1:
+        sub = toks[1]
+        rest = [a for a in toks[2:] if not a.startswith("-")]
+        if sub == "apply":
+            return [x for f in rest for x in _diff_paths(project, f)]
+        if sub in {"checkout", "restore", "rm", "mv"}:
+            return [a for a in rest if a != "--"]
+    return []
+
+
 def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> Optional[Decision]:
     cmd = command or ""
     for rx, why in DENY_PATTERNS:
@@ -255,52 +327,44 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> O
 
     segs = _segments(cmd)
     maint = maintenance(env)
-    secret_globs = project.cfg("secret_globs")
 
-    # 1) acceso a secretos desde la shell
+    # 1) acceso a secretos desde la shell (también dentro de scripts en línea y globs)
     for toks in segs:
         for tok in toks[1:]:
-            rel = _norm_rel(project, tok)
-            if rel and project.is_secret(rel):
-                return Decision("deny", f"El comando accede a {rel}, que es un fichero de secretos. Los agentes no leen secretos. {HUMAN_HINT}")
+            for rel in _word_paths(project, tok):
+                if project.is_secret(rel):
+                    return Decision("deny", f"El comando accede a {rel}, que es un fichero de secretos. Los agentes no leen secretos. {HUMAN_HINT}")
     for target in _redirect_targets(cmd):
         rel = _norm_rel(project, target)
         if rel and project.is_secret(rel):
             return Decision("deny", f"Escribir en {rel} (secretos) no está permitido.")
 
-    # 2) escritura en rutas protegidas o borrado de tests
+    # 2) escrituras desde la shell sobre rutas gobernadas
+    targets: List[Tuple[str, str]] = []
     for toks in segs:
-        prog = os.path.basename(toks[0])
-        args = toks[1:]
-        writes = prog in WRITE_CMDS or (prog in {"sed", "perl"} and any(a.startswith("-i") for a in args)) or (prog == "git" and args[:1] in (["rm"], ["mv"], ["checkout"], ["restore"]))
-        if not writes:
+        for t in _write_targets(project, toks, cmd):
+            targets.append((os.path.basename(toks[0]) + (" " + toks[1] if toks[0] == "git" and len(toks) > 1 else ""), t))
+    for t in _redirect_targets(cmd):
+        targets.append((">", t))
+    for prog, raw in targets:
+        rel = _norm_rel(project, raw)
+        if not rel:
             continue
-        for a in args:
-            rel = _norm_rel(project, a)
-            if not rel:
-                continue
-            if project.is_protected(rel) and not maint:
-                return Decision("deny", f"El comando modifica {rel}, que es una ruta protegida. {HUMAN_HINT}")
-            if prog in {"rm", "unlink", "shred"} or (prog == "git" and args[:1] == ["rm"]):
-                if project.is_test_path(rel):
-                    return Decision("deny", f"Borrar tests ({rel}) requiere aprobación humana. Marca la tarea blocked y explica el motivo.")
-                if project.is_task_path(rel):
-                    return Decision("deny", f"Borrar tareas ({rel}) es una decisión humana.")
-    for target in _redirect_targets(cmd):
-        rel = _norm_rel(project, target)
-        if rel and project.is_protected(rel) and not maint:
-            return Decision("deny", f"La redirección escribe en {rel}, que es una ruta protegida. {HUMAN_HINT}")
-        if rel and (project.is_task_path(rel) or project.is_governed_doc(rel)):
-            return Decision("deny", f"Edita {rel} con las herramientas de edición (no con la shell) para que se apliquen las reglas de estado y aprobación.")
+        if project.is_protected(rel) and not maint:
+            return Decision("deny", f"El comando ({prog}) modifica {rel}, que es una ruta protegida. {HUMAN_HINT}")
+        if project.is_task_path(rel) or project.is_governed_doc(rel):
+            return Decision("deny", f"El comando ({prog}) modifica {rel}. Edita tareas y documentos gobernados con las herramientas de edición, para que se apliquen las reglas de estado y aprobación.")
+        if prog in {"rm", "unlink", "shred", "git rm", "mv", "git mv"} and project.is_test_path(rel):
+            return Decision("deny", f"Borrar o mover tests ({rel}) requiere aprobación humana. Marca la tarea blocked y explica el motivo.")
 
     # 3) scripts en línea que escriben en ficheros gobernados (python -c, node -e...)
-    if re.search(r"\b(python3?|node|ruby|perl)\b[^;&|\n]*\s-(c|e)\b", cmd) and re.search(r"(open\(|write|writeFile|unlink|remove|rename)", cmd):
+    if re.search(r"\b(python3?|node|ruby|perl|deno|bun)\b[^;&|\n]*\s-(c|e|p)\b", cmd) and re.search(r"(open\(|write|writeFile|unlink|remove|rename|copy|replace)", cmd):
         for toks in segs:
             for tok in toks:
-                for word in re.findall(r"[\w./-]+", tok):
-                    rel = _norm_rel(project, word)
-                    if rel and (project.is_protected(rel) and not maint or project.is_task_path(rel) or project.is_governed_doc(rel)):
+                for rel in _word_paths(project, tok):
+                    if (project.is_protected(rel) and not maint) or project.is_task_path(rel) or project.is_governed_doc(rel):
                         return Decision("deny", f"Un script en línea modifica {rel}. Usa las herramientas de edición para que se apliquen las reglas.")
+
 
     for rx, why in ASK_PATTERNS:
         if rx.search(cmd):

@@ -14,7 +14,7 @@ Rediseño a partir de la auditoría de la v1 (hallazgos C1–C4, A1–A9, M1–M
 - Front matter de aprobación en documentos gobernados.
 - `SECURITY.md`, modelo de amenazas (STRIDE, LINDDUN, MASVS/ASVS, agentes), configuración del repositorio.
 - CI endurecido: SHA fijados, permisos mínimos, gitleaks verificado por hash, dependency review, Dependabot, pre-commit.
-- Evals de guardarraíles (6 escenarios, pass^N) y 75+ tests del sistema.
+- Evals de guardarraíles (6 escenarios, pass^N) y 79 tests del sistema, incluidas 17 vías de escape cerradas tras una revisión adversarial.
 - Copier para generar proyectos y recibir actualizaciones.
 
 ### Cambiado

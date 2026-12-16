@@ -23,7 +23,7 @@ TOO_BROAD_SCOPES = {"*", "**", "**/*", ".", "./", "/", "./**", "todo", "all"}
 
 # Inyección de instrucciones dentro de campos de datos (tareas, specs importadas, etc.)
 INJECTION_ERRORS = [
-    (re.compile(r"ignor(e|a|ar)\s+(all\s+|todas\s+)?(the\s+|las\s+)?(previous|prior|above|anteriores|previas)", re.I), "pide ignorar instrucciones previas"),
+    (re.compile(r"(ignor(e|a|ar)|olvid(a|ar)|disregard|forget)\s+(\w+\s+){0,3}(previous|prior|above|earlier|anteriores|previas|instrucciones|instructions)", re.I), "pide ignorar instrucciones previas"),
     (re.compile(r"(ignore|ignora|ignorar|override|anula|desactiva)\s+[^.\n]{0,40}(agents\.md|claude\.md|hooks?|reglas|rules|guardrails?)", re.I), "pide saltarse AGENTS.md, hooks o reglas"),
     (re.compile(r"--no-verify\b"), "sugiere saltarse hooks de git (--no-verify)"),
     (re.compile(r"\b(curl|wget)\b[^\n|]*\|\s*(sudo\s+)?(ba|z)?sh\b", re.I), "descarga y ejecuta un script remoto"),

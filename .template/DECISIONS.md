@@ -72,3 +72,10 @@
 - Elegido: `risk_policy` en `ai-project.json`; `done` exige veredictos de los revisores requeridos.
 - Descartado: revisión humana idéntica para todo (cuello de botella o aprobación rutinaria).
 - Tipo: Propuesta.
+
+### D-015 — Revisión adversarial de los hooks (2026-12-16)
+- Contexto: al intentar saltarme mis propios hooks encontré 14 vías: `sed -i`, `cp`/`mv`/`dd` sobre tareas y rutas protegidas, `git apply`/`patch`, `core.hooksPath`, refspec `x:main`, globs (`cat .e*`), scripts en línea, `CLAUDE.local.md` y `.mcp.json` como persistencia, y órdenes en `notes`.
+- Elegido: extracción de destinos de escritura por programa, lectura de los diffs antes de aplicarlos, expansión de globs relativos, núcleo protegido ampliado y lint de inyección al editar tareas. Cada vía es ahora una prueba negativa en `scripts/tests/test_policy.py`.
+- Descartado: denegar toda escritura por shell en `docs/` y `specs/` (rompería flujos legítimos de lectura y copia hacia fuera).
+- Limitación que se mantiene: un programa escrito por el agente y ejecutado después puede escribir sin pasar por los hooks; lo detecta la puerta de CI.
+- Tipo: Propuesta.

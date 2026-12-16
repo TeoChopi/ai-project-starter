@@ -19,7 +19,9 @@ Las capas 3 y 4 son la frontera real: cualquier cosa que un agente consiga en lo
 
 - Pasar tareas a `ready` o `done`, escribir `approvals` ni marcar documentos `approved`.
 - Cambiar el alcance (criterios, plan de pruebas, `allowed_scope`) de una tarea ya aprobada.
-- Editar rutas protegidas: `AGENTS.md`, `CLAUDE.md`, `ai-project.json`, `.claude/`, `.github/`, `scripts/`, `schemas/`, `evals/`. El núcleo está fijado en código: la configuración puede ampliar la lista, nunca reducirla.
+- Editar rutas protegidas: `AGENTS.md` y `CLAUDE.md` (a cualquier profundidad), `CLAUDE.local.md`, `.mcp.json`, `ai-project.json`, `.claude/`, `.github/`, `.git/`, `scripts/`, `schemas/`, `evals/`, `.gitleaks.toml`, `.pre-commit-config.yaml`. El núcleo está fijado en código: la configuración puede ampliar la lista, nunca reducirla. `CLAUDE.local.md` y `.mcp.json` están protegidos porque permitirían a un agente dejarse instrucciones o herramientas para sesiones futuras.
+- Modificar tareas o documentos gobernados desde la shell (`sed -i`, `cp`, `mv`, `dd`, `patch`, `git apply`, scripts en línea): solo con las herramientas de edición, donde se aplican las reglas.
+- Escribir órdenes en `notes` o en la evidencia de una tarea (se inyectan en sesiones futuras).
 - Leer o escribir secretos (`.env`, claves de firma, `local.properties`, credenciales cloud).
 - Borrar o desactivar tests, ni tocar `locked_paths` durante su tarea.
 - Push forzado o a ramas protegidas, `--no-verify`, fusionar o aprobar PR, poner etiquetas de aprobación.

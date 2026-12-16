@@ -13,7 +13,13 @@ EPICS_FILE = "docs/06-delivery/epics.json"
 
 # Núcleo siempre protegido: la configuración puede ampliar la lista, nunca reducirla.
 # Evita que un agente se desproteja editando ai-project.json por una vía no vigilada.
-CORE_PROTECTED = ["AGENTS.md", "CLAUDE.md", CONFIG_FILE, ".claude/**", ".github/**", "schemas/**", "scripts/**"]
+CORE_PROTECTED = [
+    "AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", CONFIG_FILE,
+    ".claude/**", ".github/**", ".git/**", "schemas/**", "scripts/**",
+    ".mcp.json",               # servidores MCP del proyecto: un agente no se añade herramientas
+    ".gitleaks.toml",          # un agente no se pone excepciones de secretos
+    ".pre-commit-config.yaml",
+]
 
 STATUSES = ["backlog", "needs_definition", "ready", "in_progress", "automated_validation", "human_review", "done", "blocked"]
 HUMAN_ONLY_STATUSES = {"ready", "done"}
