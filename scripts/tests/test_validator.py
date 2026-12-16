@@ -103,6 +103,14 @@ class ValidatorTest(unittest.TestCase):
                                approvals=READY_APPROVAL + [{"gate": "done", "by": "teo", "at": "2026-12-17"}]))
         self.assertEqual(self.run_rules().errors, [])
 
+    def test_review_evidence_can_reference_a_branch(self):
+        ev = [{"type": "review", "ref": "task/TASK-001", "summary": "sin hallazgos", "by": "code-reviewer", "verdict": "APPROVE"},
+              {"type": "test_report", "ref": "build/no-existe.xml", "summary": "x", "ac_ids": ["AC-001"], "verdict": "PASS"}]
+        self.p.write_task(task(evidence=ev))
+        errors = self.run_rules().errors
+        self.assertFalse(any("task/TASK-001" in e for e in errors), errors)
+        self.assertTrue(any("build/no-existe.xml" in e for e in errors), errors)
+
     def test_tampered_evidence_hash(self):
         self.p.write("build/reports/junit.xml", "<testsuite/>")
         ev = [{"type": "test_report", "ref": "build/reports/junit.xml", "summary": "ok", "ac_ids": ["AC-001"], "verdict": "PASS", "sha256": "0" * 64}]

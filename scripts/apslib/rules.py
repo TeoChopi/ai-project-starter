@@ -18,6 +18,8 @@ from .project import (
 )
 
 EVIDENCE_FOR_AC = {"ci_run", "test_report", "manual_check", "screenshot"}
+# Evidencias que son ficheros del repositorio: se comprueba que existen y, si hay sha256, que no han cambiado.
+FILE_EVIDENCE = {"test_report", "coverage", "screenshot"}
 REVIEW_PASS = {"APPROVE", "PASS"}
 TOO_BROAD_SCOPES = {"*", "**", "**/*", ".", "./", "/", "./**", "todo", "all"}
 
@@ -260,7 +262,7 @@ def validate_project(project: Project, strict: bool = False) -> Report:
             ref = str(ev.get("ref", ""))
             if ev.get("type") == "ci_run" and not ref.startswith("https://"):
                 rep.err(f"{name}: evidencia ci_run debe ser una URL https de la ejecución")
-            if ref and not re.match(r"^[a-z]+://", ref):
+            if ref and ev.get("type") in FILE_EVIDENCE and not re.match(r"^[a-z]+://", ref):
                 local = (project.root / ref).resolve()
                 if project.root not in local.parents and local != project.root:
                     rep.err(f"{name}: evidencia fuera del repositorio: {ref}")
