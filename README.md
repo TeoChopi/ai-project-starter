@@ -1,93 +1,106 @@
-# AI Project Starter v2
+# {{PROJECT_ID}}
 
-Plantilla para especificar, planificar y construir software con agentes de IA (Claude Code) sin perder el control: las reglas críticas no se piden, se **imponen**; la evidencia la comprueba una máquina; y ningún agente puede aprobarse a sí mismo.
+> Proyecto creado con la plantilla AI Project Starter (versión en `ai-project.json → template_version`). Este README es tuyo: cámbialo cuando el proyecto tome forma.
 
-Independiente del stack: apps móviles (Android, iOS, KMP), web, backend o automatizaciones.
+## Qué es este proyecto
 
-## Cómo funciona
+_Describe en 2 o 3 frases qué problema resuelve, para quién y en qué plataformas. Mientras no lo tengas claro, `docs/00-context/project-brief.md` es el sitio para pensarlo._
 
-| Pieza | Qué hace | Dónde |
+---
+
+## Antes de empezar: configuración pendiente
+
+Marca cada punto cuando lo hayas hecho. Los detalles, pantalla a pantalla, están en `docs/07-operations/repository-setup.md`.
+
+- [ ] El proyecto está subido a GitHub y la ejecución **governance** de la pestaña **Actions** está en verde.
+- [ ] Existe la etiqueta `human-approved` (solo si trabajas en modo «yo solo»).
+- [ ] El grafo de dependencias está activado.
+- [ ] La rama `main` está protegida con una regla (ruleset): exige PR y que pasen las comprobaciones.
+- [ ] `ai-project.json → verify.commands` tiene los comandos reales del proyecto (compilar, lint, tests).
+
+---
+
+## Cómo se trabaja
+
+Trabajas con Claude Code dentro de esta carpeta. El reparto es siempre el mismo: **el agente prepara, tú decides**.
+
+```bash
+claude
+```
+
+Al abrir la sesión, Claude Code te muestra en qué punto se quedó el trabajo: rama, tareas en curso y siguiente paso.
+
+### 1. Una sola vez, al principio
+
+| Escribe | Qué hace el agente | Qué haces tú |
 |---|---|---|
-| Constitución | Reglas para cualquier agente: fuente de verdad, contenido no confiable, qué solo hace una persona, evidencia | `AGENTS.md` (Claude Code lo carga vía `CLAUDE.md`) |
-| Flujo por funcionalidad | Proyecto ligero una vez; luego spec (EARS) → plan → tareas → implementación → revisión por funcionalidad | `docs/WORKFLOW.md`, `specs/` |
-| Skills | `/iniciar`, `/producto`, `/diseno`, `/arquitectura`, `/especificar`, `/planificar`, `/desglosar`, `/refinar`, `/implementar`, `/revisar`, `/explorar`, `/traspaso`, `/preparar-release` | `.claude/skills/` |
-| Subagentes | Analista, UX, arquitecto, planner, autor de tests, desarrollador y revisores independientes (QA, código, seguridad) sin permisos de edición | `.claude/agents/` |
-| Imposición | Permisos, hooks deterministas (rutas protegidas, secretos, estados humanos, alcance bloqueado, tests, comandos peligrosos, dependencias) | `.claude/settings.json`, `.claude/hooks/` |
-| Validador | Esquemas JSON, definición de ready/done, trazabilidad, inyección, ciclos, CSV seguro | `scripts/aps.py` |
-| Continuidad | Estado inyectado al iniciar sesión, traspaso al cerrar, registro de decisiones | `PROGRESS.md`, `DECISIONS.md`, hook `SessionStart` |
-| CI | Tests del sistema, validación, gitleaks y puerta de aprobación humana con código de la rama base | `.github/workflows/governance.yml` |
-| Medición | Evals de guardarraíles (pass^N) y métricas de retrabajo y ciclo | `evals/`, `aps metrics` |
+| `/iniciar` | Resume la idea del proyecto y te hace las preguntas importantes. | Responder y corregir lo que no sea cierto. |
+| `/producto` | Redacta qué hace el producto, qué entra en la primera versión y qué no. | Revisarlo y aprobarlo. |
+| `/arquitectura` | Propone cómo construirlo y explica las alternativas descartadas. | Revisarla y aprobarla. |
 
-## Empezar
+### 2. Por cada funcionalidad nueva
 
-**Con Copier** (recomendado: permite recibir mejoras de la plantilla):
+| Escribe | Qué hace el agente | Qué haces tú |
+|---|---|---|
+| `/especificar calendario` | Escribe la spec: qué debe pasar exactamente y cómo se comprueba. | Aprobar la spec. |
+| `/planificar SPEC-001` | Escribe el plan técnico. | Aprobar el plan. |
+| `/desglosar SPEC-001` | Divide el plan en tareas pequeñas, con los tests primero. | Pasar a `ready` las tareas que estén listas. |
+| `/implementar TASK-003` | Programa esa tarea, y solo esa, en su propia rama. | — |
+| `/revisar TASK-003` | Otros agentes, que no han visto cómo se hizo, revisan el código, los tests y la seguridad. | Revisar la PR y aprobarla. |
+| `/traspaso` | Deja apuntado dónde se quedó todo para la próxima sesión. | — |
 
-```bash
-pipx install copier
-copier copy --trust gh:<owner>/ai-project-starter mi-proyecto   # pregunta clave, modo de aprobación y aprobadores
-cd mi-proyecto && git init && git add -A && git commit -m "chore: proyecto desde AI Project Starter"
-```
+### Cómo apruebas algo
 
-**Copiando la carpeta**: copia todo salvo `.git/`, `.template/` y `copier.yml`, y ejecuta tú (no un agente):
+- **Una spec, un plan o un documento:** en su cabecera (las líneas entre `---` al principio del fichero) cambia `status: in_review` por `status: approved` y rellena `approved_by` con tu nombre y `approved_at` con la fecha.
+- **Una tarea lista para programarse:** en su fichero JSON pon `"status": "ready"` y añade en `approvals` una línea como `{"gate": "ready", "by": "tu-nombre", "at": "2026-12-16"}`.
+- **Una PR:** revisa los cambios en GitHub. Si trabajas solo, ponle la etiqueta `human-approved`; si es un equipo, apruébala con una review. Si llega otro commit a la PR, la etiqueta se quita sola y hay que volver a revisar.
 
-```bash
-python3 scripts/aps.py init --project-id MI-PROYECTO --approval solo --approver tu-login
-```
+Estas aprobaciones solo las puede hacer una persona. Si se lo pides a un agente, te explicará que no puede.
 
-Después, una vez por proyecto: `docs/07-operations/repository-setup.md` (protección de rama, etiqueta `human-approved`, pre-commit, sandbox). Sin la protección de rama, la puerta de aprobación es solo informativa.
+---
 
-## Día a día
+## Comandos útiles
 
-```bash
-claude                      # el hook de inicio muestra rama, tareas activas y PROGRESS › Ahora
-/iniciar                    # una vez: contexto y preguntas bloqueantes
-/especificar calendario     # spec EARS → la apruebas tú (front matter)
-/planificar SPEC-001        # plan técnico → lo apruebas tú
-/desglosar SPEC-001         # tareas en backlog; tú pasas a ready las que estén listas
-/implementar TASK-003       # una tarea, en su rama, con evidencia
-/revisar TASK-003           # revisores independientes según el riesgo
-/traspaso                   # deja todo listo para la siguiente sesión
-```
+Se ejecutan desde la carpeta del proyecto, en una terminal normal o dentro de Claude Code.
 
-Tú: apruebas specs y planes, pasas tareas a `ready` (con `approvals`), revisas la PR, pones `human-approved` (modo solo) o apruebas la revisión (modo team) y marcas `done`.
-
-## Comandos de `aps`
-
-| Comando | Para qué |
+| Comando | Para qué sirve |
 |---|---|
-| `validate [--strict]` | Esquemas y reglas (definición de ready/done, requisitos aprobados, inyección, ciclos) |
-| `verify` | `validate` + build, lint y tests de `ai-project.json → verify.commands` |
-| `status [--write]` | Resumen; con `--write` regenera el tablero de `PROGRESS.md` |
-| `show TASK-###` | Tarea delimitada como datos, con estado de dependencias |
-| `new-spec`, `new-task`, `next-id` | Crear specs y tareas con IDs correctos |
-| `trace`, `export` | Matriz de trazabilidad; backlog JSON y CSV a prueba de fórmulas |
-| `gate --base <ref>` | Cambios que exigen aprobación humana (lo usa CI) |
-| `metrics` | Aceptación a la primera, retrabajo, días de ready a done |
-| `migrate-v1` | Adapta tareas de la v1 |
-| `init` | Configuración inicial (solo personas) |
+| `python3 scripts/aps.py status` | Ver cuántas tareas hay en cada estado y cuáles están en curso o bloqueadas. |
+| `python3 scripts/aps.py validate` | Comprobar que tareas, requisitos y aprobaciones están bien escritos. |
+| `python3 scripts/aps.py verify` | Lo anterior más compilar, lint y tests del proyecto. |
+| `python3 scripts/aps.py show TASK-003` | Ver una tarea y el estado de sus dependencias. |
+| `python3 scripts/aps.py trace` | Ver qué requisito cubre cada tarea y qué evidencia la respalda (en `build/traceability.md`). |
 
-Requisitos: Python 3.9+ sin paquetes externos (usa `jsonschema` si está instalado) y git. Los hooks necesitan `python3` en el PATH.
+## Dónde está cada cosa
 
-## Estructura
+| Necesitas… | Mira en |
+|---|---|
+| Saber en qué punto está el trabajo | `PROGRESS.md` |
+| Saber por qué se decidió algo | `DECISIONS.md` y `docs/04-architecture/adr/` |
+| La descripción del producto | `docs/02-product/prd.md` |
+| Una funcionalidad concreta | `specs/NNN-nombre/` (spec, plan y tareas) |
+| Las reglas que siguen los agentes | `AGENTS.md` |
+| Qué documento leer en cada momento | `docs/INDEX.md` |
+| El flujo completo explicado | `docs/WORKFLOW.md` |
+| Seguridad del proceso | `SECURITY.md` |
 
-```text
-.
-├── AGENTS.md · CLAUDE.md · SECURITY.md · PROGRESS.md · DECISIONS.md · CHANGELOG.md
-├── ai-project.json            # clave, aprobación, rutas protegidas, secretos, tests, riesgo, verify
-├── .claude/                   # settings (permisos + hooks), hooks/, agents/, skills/
-├── .github/                   # governance.yml, CODEOWNERS, plantillas, dependabot
-├── docs/                      # contexto de proyecto 00–07, INDEX.md, WORKFLOW.md
-├── specs/                     # una carpeta por funcionalidad (spec, plan, tareas) + _template
-├── schemas/                   # task, epics, frontmatter, config
-├── scripts/                   # aps.py, apslib/, ci/, tests/
-├── evals/                     # escenarios dorados y runner
-└── examples/rafal-running/    # ejemplo validado en CI
+## Si un agente te dice que algo está bloqueado
+
+Es el sistema funcionando. Los mensajes más habituales:
+
+| Mensaje | Qué significa | Qué hacer |
+|---|---|---|
+| «es una aprobación humana» | El agente ha intentado aprobar algo. | Si estás de acuerdo, apruébalo tú. |
+| «es una ruta protegida» | El agente ha intentado cambiar las reglas del sistema. | Si de verdad hay que cambiarlas, hazlo tú o lanza `APS_MAINTENANCE=1 claude`. |
+| «está bloqueado por TASK-…» | El agente ha intentado modificar un test que ya aprobaste. | Si el test está mal, corrígelo tú y apruébalo de nuevo. |
+| «Puerta de dependencias» | El agente quiere añadir una librería. | Comprueba que existe y es fiable antes de aceptar. |
+
+## Recibir mejoras de la plantilla
+
+```bash
+git status            # debe estar limpio
+copier update --trust
+git diff              # revisa los cambios antes de hacer commit
 ```
 
-## Seguridad
-
-Lee `SECURITY.md`: modelo de capas, qué no puede hacer un agente, contenido no confiable, sandbox recomendado, modo mantenimiento (`APS_MAINTENANCE=1 claude`) y limitaciones conocidas.
-
-## Mantener la plantilla
-
-Cambios a la plantilla en `.template/` (no se copian a los proyectos): `CHANGELOG.md`, `DECISIONS.md` y `MAINTAINING.md`. Antes de publicar una versión: tests del sistema, `evals/run_evals.py --selftest` y, si cambiaste reglas o skills, `--live`.
+Tu trabajo (documentos, tareas, `PROGRESS.md`, `DECISIONS.md` y este README) no se sobrescribe.
