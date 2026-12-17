@@ -50,7 +50,7 @@ Ve a la carpeta donde guardas tus proyectos y ejecuta el comando cambiando dos c
 
 ```bash
 cd ~/StudioProjects
-copier copy --trust gh:<owner>/ia-project-starter mi-proyecto
+copier copy --trust gh:<owner>/ai-project-starter mi-proyecto
 ```
 
 Qué significa cada parte:
@@ -59,7 +59,7 @@ Qué significa cada parte:
 |---|---|
 | `copier copy` | Crea un proyecto nuevo a partir de una plantilla. |
 | `--trust` | Permite que, al terminar, la plantilla ejecute un script que configura el proyecto con tus respuestas (`scripts/aps.py init`). Sin esto, Copier se niega. |
-| `gh:<owner>/ia-project-starter` | De dónde se descarga la plantilla (un repositorio de GitHub). |
+| `gh:<owner>/ai-project-starter` | De dónde se descarga la plantilla (un repositorio de GitHub). |
 | `mi-proyecto` | La carpeta nueva que se crea. Debe no existir todavía. |
 
 Copier te hará tres preguntas:

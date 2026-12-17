@@ -303,7 +303,7 @@ $ git switch -c chore/adoptar-ai-project-starter
 **2 · Copia la plantilla encima** (fíjate en el punto final: significa «aquí»):
 
 ```text
-$ copier copy --trust gh:<owner>/ia-project-starter .
+$ copier copy --trust gh:<owner>/ai-project-starter .
 ```
 
 Responde a las tres preguntas como en el capítulo 2. Después, por cada fichero que ya exista, Copier pregunta:
