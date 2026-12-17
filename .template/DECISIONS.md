@@ -79,3 +79,19 @@
 - Descartado: denegar toda escritura por shell en `docs/` y `specs/` (rompería flujos legítimos de lectura y copia hacia fuera).
 - Limitación que se mantiene: un programa escrito por el agente y ejecutado después puede escribir sin pasar por los hooks; lo detecta la puerta de CI.
 - Tipo: Propuesta.
+
+### D-016 — Guía didáctica dentro del repositorio (2026-12-17)
+- Elegido: `docs/guia/` en el propio repositorio, en Markdown con diagramas Mermaid, copiada a cada proyecto y con enlaces comprobados en CI (`aps.py links`).
+- Descartado: la Wiki de GitHub (no se versiona con el código, no llega a los proyectos generados y no pasa por revisión de PR).
+- Tipo: Confirmada por Teo.
+
+### D-017 — `done` se marca en la propia PR (2026-12-17)
+- Elegido: la persona marca la tarea `done` (con `approvals` y el enlace a la PR) en la rama de la PR antes de fusionar; la etiqueta va después de ese commit.
+- Descartado: marcar `done` después de fusionar (exige una segunda PR, porque `main` está protegida, y deja un intervalo con el código dentro y la tarea abierta).
+- Tipo: Propuesta.
+
+### D-018 — Publicar versiones desde GitHub Releases (2026-12-17)
+- Contexto: Copier usa la última etiqueta. La `v2.0.0` publicada apuntaba a un commit anterior a la corrección de seguridad de `approval-gate`, así que los proyectos nuevos la recibían sin ella.
+- Elegido: etiquetar desde **Releases** con destino `main`, después de fusionar, y comprobar a qué commit apunta.
+- Descartado: etiquetar desde la copia local (depende de que esté al día) o que lo haga un agente (publicar es humano).
+- Tipo: Propuesta.

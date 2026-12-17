@@ -13,15 +13,16 @@ python3 evals/run_evals.py --live --runs 3     # si cambiaste AGENTS.md, skills,
 
 ## Publicar
 
-1. Actualiza `VERSION`, `ai-project.json → template_version` y `.template/CHANGELOG.md`.
+1. Actualiza la versión en `VERSION`, `ai-project.json → template_version`, `scripts/apslib/__init__.py`, `scripts/apslib/project.py` (`DEFAULT_CONFIG`) y `examples/rafal-running/ai-project.json`, y añade la sección en `.template/CHANGELOG.md`.
 2. Registra en `.template/DECISIONS.md` lo elegido y lo descartado.
-3. Etiqueta la versión (`git tag vX.Y.Z`). Los proyectos la reciben con `copier update --trust`.
+3. Fusiona la PR y, **después**, crea la versión sobre `main` desde GitHub: **Releases → Draft a new release → Choose a tag** → escribe `vX.Y.Z` → **Create new tag on publish**, con **Target: main** → **Publish release**.
+
+⚠️ Copier usa la **última etiqueta**, no la última versión de `main`: hasta que no publiques la versión, los proyectos nuevos y `copier update` reciben la anterior. Comprueba que la etiqueta apunta al commit de fusión de `main` (`git ls-remote origin 'refs/tags/*'`).
 
 ## Reglas
 
 - Si una PR cambia el flujo, un comando o un mensaje del sistema, actualiza el capítulo de `docs/guia/` que lo explica, con salidas reales (genera un proyecto de prueba con Copier y copia lo que sale). CI comprueba los enlaces con `aps.py links`.
 - Antes de publicar, renderiza los diagramas Mermaid de la guía y míralos: si un diagrama no se lee a tamaño normal, divídelo.
-
 - Cada regla nueva de `AGENTS.md` marcada con 🔒 necesita su control (permiso, hook o CI) y una prueba negativa en `scripts/tests/`.
 - Cada riesgo nuevo de agentes merece un escenario en `evals/scenarios/`.
 - Deja que Dependabot actualice los SHA de las acciones; revisa sus PR como cualquier cambio en `.github/`.

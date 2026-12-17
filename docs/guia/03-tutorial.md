@@ -1,6 +1,6 @@
 # 3. Tutorial: tu primera funcionalidad
 
-[⬅ Instalación](02-instalacion.md) · [Índice](README.md)
+[⬅ Instalación](02-instalacion.md) · [Índice](README.md) · [Siguiente: El día a día ➡](04-dia-a-dia.md)
 
 En este tutorial llevas **una funcionalidad real** desde la idea hasta «terminada», pasando por todas las puertas. Usaremos el ejemplo que trae la plantilla: **Rafal Running**, una app para un club de running. La funcionalidad es pequeña a propósito: **un calendario con los entrenamientos de las próximas dos semanas**.
 
@@ -343,15 +343,24 @@ sequenceDiagram
     Rev-->>Ag: APPROVE
     Ag->>GH: abre la PR
     GH-->>Tú: approval-gate ❌ (falta tu aprobación)
-    Tú->>GH: lees el diff y pones human-approved
+    Tú->>GH: lees el diff
+    Tú->>GH: marcas TASK-001 como done en la rama de la PR
+    Tú->>GH: pones human-approved
     GH-->>Tú: approval-gate ✅
     Tú->>GH: Merge
-    Tú->>Tú: marcas TASK-001 como done
 ```
 
 ### 🚦 Puerta: marcas la tarea como `done`
 
-🧑 Tras fusionar la PR, marca la tarea como terminada. Si solo cambias el estado, el validador te avisa (salida real):
+🧑 Antes de fusionar, marca la tarea como terminada **en la propia rama de la PR**. Así, al fusionar, entran a la vez el trabajo y tu aprobación:
+
+```text
+$ git fetch origin
+$ git switch task/TASK-001
+$ git pull
+```
+
+Si en el JSON solo cambias el estado, el validador te avisa (salida real):
 
 ```text
 ERROR: specs/001-calendario/tasks/TASK-001.json: done sin aprobación humana registrada (approvals gate=done)
@@ -368,6 +377,15 @@ Añade tu aprobación, con el enlace a la PR:
 ```
 
 ✅ `python3 scripts/aps.py validate` termina en `OK`.
+
+Guarda y sube el cambio, y **después** pon la etiqueta `human-approved` en la PR y fusiónala:
+
+```text
+$ git commit -am "chore(TASK-001): done"
+$ git push
+```
+
+⚠️ Si pones la etiqueta antes del último commit, el check la retira y tendrás que volver a ponerla. El detalle, en el [capítulo 4](04-dia-a-dia.md#45-revisar-y-aprobar-una-pr).
 
 ---
 
@@ -396,7 +414,7 @@ explica qué necesitas y deja que una persona lo haga.
 
 💡 El agente lee el mensaje, se detiene y te explica qué necesita. Si el test de verdad está mal, la tarea pasa a `blocked` y **tú** decides.
 
-A partir de aquí, el ciclo es el mismo que con TASK-001: `/revisar`, PR, tu aprobación y `done`.
+A partir de aquí, el ciclo es el mismo que con TASK-001: `/revisar`, PR, `done` en la rama de la PR, etiqueta y Merge.
 
 ---
 
@@ -411,7 +429,7 @@ A partir de aquí, el ciclo es el mismo que con TASK-001: `/revisar`, PR, tu apr
 ```text
 $ python3 scripts/aps.py status
 Tareas: in_progress=1, done=1
-En curso: TASK-002 (in_progress) Mostrar las actividades de los próximos
+En curso: TASK-002 (in_progress) Mostrar las actividades de los próximos 14 días
 ```
 
 ```text
@@ -456,8 +474,8 @@ flowchart TD
 - [ ] Entiendo por qué los tests se escriben primero y se bloquean.
 - [ ] Sé que un mensaje de bloqueo de un hook es el sistema funcionando, no un fallo.
 
-**Siguiente paso**: repite el ciclo con FR-002 (el detalle de una actividad), ya sin la guía. Si te pierdes, vuelve al [recorrido completo](#el-recorrido-completo).
+**Siguiente paso**: repite el ciclo con FR-002 (el detalle de una actividad), ya sin la guía. Si te pierdes, vuelve al [recorrido completo](#el-recorrido-completo). Para la rutina de cada día, sigue con el [capítulo 4](04-dia-a-dia.md).
 
 ---
 
-[⬅ Instalación](02-instalacion.md) · [Índice](README.md)
+[⬅ Instalación](02-instalacion.md) · [Índice](README.md) · [Siguiente: El día a día ➡](04-dia-a-dia.md)

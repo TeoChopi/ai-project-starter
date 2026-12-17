@@ -130,6 +130,14 @@ def write_board(project: Project, progress: Path) -> bool:
     return True
 
 
+def _short(text: str, limit: int = 60) -> str:
+    """Recorta un título sin partir palabras y marca el corte con «…»."""
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
 def status_summary(project: Project, max_items: int = 8) -> str:
     tasks = [t.data for t in project.load_tasks() if t.data]
     counts = Counter(t.get("status") for t in tasks)
@@ -137,7 +145,7 @@ def status_summary(project: Project, max_items: int = 8) -> str:
     for label, wanted in (("En curso", ACTIVE_STATUSES), ("Bloqueadas", {"blocked"}), ("Listas", {"ready"})):
         items = [t for t in tasks if t.get("status") in wanted]
         if items:
-            lines.append(f"{label}: " + "; ".join(f"{t.get('id')} ({t.get('status')}) {t.get('title', '')[:40]}" for t in items[:max_items]))
+            lines.append(f"{label}: " + "; ".join(f"{t.get('id')} ({t.get('status')}) {_short(t.get('title', ''))}" for t in items[:max_items]))
     return "\n".join(lines) if tasks else "Tareas: ninguna todavía."
 
 
