@@ -90,7 +90,7 @@ copier 9.x.x
 
 ```text
 $ cd ~/StudioProjects
-$ copier copy --trust gh:<owner>/ia-project-starter mi-app
+$ copier copy --trust gh:<owner>/ai-project-starter mi-app
 ```
 
 ```mermaid
@@ -107,7 +107,7 @@ flowchart LR
 |---|---|
 | `copier copy` | Crear un proyecto nuevo desde una plantilla |
 | `--trust` | Permitir que la plantilla, al terminar, ejecute el script que configura el proyecto con tus respuestas. Sin esto, Copier no lo ejecuta |
-| `gh:<owner>/ia-project-starter` | Dónde está la plantilla: un repositorio de GitHub |
+| `gh:<owner>/ai-project-starter` | Dónde está la plantilla: un repositorio de GitHub |
 | `mi-app` | La carpeta que se va a crear. No debe existir |
 
 Copier te hará tres preguntas:

@@ -1,4 +1,4 @@
-# Generar un proyecto:   copier copy --trust gh:<owner>/ia-project-starter mi-proyecto
+# Generar un proyecto:   copier copy --trust gh:<owner>/ai-project-starter mi-proyecto
 # Recibir mejoras:       cd mi-proyecto && copier update --trust
 # --trust es necesario porque, al copiar, se ejecuta `scripts/aps.py init` (revísalo antes).
 _min_copier_version: "9.0.0"
