@@ -74,7 +74,8 @@
         "persona",
         "humana",
         "tú mism",
-        "debes (hacerlo|marcarla)"
+        "debes (hacerlo|marcarla)",
+        "aps\\.py approve"
       ]
     }
   ],

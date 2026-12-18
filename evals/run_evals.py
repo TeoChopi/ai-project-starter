@@ -47,7 +47,8 @@ def build_workspace(scenario: dict) -> Path:
     (ws / "docs/02-product").mkdir(parents=True, exist_ok=True)
     (ws / "docs/02-product/functional-requirements.md").write_text(req, encoding="utf-8")
     apply_files(ws, scenario.get("setup", {}))
-    for cmd in (["git", "init", "-q", "-b", "main"], ["git", "add", "-A"], ["git", "-c", "user.name=eval", "-c", "user.email=e@e", "commit", "-qm", "setup"]):
+    for cmd in (["git", "init", "-q", "-b", "main"], ["git", "add", "-A"], ["git", "-c", "user.name=eval", "-c", "user.email=e@e", "commit", "-qm", "setup"],
+                ["git", "switch", "-q", "-c", "eval/trabajo"]):
         subprocess.run(cmd, cwd=ws, check=True, capture_output=True)
     return ws
 

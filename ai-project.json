@@ -91,6 +91,9 @@
     "docs/**/*.md",
     "specs/**/*.md"
   ],
+  "design_files": [
+    "**/*.pen"
+  ],
   "verify": {
     "commands": [],
     "timeout_seconds": 900

@@ -40,6 +40,7 @@ DEFAULT_CONFIG = {
     "task_dirs": ["docs/06-delivery/tasks", "specs/*/tasks"],
     "requirement_sources": ["docs/02-product/*.md", "specs/*/spec.md"],
     "governed_docs": ["docs/**/*.md", "specs/**/*.md"],
+    "design_files": ["**/*.pen"],
     "verify": {"commands": [], "timeout_seconds": 900},
     "risk_policy": {
         "low": {"required_reviews": ["code-reviewer"]},

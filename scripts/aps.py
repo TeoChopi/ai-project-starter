@@ -236,55 +236,137 @@ def _is_agent_session() -> bool:
 
 
 def cmd_approve(args) -> int:
-    """Registra una aprobación humana en una tarea: ready, done o riesgo aceptado."""
+    """Registra aprobaciones humanas: tareas, specs, documentos, requisitos y épicas."""
     if _is_agent_session():
         print("approve registra una aprobación humana y solo lo ejecuta una persona, no un agente.", file=sys.stderr)
         return 2
+    from apslib import approve as ap
+
     proj = _project(args)
-    task = next((t for t in proj.load_tasks() if t.data and t.data.get("id") == args.task_id), None)
-    if not task:
-        print(f"No existe la tarea {args.task_id}", file=sys.stderr)
+    branch = ap.current_branch(proj)
+    if branch in ap.PROTECTED_BRANCHES and not args.no_commit:
+        print(f"Estás en {branch}, que está protegida: cambia a la rama de la PR (git switch <rama>) y repite.", file=sys.stderr)
         return 1
-    approvers = proj.cfg("approval").get("approvers") or []
-    by = args.by or (approvers[0] if len(approvers) == 1 else None)
-    if not by:
-        print("Indica quién aprueba con --by <usuario-de-GitHub>.", file=sys.stderr)
+    try:
+        by = ap.resolve_approver(proj, args.by)
+        today = args.date or datetime.date.today().isoformat()
+        pr = args.pr or ap.detect_pr(proj.root)
+        plan = ap.build_plan(proj, args.targets, by, today, pr, args.riesgo)
+    except ap.ApproveError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
-    if approvers and by not in approvers:
-        print(f"{by} no está en ai-project.json → approval.approvers {approvers}.", file=sys.stderr)
+    if plan.needs_pr:
+        print(f"Para cerrar {', '.join(plan.needs_pr)} hace falta la URL de la PR: abre la PR o usa --pr <URL>.", file=sys.stderr)
         return 1
-    gate = {"ready": "ready", "done": "done", "riesgo": "risk_accepted"}[args.gate]
-    if gate == "done" and not args.pr:
-        print("Para done indica la PR con --pr <URL>.", file=sys.stderr)
-        return 1
-    if gate == "risk_accepted" and not args.conditions:
-        print("Para aceptar un riesgo indica las condiciones con --conditions \"…\".", file=sys.stderr)
-        return 1
-    data = task.data
-    old = data.get("status")
-    if gate in ("ready", "done"):
-        if old != gate and gate not in gate_mod.ALLOWED_TRANSITIONS.get(old, set()):
-            print(f"{args.task_id} está en '{old}': no puede pasar a '{gate}'.", file=sys.stderr)
-            return 1
-        data["status"] = gate
-    entry = {"gate": gate, "by": by, "at": args.date or datetime.date.today().isoformat()}
-    if args.pr:
-        entry["ref"] = args.pr
-    if args.conditions:
-        entry["conditions"] = args.conditions
-    data.setdefault("approvals", []).append(entry)
-    original = task.path.read_text(encoding="utf-8")
-    task.path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    rep = rules.validate_project(Project.load(proj.root))
-    mine = [e for e in rep.errors if e.startswith(task.rel)]
-    if mine:
-        task.path.write_text(original, encoding="utf-8")
-        for e in mine:
+    if not plan.texts:
+        for line in plan.lines:
+            print(line)
+        return 0
+    errors = ap.apply(proj, plan)
+    if errors:
+        for e in errors:
             print(f"ERROR: {e}", file=sys.stderr)
-        print(f"No se ha cambiado {task.rel}: corrige lo anterior y repite.", file=sys.stderr)
+        print("No se ha cambiado nada: corrige lo anterior y repite.", file=sys.stderr)
         return 1
-    what = {"ready": f"{old} → ready", "done": f"{old} → done", "risk_accepted": "riesgo aceptado"}[gate]
-    print(f"{args.task_id}: {what} (aprobado por {by}). Revisa el cambio y haz commit de {task.rel}.")
+    for line in plan.lines:
+        print(line)
+    print(f"Aprobado por {by}" + (f" · PR {pr}" if pr else "") + ".")
+    if args.no_commit or branch is None:
+        print("Revisa los cambios y haz commit.")
+        return 0
+    ok, out = ap.commit(proj, plan, "chore(aprobación): " + "; ".join(plan.lines))
+    if not ok:
+        print(out, file=sys.stderr)
+        print("Los cambios están escritos pero el commit ha fallado: revisa el mensaje y haz commit tú.", file=sys.stderr)
+        return 1
+    print(f"Commit hecho en {branch}.")
+    pushed, out = ap.push_if_tracked(proj)
+    if pushed is None:
+        print(f"La rama aún no está en GitHub: súbela con git push -u origin {branch} (o deja que el agente la suba al abrir la PR).")
+    elif not pushed:
+        print(out, file=sys.stderr)
+        print("El push ha fallado: súbelo tú con git push.", file=sys.stderr)
+        return 1
+    else:
+        mode = (proj.config.get("approval") or {}).get("mode", "solo")
+        label = (proj.config.get("approval") or {}).get("label", "human-approved")
+        nxt = f"pon la etiqueta {label} en la PR" if mode == "solo" else "pide a otra persona del equipo que apruebe la PR"
+        print(f"Subido. Siguiente: {nxt}" + (f": {pr}" if pr else "."))
+    return 0
+
+
+def cmd_doctor(args) -> int:
+    from apslib import github
+
+    proj = _project(args)
+    local = github.local_checks(proj)
+    github.print_checks("Tu ordenador y el proyecto", local)
+    remote = [] if args.sin_github else github.github_checks(proj)
+    if remote:
+        github.print_checks("GitHub", remote)
+    fails = sum(c.level == "fail" for c in local + remote)
+    warns = sum(c.level == "warn" for c in local + remote)
+    print(f"\nResultado: {'todo en orden' if not fails and not warns else f'{fails} problema(s), {warns} aviso(s)'}.")
+    return 1 if fails else 0
+
+
+def cmd_github(args) -> int:
+    if _is_agent_session():
+        print("github cambia la configuración del repositorio y solo lo ejecuta una persona, no un agente.", file=sys.stderr)
+        return 2
+    from apslib import github
+
+    return github.apply_github(_project(args), args.apply)
+
+
+def _owner_lines(text: str, add=(), remove=()) -> str:
+    out = []
+    for line in text.split("\n"):
+        if line.strip() and not line.lstrip().startswith("#") and "@" in line:
+            parts = line.split()
+            path, owners = parts[0], [o for o in parts[1:] if o.lstrip("@") not in remove]
+            owners += ["@" + a for a in add if "@" + a not in owners]
+            line = f"{path:<24}{' '.join(owners)}" if owners else line
+        out.append(line)
+    return "\n".join(out)
+
+
+def cmd_approvers(args) -> int:
+    """Gestiona quién aprueba: ai-project.json y CODEOWNERS a la vez."""
+    if _is_agent_session():
+        print("approvers cambia quién aprueba y solo lo ejecuta una persona, no un agente.", file=sys.stderr)
+        return 2
+    proj = _project(args)
+    cfg_path = proj.root / "ai-project.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    approval = cfg.setdefault("approval", {})
+    current = list(approval.get("approvers") or [])
+    users = [u.lstrip("@") for u in (args.users or [])]
+    owners = proj.root / ".github" / "CODEOWNERS"
+    if args.action == "add":
+        approval["approvers"] = current + [u for u in users if u not in current]
+        if owners.exists():
+            owners.write_text(_owner_lines(owners.read_text(encoding="utf-8"), add=users), encoding="utf-8")
+    elif args.action == "remove":
+        remaining = [u for u in current if u not in users]
+        if approval.get("mode") == "solo" and not remaining:
+            print("En modo solo tiene que quedar al menos un aprobador.", file=sys.stderr)
+            return 1
+        approval["approvers"] = remaining
+        if owners.exists():
+            owners.write_text(_owner_lines(owners.read_text(encoding="utf-8"), remove=users), encoding="utf-8")
+    elif args.action == "mode":
+        if not users or users[0] not in ("solo", "team"):
+            print("Uso: aps.py approvers mode solo|team [--min N]", file=sys.stderr)
+            return 1
+        approval["mode"] = users[0]
+        if users[0] == "team":
+            approval["min_approvals"] = max(1, args.min or approval.get("min_approvals") or 1)
+    cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"Aprobación: modo {approval.get('mode')} · aprobadores {approval.get('approvers') or 'cualquier persona del equipo'}.")
+    print("Siguiente: commit en una rama y PR; la aprueba alguien que ya sea aprobador (la puerta lee la lista de main).")
+    if args.action == "mode":
+        print("Cuando esté fusionada: python3 scripts/aps.py github --apply para ajustar la protección de la rama.")
     return 0
 
 
@@ -317,7 +399,7 @@ def cmd_init(args) -> int:
     if leftovers:
         print(f"AVISO: parece una copia completa de la plantilla. Borra {', '.join(leftovers)}: son de la plantilla, no del proyecto.")
     print(f"Proyecto {args.project_id} inicializado (aprobación: {args.approval}; aprobadores: {cfg['approval']['approvers'] or 'pendiente'}).")
-    print("Siguiente: configura la protección de la rama principal (docs/07-operations/repository-setup.md).")
+    print("Siguiente: sube el proyecto a GitHub y protege la rama principal con `python3 scripts/aps.py github --apply`.")
     return 0
 
 
@@ -427,14 +509,29 @@ def main(argv=None) -> int:
     p = sub.add_parser("verify", help="validate + comandos de verificación de ai-project.json")
     p.set_defaults(func=cmd_verify)
 
-    p = sub.add_parser("approve", help="(solo personas) registra tu aprobación en una tarea")
-    p.add_argument("task_id")
-    p.add_argument("gate", choices=["ready", "done", "riesgo"])
-    p.add_argument("--pr", help="URL de la PR (obligatoria para done)")
-    p.add_argument("--by", help="tu usuario de GitHub (si hay más de un aprobador)")
-    p.add_argument("--conditions", help="condiciones del riesgo aceptado")
+    p = sub.add_parser("approve", help="(solo personas) aprueba tareas, specs, documentos, requisitos o épicas")
+    p.add_argument("targets", nargs="+", metavar="QUÉ",
+                   help="TASK-### (ready o done según su estado), SPEC-### (spec y sus requisitos), EP-###, FR/NFR/BR-### o la ruta de un documento")
+    p.add_argument("--pr", help="URL de la PR (si no, se detecta con gh)")
+    p.add_argument("--by", help="tu usuario de GitHub (si no, se deduce)")
+    p.add_argument("--riesgo", metavar="CONDICIONES", help="acepta un riesgo en una tarea, con sus condiciones")
+    p.add_argument("--no-commit", action="store_true", help="escribe los cambios sin hacer commit")
     p.add_argument("--date", help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_approve)
+
+    p = sub.add_parser("doctor", help="diagnóstico: herramientas, proyecto y protección en GitHub")
+    p.add_argument("--sin-github", action="store_true", help="no consultar GitHub")
+    p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("github", help="(solo personas) crea la etiqueta y el ruleset de la rama principal")
+    p.add_argument("--apply", action="store_true", help="aplica los cambios (sin esto solo muestra el plan)")
+    p.set_defaults(func=cmd_github)
+
+    p = sub.add_parser("approvers", help="(solo personas) añade o quita aprobadores, o cambia el modo")
+    p.add_argument("action", choices=["add", "remove", "mode"])
+    p.add_argument("users", nargs="+", metavar="USUARIO|MODO")
+    p.add_argument("--min", type=int, help="aprobaciones mínimas en modo team")
+    p.set_defaults(func=cmd_approvers)
 
     p = sub.add_parser("init", help="(solo personas) inicializa el proyecto")
     p.add_argument("--project-id", required=True)

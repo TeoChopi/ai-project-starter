@@ -1,0 +1,119 @@
+"""aps doctor / aps github: lógica sin llamar a GitHub (runner falso)."""
+import io
+import json
+import sys
+import unittest
+from contextlib import redirect_stdout, redirect_stderr
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from apslib import github  # noqa: E402
+from apslib.project import Project  # noqa: E402
+from helpers import TempProject  # noqa: E402
+
+
+class FakeGh:
+    def __init__(self, responses):
+        self.responses = responses  # lista de (prefijo de args, (code, stdout, stderr))
+        self.calls = []
+
+    def __call__(self, args, stdin=None):
+        self.calls.append((args, stdin))
+        key = " ".join(args)
+        for prefix, resp in self.responses:
+            if key.startswith(prefix):
+                return resp
+        return (1, "", "Not Found")
+
+
+class GithubTest(unittest.TestCase):
+    def setUp(self):
+        self.tp = TempProject(git=True)
+        self.tp.git("remote", "add", "origin", "git@github.com:ana/mi-app.git")
+        self.proj = Project.load(self.tp.dir)
+
+    def tearDown(self):
+        self.tp.cleanup()
+
+    def test_repo_slug(self):
+        self.assertEqual(github.repo_slug(self.tp.dir), "ana/mi-app")
+
+    def test_payload_modes(self):
+        solo = github.ruleset_payload("solo")
+        team = github.ruleset_payload("team", 2)
+        pr = lambda p: next(r for r in p["rules"] if r["type"] == "pull_request")["parameters"]
+        self.assertEqual(pr(solo)["required_approving_review_count"], 0)
+        self.assertFalse(pr(solo)["require_code_owner_review"])
+        self.assertEqual(pr(team)["required_approving_review_count"], 2)
+        self.assertTrue(pr(team)["require_code_owner_review"])
+        self.assertEqual(solo["bypass_actors"], [])
+
+    def test_evaluate_rules_from_our_payload_is_all_ok(self):
+        for mode in ("solo", "team"):
+            checks = github.evaluate_branch_rules(github.ruleset_payload(mode)["rules"], mode)
+            self.assertTrue(all(c.level == "ok" for c in checks), [c.text for c in checks])
+        self.assertEqual(github.evaluate_branch_rules([], "solo")[0].level, "fail")
+
+    def test_doctor_detects_private_free_repo(self):
+        fake = FakeGh([
+            ("api repos/ana/mi-app/rules/branches/main", (1, "", "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)")),
+            ("api repos/ana/mi-app/labels/", (0, "{}", "")),
+            ("api repos/ana/mi-app", (0, json.dumps({"private": True, "default_branch": "main"}), "")),
+        ])
+        checks = github.github_checks(self.proj, fake)
+        self.assertTrue(any(c.level == "fail" and "privado" in c.text for c in checks), [c.text for c in checks])
+
+    def test_apply_dry_run_changes_nothing_and_apply_creates(self):
+        fake = FakeGh([("api repos/ana/mi-app/rulesets", (0, "[]", ""))])
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(github.apply_github(self.proj, apply=False, runner=fake), 0)
+        self.assertFalse(any("-X" in a for a, _ in fake.calls))
+        fake = FakeGh([("api repos/ana/mi-app/rulesets", (0, "[]", "")), ("api -X", (0, "{}", ""))])
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(github.apply_github(self.proj, apply=True, runner=fake), 0)
+        writes = [(a, s) for a, s in fake.calls if "-X" in a]
+        self.assertEqual(len(writes), 2)  # etiqueta + ruleset
+        self.assertEqual(json.loads(writes[1][1])["name"], github.RULESET_NAME)
+
+    def test_apply_updates_existing_ruleset(self):
+        fake = FakeGh([("api repos/ana/mi-app/labels/", (0, "{}", "")),
+                       ("api repos/ana/mi-app/rulesets", (0, json.dumps([{"id": 7, "name": "proteger-main"}]), "")),
+                       ("api -X PUT", (0, "{}", ""))])
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(github.apply_github(self.proj, apply=True, runner=fake), 0)
+        self.assertTrue(any(a[:4] == ["api", "-X", "PUT", "repos/ana/mi-app/rulesets/7"] for a, _ in fake.calls))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class ApproversTest(unittest.TestCase):
+    def test_add_remove_and_mode(self):
+        import os, subprocess
+        tp = TempProject()
+        try:
+            tp.write(".github/CODEOWNERS", "# dueños\n*                       @ana\n/scripts/                @ana\n")
+            cfg = json.loads(tp.path("ai-project.json").read_text(encoding="utf-8"))
+            cfg["approval"].update({"mode": "solo", "approvers": ["ana"]})
+            tp.write_json("ai-project.json", cfg)
+            env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
+            aps = [sys.executable, str(Path(__file__).resolve().parents[1] / "aps.py"), "--root", str(tp.dir), "approvers"]
+            run = lambda *a: subprocess.run(aps + list(a), capture_output=True, text=True, env=env)
+            self.assertEqual(run("add", "@luis").returncode, 0)
+            owners = tp.path(".github/CODEOWNERS").read_text(encoding="utf-8")
+            self.assertEqual(owners.count("@luis"), 2)
+            self.assertIn("# dueños", owners)
+            self.assertEqual(json.loads(tp.path("ai-project.json").read_text())["approval"]["approvers"], ["ana", "luis"])
+            self.assertEqual(run("remove", "ana").returncode, 0)
+            self.assertNotIn("@ana", tp.path(".github/CODEOWNERS").read_text(encoding="utf-8"))
+            self.assertEqual(run("remove", "luis").returncode, 1)  # en solo queda al menos uno
+            self.assertEqual(run("mode", "team", "--min", "2").returncode, 0)
+            approval = json.loads(tp.path("ai-project.json").read_text())["approval"]
+            self.assertEqual((approval["mode"], approval["min_approvals"]), ("team", 2))
+            env["CLAUDECODE"] = "1"
+            r = subprocess.run(aps + ["add", "x"], capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 2)
+        finally:
+            tp.cleanup()
