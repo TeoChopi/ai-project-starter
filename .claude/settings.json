@@ -27,6 +27,7 @@
       "Read(~/.npmrc)",
       "Read(~/.gradle/gradle.properties)",
       "Bash(python3 scripts/aps.py init *)",
+      "Bash(python3 scripts/aps.py approve *)",
       "Bash(git push --force *)",
       "Bash(git push -f *)",
       "Bash(gh pr merge *)",

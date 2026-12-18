@@ -1,6 +1,7 @@
 """Validador v2: regresiones de la auditoría (A1, A2, C2, C3) y reglas nuevas."""
 import csv
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -226,3 +227,62 @@ class StatusSummaryTest(unittest.TestCase):
         self.assertTrue(cut.endswith("…"))
         self.assertLessEqual(len(cut), 61)
         self.assertFalse(cut[:-1].endswith(" "))
+
+
+class ApproveTest(unittest.TestCase):
+    def _run(self, root, *args, agent=False):
+        import subprocess
+        env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
+        if agent:
+            env["CLAUDECODE"] = "1"
+        return subprocess.run([sys.executable, str(REPO / "scripts" / "aps.py"), "--root", str(root), *args, "--by", "ana"],
+                              capture_output=True, text=True, env=env)
+
+    def _tp(self, **overrides):
+        tp = TempProject()
+        cfg = json.loads(tp.path("ai-project.json").read_text(encoding="utf-8"))
+        cfg["approval"]["approvers"] = ["ana"]
+        tp.write_json("ai-project.json", cfg)
+        tp.write_json("docs/06-delivery/tasks/TASK-001.json", task(**overrides))
+        return tp
+
+    def _data(self, tp):
+        return json.loads(tp.path("docs/06-delivery/tasks/TASK-001.json").read_text(encoding="utf-8"))
+
+    def test_ready_records_status_and_approval(self):
+        tp = self._tp()
+        r = self._run(tp.dir, "approve", "TASK-001", "ready")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = self._data(tp)
+        self.assertEqual(data["status"], "ready")
+        self.assertEqual(data["approvals"][-1]["gate"], "ready")
+        self.assertEqual(data["approvals"][-1]["by"], "ana")
+
+    def test_refuses_inside_agent_session(self):
+        tp = self._tp()
+        r = self._run(tp.dir, "approve", "TASK-001", "ready", agent=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("solo lo ejecuta una persona", r.stderr)
+        self.assertEqual(self._data(tp)["status"], "backlog")
+
+    def test_policy_blocks_agent(self):
+        from apslib.policy import decide_bash
+        d = decide_bash(Project.load(REPO), "python3 scripts/aps.py approve TASK-001 done --pr x", {})
+        self.assertEqual(d.decision, "deny")
+
+    def test_done_requires_pr_and_valid_transition(self):
+        tp = self._tp()
+        r = self._run(tp.dir, "approve", "TASK-001", "done")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--pr", r.stderr)
+        r = self._run(tp.dir, "approve", "TASK-001", "done", "--pr", "https://x/pull/1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no puede pasar", r.stderr)
+
+    def test_failed_validation_leaves_file_untouched(self):
+        tp = self._tp(status="human_review", approvals=[{"gate": "ready", "by": "ana", "at": "2026-12-01"}])
+        before = tp.path("docs/06-delivery/tasks/TASK-001.json").read_text(encoding="utf-8")
+        r = self._run(tp.dir, "approve", "TASK-001", "done", "--pr", "https://x/pull/1")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("evidencia", r.stderr)
+        self.assertEqual(tp.path("docs/06-delivery/tasks/TASK-001.json").read_text(encoding="utf-8"), before)

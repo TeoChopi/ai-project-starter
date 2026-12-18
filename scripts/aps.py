@@ -22,6 +22,7 @@ Requiere Python 3.9+. No necesita paquetes externos (usa jsonschema si está ins
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import re
@@ -230,8 +231,65 @@ def cmd_verify(args) -> int:
     return rc
 
 
+def _is_agent_session() -> bool:
+    return bool(os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_CODE_ENTRYPOINT"))
+
+
+def cmd_approve(args) -> int:
+    """Registra una aprobación humana en una tarea: ready, done o riesgo aceptado."""
+    if _is_agent_session():
+        print("approve registra una aprobación humana y solo lo ejecuta una persona, no un agente.", file=sys.stderr)
+        return 2
+    proj = _project(args)
+    task = next((t for t in proj.load_tasks() if t.data and t.data.get("id") == args.task_id), None)
+    if not task:
+        print(f"No existe la tarea {args.task_id}", file=sys.stderr)
+        return 1
+    approvers = proj.cfg("approval").get("approvers") or []
+    by = args.by or (approvers[0] if len(approvers) == 1 else None)
+    if not by:
+        print("Indica quién aprueba con --by <usuario-de-GitHub>.", file=sys.stderr)
+        return 1
+    if approvers and by not in approvers:
+        print(f"{by} no está en ai-project.json → approval.approvers {approvers}.", file=sys.stderr)
+        return 1
+    gate = {"ready": "ready", "done": "done", "riesgo": "risk_accepted"}[args.gate]
+    if gate == "done" and not args.pr:
+        print("Para done indica la PR con --pr <URL>.", file=sys.stderr)
+        return 1
+    if gate == "risk_accepted" and not args.conditions:
+        print("Para aceptar un riesgo indica las condiciones con --conditions \"…\".", file=sys.stderr)
+        return 1
+    data = task.data
+    old = data.get("status")
+    if gate in ("ready", "done"):
+        if old != gate and gate not in gate_mod.ALLOWED_TRANSITIONS.get(old, set()):
+            print(f"{args.task_id} está en '{old}': no puede pasar a '{gate}'.", file=sys.stderr)
+            return 1
+        data["status"] = gate
+    entry = {"gate": gate, "by": by, "at": args.date or datetime.date.today().isoformat()}
+    if args.pr:
+        entry["ref"] = args.pr
+    if args.conditions:
+        entry["conditions"] = args.conditions
+    data.setdefault("approvals", []).append(entry)
+    original = task.path.read_text(encoding="utf-8")
+    task.path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    rep = rules.validate_project(Project.load(proj.root))
+    mine = [e for e in rep.errors if e.startswith(task.rel)]
+    if mine:
+        task.path.write_text(original, encoding="utf-8")
+        for e in mine:
+            print(f"ERROR: {e}", file=sys.stderr)
+        print(f"No se ha cambiado {task.rel}: corrige lo anterior y repite.", file=sys.stderr)
+        return 1
+    what = {"ready": f"{old} → ready", "done": f"{old} → done", "risk_accepted": "riesgo aceptado"}[gate]
+    print(f"{args.task_id}: {what} (aprobado por {by}). Revisa el cambio y haz commit de {task.rel}.")
+    return 0
+
+
 def cmd_init(args) -> int:
-    if os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_CODE_ENTRYPOINT"):
+    if _is_agent_session():
         print("init cambia la configuración protegida y solo lo ejecuta una persona, no un agente.", file=sys.stderr)
         return 2
     proj = _project(args)
@@ -368,6 +426,15 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("verify", help="validate + comandos de verificación de ai-project.json")
     p.set_defaults(func=cmd_verify)
+
+    p = sub.add_parser("approve", help="(solo personas) registra tu aprobación en una tarea")
+    p.add_argument("task_id")
+    p.add_argument("gate", choices=["ready", "done", "riesgo"])
+    p.add_argument("--pr", help="URL de la PR (obligatoria para done)")
+    p.add_argument("--by", help="tu usuario de GitHub (si hay más de un aprobador)")
+    p.add_argument("--conditions", help="condiciones del riesgo aceptado")
+    p.add_argument("--date", help=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_approve)
 
     p = sub.add_parser("init", help="(solo personas) inicializa el proyecto")
     p.add_argument("--project-id", required=True)

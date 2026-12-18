@@ -203,6 +203,7 @@ DENY_PATTERNS = [
     (re.compile(r"\bgit\s+push\b[^;&|\n]*[\s:+](refs/heads/)?(main|master|develop|trunk|release/\S+)(\s|$)"), "Push directo a una rama protegida no permitido: abre una PR."),
     (re.compile(r"core\.hooksPath|\bgit\b[^;&|\n]*\s-c\s*core\.hooks"), "Cambiar la ruta de hooks de git para saltárselos no está permitido."),
     (re.compile(r"\baps\.py\b[^;&|\n]*\binit\b"), "`aps.py init` cambia la configuración protegida: solo lo ejecuta una persona."),
+    (re.compile(r"\baps\.py\b[^;&|\n]*\bapprove\b"), "`aps.py approve` registra una aprobación humana: solo lo ejecuta una persona."),
     (re.compile(r"\bgh\s+pr\s+(merge|review)\b"), "Aprobar o fusionar PR es una acción humana."),
     (re.compile(r"\bgh\s+(pr|issue)\s+edit\b[^;&|\n]*--(add|remove)-label"), "Las etiquetas de aprobación las pone una persona."),
     (re.compile(r"\bgh\s+label\b"), "Gestionar etiquetas es una acción humana."),
