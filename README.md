@@ -54,7 +54,7 @@ Al abrir la sesión, Claude Code te muestra en qué punto se quedó el trabajo: 
 ### Cómo apruebas algo
 
 - **Una spec, un plan o un documento:** en su cabecera (las líneas entre `---` al principio del fichero) cambia `status: in_review` por `status: approved` y rellena `approved_by` con tu nombre y `approved_at` con la fecha.
-- **Una tarea lista para programarse:** en su fichero JSON pon `"status": "ready"` y añade en `approvals` una línea como `{"gate": "ready", "by": "tu-nombre", "at": "2026-12-16"}`.
+- **Una tarea lista para programarse:** en tu terminal, `python3 scripts/aps.py approve TASK-001 ready`. Para cerrarla, en la rama de su PR: `python3 scripts/aps.py approve TASK-001 done --pr <URL de la PR>`.
 - **Una PR:** revisa los cambios en GitHub. Si trabajas solo, ponle la etiqueta `human-approved`; si es un equipo, apruébala con una review. Si llega otro commit a la PR, la etiqueta se quita sola y hay que volver a revisar.
 
 Estas aprobaciones solo las puede hacer una persona. Si se lo pides a un agente, te explicará que no puede.

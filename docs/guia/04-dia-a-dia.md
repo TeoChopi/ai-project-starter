@@ -32,7 +32,7 @@ flowchart LR
 🧑 Trae los últimos cambios y abre Claude Code en la carpeta del proyecto:
 
 ```text
-$ cd ~/StudioProjects/rafal-running
+$ cd ~/proyectos/rafal-running
 $ git pull
 $ claude
 ```
@@ -124,7 +124,7 @@ flowchart TD
 |---|---|---|
 | Una tarea a medias | `Continúa con TASK-002` | El agente retoma desde lo que dice `PROGRESS.md` |
 | Una tarea en `ready` | `/implementar TASK-003` | El agente la programa en su rama `task/TASK-003` |
-| Una tarea en `backlog` | `/refinar TASK-003` | El agente revisa la tarea, corrige su redacción y te dice si la ve lista. **No** cambia su estado: pasarla a `ready` es cosa tuya |
+| Una tarea en `backlog` | `/refinar TASK-003` | El agente revisa la tarea, corrige su redacción y te dice si la ve lista. **No** cambia su estado: la pasas tú con `aps.py approve TASK-003 ready` |
 | No hay tareas | `/especificar <la siguiente funcionalidad>` | Empieza el ciclo del tutorial (pasos 4 a 7) |
 | Una duda técnica que nadie sabe responder | `/explorar <la pregunta>` | Un experimento acotado en una rama `spike/…`. Su código **no** se fusiona: lo que se queda es el informe |
 
@@ -193,23 +193,21 @@ $ git switch task/TASK-002
 $ git pull
 ```
 
-Abre `specs/001-calendario/tasks/TASK-002.json` y cambia el estado y las aprobaciones:
+Registra tu aprobación con el enlace a la PR:
 
-```json
-"status": "done",
-"approvals": [
-  {"gate": "ready", "by": "mi-usuario", "at": "2026-12-16"},
-  {"gate": "done",  "by": "mi-usuario", "at": "2026-12-17", "ref": "https://github.com/mi-usuario/rafal-running/pull/4"}
-],
+```text
+$ python3 scripts/aps.py approve TASK-002 done --pr https://github.com/mi-usuario/rafal-running/pull/4
+TASK-002: human_review → done (aprobado por mi-usuario). Revisa el cambio y haz commit de specs/001-calendario/tasks/TASK-002.json.
 ```
 
 ```text
-$ python3 scripts/aps.py validate
 $ git commit -am "chore(TASK-002): done"
 $ git push
 ```
 
-✅ `validate` termina en `OK`.
+✅ `approve` termina sin errores. Si algo falta (evidencia, una revisión…), no cambia nada y te dice qué.
+
+💡 **Por qué no lo hace solo GitHub al fusionar**: para escribir en `main` después de la fusión, un robot necesitaría saltarse la protección de la rama. Un comando tuyo, dentro de la PR, deja la misma constancia sin abrir esa puerta.
 
 ### 3 · Pon la etiqueta
 

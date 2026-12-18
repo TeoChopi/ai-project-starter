@@ -33,7 +33,7 @@ flowchart TD
 |---|---|---|---|
 | `/iniciar` | Al empezar, o si el contexto cambia mucho | Resumen del proyecto, preguntas y supuestos | Confirmas el contexto |
 | `/producto` | Tras `/iniciar` | PRD, requisitos no funcionales, reglas de negocio, épicas | Apruebas el PRD y las épicas |
-| `/diseno` | Si hay interfaz | Design system, navegación, accesibilidad | Apruebas los documentos |
+| `/diseno` | Si hay interfaz | Design system, navegación, accesibilidad; pantallas en un `.pen` si usas Pencil | Apruebas los documentos |
 | `/arquitectura` | Antes de la primera funcionalidad | Arquitectura, módulos, datos, ADR, estrategia de pruebas, amenazas | Apruebas la arquitectura |
 | `/especificar <funcionalidad>` | Al empezar cada funcionalidad | `specs/NNN-slug/spec.md` con requisitos y criterios | Apruebas la spec y sus requisitos |
 | `/planificar` | Con la spec aprobada | `plan.md`: diseño técnico y pruebas por criterio | Apruebas el plan |
@@ -67,6 +67,7 @@ Se ejecutan en la terminal, desde la carpeta del proyecto: `python3 scripts/aps.
 | `gate` | Qué cambios de una rama necesitan aprobación humana | `aps.py gate --base main` |
 | `metrics` | Tareas terminadas, aceptación a la primera, retrabajo | `aps.py metrics` |
 | `links` | Enlaces rotos en la documentación | `aps.py links` |
+| `approve` | 🧑 Solo personas: aprobar una tarea (`ready`, `done` o `riesgo`) | `aps.py approve TASK-002 done --pr <URL>` |
 | `init` | 🧑 Solo personas: configura el proyecto (lo lanza Copier) | — |
 | `migrate-v1` | Adaptar tareas de la versión 1 de la plantilla | `aps.py migrate-v1` |
 
@@ -95,7 +96,7 @@ El diagrama, en el [capítulo 1](01-conceptos.md#15-la-vida-de-una-tarea).
 |---|:---:|:---:|
 | Leer, analizar y proponer | ✅ | ✅ |
 | Escribir specs, planes, código y tests | ✅ (en su tarea) | ✅ |
-| Pasar una tarea a `ready` o `done` | ❌ | ✅ |
+| Pasar una tarea a `ready` o `done` (`aps.py approve`) | ❌ | ✅ |
 | Aprobar documentos (`status: approved`) | ❌ | ✅ |
 | Cambiar el alcance de una tarea aprobada | ❌ | ✅ |
 | Cambiar tests de aceptación bloqueados | ❌ | ✅ |
@@ -116,9 +117,9 @@ El diagrama, en el [capítulo 1](01-conceptos.md#15-la-vida-de-una-tarea).
 | Documento | Cabecera del `.md` | `status: approved`, `approved_by: "mi-usuario"`, `approved_at: "2026-12-16"` |
 | Requisito | Tabla de la spec o de `docs/02-product/` | Columna **Estado** → `Aprobado` |
 | Épica | `docs/06-delivery/epics.json` | `"status": "approved"` |
-| Tarea lista | El JSON de la tarea | `"status": "ready"` + `{"gate": "ready", "by": "mi-usuario", "at": "2026-12-16"}` en `approvals` |
-| Tarea terminada | El JSON de la tarea | `"status": "done"` + `{"gate": "done", "by": "…", "at": "…", "ref": "<URL de la PR>"}` |
-| Riesgo aceptado | El JSON de la tarea | `{"gate": "risk_accepted", "by": "…", "at": "…", "conditions": "…"}` |
+| Tarea lista | Terminal | `aps.py approve TASK-### ready` |
+| Tarea terminada | Terminal, en la rama de la PR | `aps.py approve TASK-### done --pr <URL de la PR>` |
+| Riesgo aceptado | Terminal | `aps.py approve TASK-### riesgo --conditions "…"` |
 | PR (modo solo) | GitHub | Etiqueta `human-approved`, puesta después del último commit |
 | PR (modo equipo) | GitHub | **Review changes → Approve** de otra persona, sobre el último commit |
 
@@ -182,6 +183,8 @@ flowchart TD
 | La spec, el plan y las tareas de una funcionalidad | `specs/NNN-slug/` |
 | Tareas que no son de ninguna funcionalidad | `docs/06-delivery/tasks/` |
 | Las pruebas de una tarea | `evidence/TASK-###/` |
+| Documentos, capturas y bocetos de partida | `docs/00-context/material/` |
+| Los diseños de Pencil | `docs/03-design/*.pen` |
 | Preguntas sin responder | `docs/01-discovery/open-questions.md` |
 | Cómo se compila y se prueba, quién aprueba | `ai-project.json` |
 | Qué protege el sistema y sus límites | `SECURITY.md` |

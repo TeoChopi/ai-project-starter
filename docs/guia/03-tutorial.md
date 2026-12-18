@@ -51,11 +51,13 @@ flowchart TD
 🧑 El agente necesita saber de qué va el proyecto. La plantilla trae un brief de ejemplo para Rafal Running; cópialo al sitio donde el agente lo buscará:
 
 ```text
-$ cd ~/StudioProjects/rafal-running
+$ cd ~/proyectos/rafal-running
 $ cp examples/rafal-running/docs/00-context/project-brief.md docs/00-context/project-brief.md
 ```
 
 💡 En un proyecto tuyo, este fichero lo rellenas tú (o con ayuda del agente). No hace falta tenerlo todo claro: lo que no sepas, déjalo como pregunta.
+
+💡 **¿Tienes documentos, capturas o bocetos?** Déjalos en `docs/00-context/material/` y apúntalos en la tabla de su `README.md`. El agente lee PDF, imágenes y texto. Los `.docx` o `.pptx`, expórtalos antes a PDF.
 
 ---
 
@@ -121,7 +123,7 @@ En `docs/06-delivery/epics.json`, cambia también el estado de la épica a aprob
 
 ⚠️ Si le pides al agente que lo apruebe él, se negará: un hook se lo impide. Aprobar es cosa tuya.
 
-💡 En un proyecto real, después de `/producto` vendría `/arquitectura` (cómo se construye: módulos, datos, tecnología). En este tutorial nos lo saltamos para ir al grano, pero en tu proyecto no lo hagas.
+💡 En un proyecto real, después de `/producto` vendrían `/diseno` (las pantallas y el design system, en Pencil si lo tienes) y `/arquitectura` (cómo se construye: módulos, datos, tecnología). En este tutorial nos lo saltamos para ir al grano, pero en tu proyecto no lo hagas.
 
 ---
 
@@ -229,38 +231,39 @@ Tareas: backlog=2
 
 ## Paso 7 · 🚦 Pasar TASK-001 a `ready`
 
-Las tareas nacen en `backlog`. Antes de que un agente las programe, **tú** tienes que decir que están listas. Vamos a hacerlo mal a propósito primero, para que veas cómo te ayuda el validador.
-
-### El error más común
-
-🧑 Abre `specs/001-calendario/tasks/TASK-001.json` y cambia solo el estado:
-
-```diff
--  "status": "backlog",
-+  "status": "ready",
-```
-
-Ahora valida (salida real):
+Las tareas nacen en `backlog`. Antes de que un agente las programe, **tú** tienes que decir que están listas. Lo haces con un comando que cambia el estado y deja constancia de quién lo aprueba y cuándo:
 
 ```text
-$ python3 scripts/aps.py validate
-ERROR: specs/001-calendario/tasks/TASK-001.json: estado ready sin aprobación humana registrada (approvals gate=ready)
-ERROR: specs/001-calendario/tasks/TASK-001.json: la spec SPEC-001 no está aprobada
-ERROR: specs/001-calendario/tasks/TASK-001.json: el requisito FR-001 está 'Propuesto', no aprobado
-Validación fallida: 3 error(es), 9 aviso(s).
+$ python3 scripts/aps.py approve TASK-001 ready
 ```
 
-Cada error te dice exactamente qué falta:
+Si en `ai-project.json` hay más de un aprobador, añade quién eres: `--by mi-usuario`.
+
+### Si algo no está listo
+
+Antes de guardar nada, `approve` comprueba la tarea. Si lanzas el comando sin haber aprobado la spec, **no cambia nada** y te dice qué falta:
+
+```text
+ERROR: specs/001-calendario/tasks/TASK-001.json: la spec SPEC-001 no está aprobada
+ERROR: specs/001-calendario/tasks/TASK-001.json: el requisito FR-001 está 'Propuesto', no aprobado
+No se ha cambiado specs/001-calendario/tasks/TASK-001.json: corrige lo anterior y repite.
+```
 
 | Error | Qué significa | Cómo se arregla |
 |---|---|---|
-| `sin aprobación humana registrada` | Has cambiado el estado, pero no has dejado constancia de quién lo aprobó | Añade la entrada `approvals` (abajo) |
 | `la spec SPEC-001 no está aprobada` | La cabecera de `spec.md` no dice `status: approved` | Paso 4: aprueba la spec |
 | `el requisito FR-001 está 'Propuesto'` | En la tabla de la spec, FR-001 no está `Aprobado` | Paso 4: cambia su Estado |
 
 ### Hacerlo bien
 
-🧑 Aprueba la spec y FR-001 (paso 4) y añade a la tarea quién la aprueba y cuándo:
+🧑 Aprueba la spec y FR-001 (paso 4) y repite el comando:
+
+```text
+$ python3 scripts/aps.py approve TASK-001 ready
+TASK-001: backlog → ready (aprobado por mi-usuario). Revisa el cambio y haz commit de specs/001-calendario/tasks/TASK-001.json.
+```
+
+En el JSON de la tarea verás lo que ha escrito:
 
 ```json
 "status": "ready",
@@ -269,12 +272,9 @@ Cada error te dice exactamente qué falta:
 ],
 ```
 
-```text
-$ python3 scripts/aps.py validate
-OK: 2 tarea(s) válidas (9 aviso(s); validador: jsonschema)
-```
+✅ `python3 scripts/aps.py validate` termina en `OK`.
 
-✅ `OK` al final.
+⚠️ `approve` solo lo puedes ejecutar tú, en tu terminal. Si el agente lo intenta, el hook lo bloquea: es tu firma.
 
 💡 **Por qué tanta comprobación**: `ready` significa «un agente puede programar esto sin tener que decidir nada». Si la spec o el requisito no están aprobados, el agente acabaría tomando decisiones de producto que te corresponden a ti.
 
@@ -360,21 +360,14 @@ $ git switch task/TASK-001
 $ git pull
 ```
 
-Si en el JSON solo cambias el estado, el validador te avisa (salida real):
+Registra tu aprobación con el enlace a la PR:
 
 ```text
-ERROR: specs/001-calendario/tasks/TASK-001.json: done sin aprobación humana registrada (approvals gate=done)
+$ python3 scripts/aps.py approve TASK-001 done --pr https://github.com/mi-usuario/rafal-running/pull/3
+TASK-001: human_review → done (aprobado por mi-usuario). Revisa el cambio y haz commit de specs/001-calendario/tasks/TASK-001.json.
 ```
 
-Añade tu aprobación, con el enlace a la PR:
-
-```json
-"status": "done",
-"approvals": [
-  {"gate": "ready", "by": "mi-usuario", "at": "2026-12-16"},
-  {"gate": "done",  "by": "mi-usuario", "at": "2026-12-17", "ref": "https://github.com/mi-usuario/rafal-running/pull/3"}
-],
-```
+El comando comprueba antes que la tarea puede cerrarse: que está en `human_review`, que cada criterio tiene evidencia `PASS` y que están las revisiones que pide su riesgo. Si falta algo, no cambia nada y te dice qué.
 
 ✅ `python3 scripts/aps.py validate` termina en `OK`.
 
@@ -469,7 +462,7 @@ flowchart TD
 ```
 
 - [ ] Sé qué skill usar en cada fase: `/especificar` → `/planificar` → `/desglosar` → `/implementar` → `/revisar` → `/traspaso`.
-- [ ] Sé aprobar un documento (cabecera) y una tarea (`status` + `approvals`).
+- [ ] Sé aprobar un documento (cabecera) y una tarea (`aps.py approve`).
 - [ ] Sé leer los errores de `aps validate` y corregirlos.
 - [ ] Entiendo por qué los tests se escriben primero y se bloquean.
 - [ ] Sé que un mensaje de bloqueo de un hook es el sistema funcionando, no un fallo.

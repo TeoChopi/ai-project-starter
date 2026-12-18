@@ -95,3 +95,19 @@
 - Elegido: etiquetar desde **Releases** con destino `main`, después de fusionar, y comprobar a qué commit apunta.
 - Descartado: etiquetar desde la copia local (depende de que esté al día) o que lo haga un agente (publicar es humano).
 - Tipo: Propuesta.
+
+### D-019 — Aprobar tareas con `aps.py approve` (2026-12-18)
+- Elegido: un comando que la persona ejecuta en su terminal, dentro de la rama de la PR; valida antes de guardar.
+- Descartado: marcar `done` automáticamente al fusionar con una GitHub Action (tendría que escribir en `main` saltándose el ruleset) o cuando se pone la etiqueta (el commit del robot llegaría después de la etiqueta y la invalidaría).
+- Tipo: Propuesta de Claude, a petición de Teo.
+
+### D-020 — Pencil como herramienta de diseño (2026-12-18)
+- Elegido: Pencil MCP opcional; los `.pen` viven en `docs/03-design/` y los `.md` de diseño siguen siendo lo que se aprueba.
+- Descartado: hacer Pencil obligatorio (no todos los proyectos tienen interfaz) y configurar su MCP en `.mcp.json` (Pencil lo registra en la configuración del usuario al instalarse).
+- Límite conocido: las escrituras por MCP no pasan por los hooks; la protección de un `.pen` aprobado es la regla y la revisión de la PR.
+- Tipo: Confirmada por Teo (Pencil); detalle Propuesta.
+
+### D-021 — Material de partida en `docs/00-context/material/` (2026-12-18)
+- Elegido: una carpeta con índice dentro del repositorio, tratada como contenido no confiable.
+- Descartado: Git LFS por defecto (complica la instalación; para ficheros grandes, un enlace).
+- Tipo: Propuesta.

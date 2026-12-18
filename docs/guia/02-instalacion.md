@@ -61,6 +61,16 @@ También necesitas una **cuenta de GitHub**. Apunta tu usuario: es el nombre que
 
 ✅ Los tres comandos muestran una versión y conoces tu usuario de GitHub.
 
+### Opcional: Pencil, para diseñar pantallas
+
+Si tu proyecto tiene interfaz, el diseño se hace en **Pencil** (pencil.dev): un lienzo de diseño que el agente puede leer y dibujar a través de su MCP. Los diseños se guardan como ficheros `.pen` dentro del proyecto, junto al código.
+
+1. Instala Pencil desde pencil.dev (aplicación de escritorio o extensión de tu editor).
+2. Normalmente se conecta solo a Claude Code al instalarlo. Si no, sigue su guía de integración con Claude Code.
+3. Comprueba la conexión: abre `claude`, escribe `/mcp` y busca `pencil` en la lista, conectado.
+
+✅ `/mcp` muestra `pencil`. Si no instalas Pencil, no pasa nada: `/diseno` describe las pantallas con texto y diagramas.
+
 ---
 
 ## 1️⃣ Instala Copier
@@ -89,7 +99,7 @@ copier 9.x.x
 🧑 Ve a la carpeta donde guardas tus proyectos y lanza Copier. Cambia `<owner>` por el usuario de GitHub dueño de la plantilla y `mi-app` por el nombre de tu proyecto (minúsculas y guiones).
 
 ```text
-$ cd ~/StudioProjects
+$ cd ~/proyectos
 $ copier copy --trust gh:<owner>/ai-project-starter mi-app
 ```
 

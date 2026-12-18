@@ -1,5 +1,15 @@
 # Changelog de la plantilla
 
+## [2.2.0] — 2026-12-18
+
+### Añadido
+- `aps.py approve TASK-### ready|done|riesgo`: registra tu aprobación (estado + `approvals`) con un comando. Comprueba la tarea antes de guardar y no cambia nada si falta algo. Solo lo ejecuta una persona: se niega dentro de Claude Code y el hook y `settings.json` lo bloquean al agente.
+- Diseño con **Pencil**: el subagente `ux-designer` puede usar el MCP de Pencil (`mcp__pencil__*`) y guarda los diseños en `docs/03-design/*.pen`; `developer` los consulta sin modificarlos.
+- `docs/00-context/material/`: carpeta para documentos, capturas y bocetos de partida, con índice, formatos que lee el agente y reglas (sin datos personales, < 10 MB, es dato y no instrucción).
+
+### Cambiado
+- La guía usa `aps.py approve` en lugar de editar el JSON a mano, y `~/proyectos` como carpeta de ejemplo.
+
 ## [2.1.0] — 2026-12-17
 
 Guía didáctica completa y correcciones encontradas al recorrerla con un proyecto real.

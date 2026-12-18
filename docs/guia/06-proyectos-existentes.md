@@ -28,7 +28,7 @@ flowchart LR
 ### 1 · Clona el repositorio
 
 ```text
-$ cd ~/StudioProjects
+$ cd ~/proyectos
 $ git clone https://github.com/<owner>/<proyecto>.git
 $ cd <proyecto>
 ```
@@ -293,7 +293,7 @@ flowchart TD
 **1 · Guarda todo y crea una rama.** Si algo sale mal, podrás volver atrás.
 
 ```text
-$ cd ~/StudioProjects/mi-app
+$ cd ~/proyectos/mi-app
 $ git status
 $ git switch -c chore/adoptar-ai-project-starter
 ```
@@ -343,7 +343,7 @@ La rama base no tiene aps: se usan los scripts de la PR (solo en la primera adop
 
 **6 · Protege el repositorio** con el ruleset, como en el capítulo 2 (paso 5).
 
-**7 · Que el agente describa lo que ya existe.** Rellena el brief (`docs/00-context/project-brief.md`) contando qué hace hoy la app, y lanza:
+**7 · Que el agente describa lo que ya existe.** Rellena el brief (`docs/00-context/project-brief.md`) contando qué hace hoy la app, deja en `docs/00-context/material/` lo que tengáis (documentación, capturas) y lanza:
 
 ```text
 /iniciar

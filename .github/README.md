@@ -49,7 +49,7 @@ Ve a la carpeta donde guardas tus proyectos y ejecuta el comando cambiando dos c
 - `mi-proyecto`: el nombre de la carpeta que se va a crear. Usa minúsculas y guiones.
 
 ```bash
-cd ~/StudioProjects
+cd ~/proyectos
 copier copy --trust gh:<owner>/ai-project-starter mi-proyecto
 ```
 
