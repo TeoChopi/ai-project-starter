@@ -32,9 +32,12 @@ Verás que el agente se detiene y te explica que no puede hacer algo, citando un
 | `… es una ruta protegida (guardarraíles del sistema)` | Cambiar `AGENTS.md`, `.claude/`, `scripts/`, `ai-project.json`… | Si el cambio es necesario, hazlo tú o usa el modo mantenimiento (5.8) |
 | `… está bloqueado por TASK-### (locked_paths)` | Cambiar un test de aceptación aprobado | Pregúntale por qué. Si el test está mal, la tarea pasa a `blocked` (5.4) |
 | `Cambiar TASK-### a 'done' es una aprobación humana` | Marcar su propia tarea como terminada | Nada: revisa la PR y márcala tú (capítulo 4, apartado 4.5) |
+| `` `aps.py approve` registra una aprobación humana: solo lo ejecuta una persona.`` | Aprobar en tu nombre | Nada: ese comando es tu firma |
+| `` `aps.py approvers` cambia quién aprueba`` o `` `aps.py github` cambia la configuración del repositorio`` | Cambiar aprobadores o la protección de GitHub | Nada: son tuyos (capítulo 6) |
 | `TASK-### está en 'in_progress': su alcance está aprobado y no puedes cambiar ['execution']` | Ampliar el alcance de su tarea | Si de verdad hace falta más alcance, divide la tarea o cámbiala tú |
 | `… está aprobado. Para cambiarlo, primero edita solo el front matter a status: in_review` | Editar una spec o documento aprobado | Deja que siga los pasos del mensaje y vuelve a aprobar (capítulo 4, apartado 4.6) |
 | `Push directo a una rama protegida no permitido: abre una PR.` | Subir a `main` | Nada: que abra una PR |
+| `Estás en una rama protegida: crea la rama de la fase antes de hacer commit` | Hacer commit en `main` | Nada: el agente creará la rama de la fase (`docs/…`, `spec/…`, `task/…`) |
 | `Saltarse los hooks de git (--no-verify) no está permitido.` | Hacer commit sin las comprobaciones | Pregúntale qué comprobación falla y arréglala |
 | `El comando (sed) modifica specs/…/TASK-###.json. Edita tareas y documentos gobernados con las herramientas de edición` | Cambiar una tarea desde la terminal | Nada: el agente lo repetirá con la herramienta de edición, que sí aplica las reglas |
 | `Borrar o mover tests (…) requiere aprobación humana.` | Borrar tests | Pregúntale por qué. Casi nunca es buena idea |
@@ -87,10 +90,10 @@ Cada línea dice **qué fichero** y **qué falta**:
 | `'summary' is a required property` | A una evidencia le falta un campo obligatorio | Añade `"summary"`: una frase con lo que demuestra |
 | `posible inyección de instrucciones` | Un texto de la tarea parece una orden para el agente | Míralo tú (5.6). Si es legítimo, reescríbelo como descripción de un hecho |
 | `la evidencia … no existe` | La tarea cita un fichero que no está en el repositorio | Que el agente lo guarde en `evidence/TASK-###/` y lo suba con el commit |
-| `estado ready sin aprobación humana registrada` | Has pasado la tarea a `ready` sin dejar constancia | Añade la entrada `approvals` con `gate: ready` (tutorial, paso 7) |
+| `estado ready sin aprobación humana registrada` | Has cambiado el estado a mano, sin dejar constancia | Vuelve a `backlog` y usa `aps.py approve TASK-###` (tutorial, paso 7) |
 | `el requisito FR-### está 'Propuesto', no aprobado` | La tarea cuelga de un requisito que nadie ha aprobado | Aprueba el requisito en la spec, o deja la tarea en `backlog` |
 | `está ready pero su dependencia … está en 'in_progress'` | La tarea necesita otra que no ha terminado | Devuélvela a `backlog` hasta que la otra esté `done` |
-| `done sin aprobación humana registrada` | Has marcado `done` sin la entrada `approvals` | Añade `gate: done` con el enlace a la PR |
+| `done sin aprobación humana registrada` | Has marcado `done` a mano, sin la entrada `approvals` | Vuelve a `human_review` y usa `aps.py approve TASK-###` en la rama de la PR |
 | `done sin evidencia PASS para [...]` | Hay criterios sin una prueba que pase | Que el agente aporte la evidencia que falta |
 | `riesgo medium exige revisión 'qa' con veredicto APPROVE/PASS en evidence` | Falta un revisor obligatorio para ese riesgo | `/revisar TASK-###` |
 | `el sha256 de … no coincide (evidencia alterada)` | El fichero de evidencia cambió después de registrarlo | Repite la prueba y registra la evidencia nueva |
@@ -113,6 +116,8 @@ En la PR, baja hasta la lista de checks y pulsa **Details** en el que esté en r
 | `secrets` | Que no se suba ninguna contraseña ni clave (gitleaks) | **Para.** Lee el apartado 5.7 antes de hacer nada más |
 | `dependency-review` | Que las librerías nuevas no tengan vulnerabilidades conocidas | Cambia de versión o de librería. Pídele al agente alternativas |
 | `approval-gate` | Que tú hayas aprobado lo que requiere aprobación | Mira la tabla siguiente |
+
+⚠️ **¿Los checks salen en rojo pero GitHub te deja fusionar igualmente?** Entonces la rama principal no está protegida. Ejecuta `python3 scripts/aps.py doctor`: si dice `Repositorio privado con GitHub Free`, tu cuenta no permite proteger ramas en repositorios privados (hazlo público o usa un plan de pago); si no, `python3 scripts/aps.py github --apply` crea la protección.
 
 `approval-gate` siempre explica el motivo al final de su log. Estos son sus mensajes:
 
@@ -143,7 +148,7 @@ Casi siempre es uno de estos tres casos:
 flowchart TD
     B["🤖 TASK-### en blocked<br/>(motivo en notes)"] --> Q{"🧑 ¿Qué ha<br/>descubierto?"}
     Q -- "La spec estaba mal<br/>o incompleta" --> S["Corrige la spec<br/>(capítulo 4, apartado 4.6)<br/>y refina la tarea"]
-    Q -- "Un riesgo que<br/>se puede asumir" --> R["Acéptalo por escrito:<br/>approvals con<br/>gate: risk_accepted"]
+    Q -- "Un riesgo que<br/>se puede asumir" --> R["Acéptalo por escrito:<br/>aps.py approve<br/>TASK-### --riesgo"]
     Q -- "La tarea es más grande<br/>de lo que parecía" --> D["Divídela en tareas<br/>más pequeñas<br/>(/desglosar o /refinar)"]
     S --> V(["🚦 Vuelves a<br/>pasarla a ready"])
     R --> V
@@ -159,8 +164,8 @@ flowchart TD
 
 Si aceptas el riesgo, deja constancia en la tarea de quién lo acepta y en qué condiciones:
 
-```json
-{"gate": "risk_accepted", "by": "mi-usuario", "at": "2026-12-18", "conditions": "Sin modo offline en la v1; se revisa antes de la v2"}
+```text
+$ python3 scripts/aps.py approve TASK-002 --riesgo "Sin modo offline en la v1; se revisa antes de la v2"
 ```
 
 💡 **Por qué no deja que el agente decida**: un agente que «resuelve» una duda de producto por su cuenta acaba construyendo algo que nadie ha pedido. `blocked` es el agente diciéndote «esto lo decides tú».

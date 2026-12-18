@@ -1,6 +1,7 @@
 """Validador v2: regresiones de la auditoría (A1, A2, C2, C3) y reglas nuevas."""
 import csv
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -9,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from apslib import reports, rules, schema  # noqa: E402
-from apslib.project import Project, match_glob  # noqa: E402
+from apslib.project import Project, match_glob, parse_front_matter  # noqa: E402
 from helpers import REPO, TempProject, task  # noqa: E402
 
 READY_APPROVAL = [{"gate": "ready", "by": "teo", "at": "2026-12-16"}]
@@ -226,3 +227,222 @@ class StatusSummaryTest(unittest.TestCase):
         self.assertTrue(cut.endswith("…"))
         self.assertLessEqual(len(cut), 61)
         self.assertFalse(cut[:-1].endswith(" "))
+
+
+SPEC_MD = """---
+id: SPEC-001
+title: "Calendario"
+epic: "EP-001"
+status: in_review
+version: 0.1
+owner: ""
+approved_by: ""
+approved_at: ""
+approval_ref: ""
+---
+# SPEC-001 — Calendario
+
+| ID | Requisito | Prioridad | Estado |
+|---|---|---|---|
+| FR-201 | Cuando el socio abre la app, la app deberá mostrar las actividades | Must | Propuesto |
+| FR-202 | Si no hay actividades, la app deberá mostrar un estado vacío | Must | Propuesto |
+"""
+
+
+class ApproveTest(unittest.TestCase):
+    """`aps approve`: lo ejecuta una persona; valida antes de guardar y hace commit en la rama."""
+
+    def setUp(self):
+        self.tp = TempProject()
+        cfg = json.loads(self.tp.path("ai-project.json").read_text(encoding="utf-8"))
+        cfg["approval"]["approvers"] = ["ana"]
+        self.tp.write_json("ai-project.json", cfg)
+        self.tp.write_task(task())
+        self.tp.git("init", "-q", "-b", "main")
+        self.tp.commit_all("base")
+        self.tp.git("switch", "-q", "-c", "spec/001-calendario")
+
+    def tearDown(self):
+        self.tp.cleanup()
+
+    def run_aps(self, *args, agent=False):
+        import subprocess
+        env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
+        env.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
+        if agent:
+            env["CLAUDECODE"] = "1"
+        return subprocess.run([sys.executable, str(REPO / "scripts" / "aps.py"), "--root", str(self.tp.dir), "approve", *args],
+                              capture_output=True, text=True, env=env)
+
+    def task_data(self):
+        return json.loads(self.tp.path("docs/06-delivery/tasks/TASK-001.json").read_text(encoding="utf-8"))
+
+    def test_ready_is_inferred_recorded_and_committed(self):
+        r = self.run_aps("TASK-001")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("TASK-001: backlog → ready", r.stdout)
+        data = self.task_data()
+        self.assertEqual(data["status"], "ready")
+        self.assertEqual(data["approvals"][-1]["gate"], "ready")
+        self.assertEqual(data["approvals"][-1]["by"], "ana")
+        self.assertIn("chore(aprobación)", self.tp.git("log", "-1", "--format=%s"))
+        self.assertEqual(self.tp.git("status", "--porcelain").strip(), "")
+
+    def test_done_needs_pr_and_records_it(self):
+        self.tp.write_task(task(status="human_review", approvals=[{"gate": "ready", "by": "ana", "at": "2026-12-01"}],
+                                evidence=[{"type": "manual_check", "ref": "pasos", "summary": "Lista visible con datos de prueba", "ac_ids": ["AC-001"], "verdict": "PASS"},
+                                          {"type": "review", "by": "code-reviewer", "ref": "task/TASK-001", "summary": "Sin hallazgos bloqueantes", "verdict": "APPROVE"}],
+                                branch="task/TASK-001"))
+        self.tp.commit_all("en revisión")
+        r = self.run_aps("TASK-001")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--pr", r.stderr)
+        r = self.run_aps("TASK-001", "--pr", "https://github.com/x/y/pull/1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.task_data()["status"], "done")
+        self.assertEqual(self.task_data()["approvals"][-1]["ref"], "https://github.com/x/y/pull/1")
+
+    def test_spec_approves_front_matter_and_its_requirements(self):
+        self.tp.write("specs/001-calendario/spec.md", SPEC_MD)
+        self.tp.commit_all("spec")
+        r = self.run_aps("SPEC-001")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = self.tp.path("specs/001-calendario/spec.md").read_text(encoding="utf-8")
+        front = parse_front_matter(text)
+        self.assertEqual(front["status"], "approved")
+        self.assertEqual(front["approved_by"], "ana")
+        self.assertEqual(text.count("| Aprobado "), 2)
+        self.assertIn("FR-201, FR-202", r.stdout)
+
+    def test_single_requirement_and_epic(self):
+        self.tp.write("docs/02-product/functional-requirements.md",
+                      "# Requisitos\n\n| ID | Requisito | Prioridad | Estado |\n|---|---|---|---|\n"
+                      "| FR-101 | Cuando el socio abre la app, la app deberá mostrar las actividades | Must | Propuesto |\n"
+                      "| FR-102 | Cuando el socio pulsa una actividad, la app deberá mostrar su detalle | Must | Propuesto |\n")
+        self.tp.write_json("docs/06-delivery/epics.json", {"project_id": "TEST", "epics": [{"id": "EP-001", "title": "Calendario", "status": "proposed"}]})
+        self.tp.commit_all("req")
+        r = self.run_aps("FR-101", "EP-001")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = self.tp.path("docs/02-product/functional-requirements.md").read_text(encoding="utf-8")
+        self.assertIn("| FR-101 | Cuando el socio abre la app, la app deberá mostrar las actividades | Must | Aprobado  |", text)
+        self.assertIn("| Propuesto |", text)
+        epics = json.loads(self.tp.path("docs/06-delivery/epics.json").read_text(encoding="utf-8"))
+        self.assertEqual(epics["epics"][0]["status"], "approved")
+
+    def test_validation_failure_changes_nothing(self):
+        self.tp.write("docs/02-product/functional-requirements.md",
+                      "# Requisitos\n\n| ID | Requisito | Prioridad | Estado |\n|---|---|---|---|\n"
+                      "| FR-101 | Cuando el socio abre la app, la app deberá mostrar las actividades | Must | Propuesto |\n")
+        self.tp.commit_all("req propuesto")
+        before = self.tp.path("docs/06-delivery/tasks/TASK-001.json").read_text(encoding="utf-8")
+        r = self.run_aps("TASK-001")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("no aprobado", r.stderr)
+        self.assertEqual(self.tp.path("docs/06-delivery/tasks/TASK-001.json").read_text(encoding="utf-8"), before)
+        self.assertEqual(self.tp.git("status", "--porcelain").strip(), "")
+
+    def test_refuses_on_main_and_twice(self):
+        self.tp.git("switch", "-q", "main")
+        r = self.run_aps("TASK-001")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("protegida", r.stderr)
+        self.tp.git("switch", "-q", "spec/001-calendario")
+        self.assertEqual(self.run_aps("TASK-001").returncode, 0)
+        r = self.run_aps("TASK-001")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("ya está en 'ready'", r.stderr)
+
+    def test_pushes_when_branch_tracks_a_remote(self):
+        import subprocess, tempfile
+        remote = Path(tempfile.mkdtemp()) / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+        self.tp.git("remote", "add", "origin", str(remote))
+        self.tp.git("push", "-q", "-u", "origin", "spec/001-calendario")
+        r = self.run_aps("TASK-001")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Subido", r.stdout)
+        remote_head = subprocess.run(["git", "-C", str(remote), "rev-parse", "spec/001-calendario"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(remote_head, self.tp.git("rev-parse", "HEAD").strip())
+
+    def test_risk_keeps_status(self):
+        r = self.run_aps("TASK-001", "--riesgo", "Sin modo offline en la v1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = self.task_data()
+        self.assertEqual(data["status"], "backlog")
+        self.assertEqual(data["approvals"][-1]["gate"], "risk_accepted")
+
+    def test_refuses_inside_agent_session(self):
+        r = self.run_aps("TASK-001", agent=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("solo lo ejecuta una persona", r.stderr)
+        self.assertEqual(self.task_data()["status"], "backlog")
+
+    def test_policy_blocks_agent(self):
+        from apslib.policy import decide_bash
+        d = decide_bash(Project.load(REPO), "python3 scripts/aps.py approve TASK-001", {})
+        self.assertEqual(d.decision, "deny")
+
+
+class CommitOnMainTest(unittest.TestCase):
+    def test_agent_cannot_commit_on_main_but_can_on_a_branch(self):
+        from apslib.policy import decide_bash
+        tp = TempProject(git=True)
+        try:
+            d = decide_bash(Project.load(tp.dir), "git add -A && git commit -m 'docs: prd'", {})
+            self.assertEqual(d.decision, "deny")
+            self.assertIn("rama protegida", d.reason)
+            tp.git("switch", "-q", "-c", "docs/producto")
+            d = decide_bash(Project.load(tp.dir), "git commit -m 'docs: prd'", {})
+            self.assertTrue(d is None or d.decision != "deny")
+        finally:
+            tp.cleanup()
+
+
+class EndToEndFlowTest(unittest.TestCase):
+    """El flujo de la guía, de la spec a done, pasa la puerta sin transiciones inválidas."""
+
+    def test_spec_pr_then_task_pr(self):
+        import subprocess
+        from apslib import gate
+        tp = TempProject()
+        try:
+            cfg = json.loads(tp.path("ai-project.json").read_text(encoding="utf-8"))
+            cfg["approval"]["approvers"] = ["ana"]
+            tp.write_json("ai-project.json", cfg)
+            tp.git("init", "-q", "-b", "main")
+            tp.commit_all("base")
+            env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
+            env.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
+            approve = lambda *a: subprocess.run([sys.executable, str(REPO / "scripts" / "aps.py"), "--root", str(tp.dir), "approve", *a],
+                                                capture_output=True, text=True, env=env)
+            # PR de la spec: el agente escribe spec y tarea; la persona aprueba en la rama
+            tp.git("switch", "-q", "-c", "spec/001-calendario")
+            tp.write("specs/001-calendario/spec.md", SPEC_MD)
+            tp.write_task(task(spec_id="SPEC-001", requirement_ids=["FR-201"]), folder="specs/001-calendario/tasks")
+            tp.commit_all("spec y tareas")
+            r = approve("SPEC-001", "TASK-001")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            spec_findings = gate.collect(Project.load(tp.dir), "main")
+            self.assertFalse([f for f in spec_findings if f.kind == "invalid"], spec_findings)
+            self.assertTrue(any(f.category == "doc_approval" for f in spec_findings))
+            tp.git("switch", "-q", "main")
+            tp.git("merge", "-q", "--no-ff", "-m", "spec", "spec/001-calendario")
+            # PR de la tarea: el agente avanza estados; la persona aprueba done en la rama
+            tp.git("switch", "-q", "-c", "task/TASK-001")
+            path = "specs/001-calendario/tasks/TASK-001.json"
+            for st in ["in_progress", "automated_validation", "human_review"]:
+                d = json.loads(tp.path(path).read_text(encoding="utf-8"))
+                d.update(status=st, branch="task/TASK-001")
+                if st == "human_review":
+                    d["evidence"] = [
+                        {"type": "manual_check", "ref": "pasos", "summary": "Lista visible con datos de prueba", "ac_ids": ["AC-001"], "verdict": "PASS"},
+                        {"type": "review", "by": "code-reviewer", "ref": "task/TASK-001", "summary": "Sin hallazgos bloqueantes", "verdict": "APPROVE"}]
+                tp.write(path, json.dumps(d, ensure_ascii=False, indent=2) + "\n")
+                tp.commit_all(st)
+            r = approve("TASK-001", "--pr", "https://github.com/ana/app/pull/2")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            task_findings = gate.collect(Project.load(tp.dir), "main")
+            self.assertFalse([f for f in task_findings if f.kind == "invalid"], task_findings)
+            self.assertTrue(any("human_review → done" in f.detail for f in task_findings), task_findings)
+        finally:
+            tp.cleanup()

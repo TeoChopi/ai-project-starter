@@ -12,12 +12,11 @@ _Describe en 2 o 3 frases qué problema resuelve, para quién y en qué platafor
 
 ## Antes de empezar: configuración pendiente
 
-Marca cada punto cuando lo hayas hecho. Los detalles, pantalla a pantalla, están en `docs/07-operations/repository-setup.md`.
+`python3 scripts/aps.py doctor` revisa todo esto y te dice qué falta. Los detalles están en el capítulo 2 de la guía.
 
 - [ ] El proyecto está subido a GitHub y la ejecución **governance** de la pestaña **Actions** está en verde.
-- [ ] Existe la etiqueta `human-approved` (solo si trabajas en modo «yo solo»).
-- [ ] El grafo de dependencias está activado.
-- [ ] La rama `main` está protegida con una regla (ruleset): exige PR y que pasen las comprobaciones.
+- [ ] La rama `main` está protegida y existe la etiqueta `human-approved`: `python3 scripts/aps.py github --apply` (el repositorio debe ser público o de un plan de pago).
+- [ ] El grafo de dependencias está activado (**Settings → Advanced Security**).
 - [ ] `ai-project.json → verify.commands` tiene los comandos reales del proyecto (compilar, lint, tests).
 
 ---
@@ -53,8 +52,11 @@ Al abrir la sesión, Claude Code te muestra en qué punto se quedó el trabajo: 
 
 ### Cómo apruebas algo
 
-- **Una spec, un plan o un documento:** en su cabecera (las líneas entre `---` al principio del fichero) cambia `status: in_review` por `status: approved` y rellena `approved_by` con tu nombre y `approved_at` con la fecha.
-- **Una tarea lista para programarse:** en su fichero JSON pon `"status": "ready"` y añade en `approvals` una línea como `{"gate": "ready", "by": "tu-nombre", "at": "2026-12-16"}`.
+Cada fase trabaja en su rama (`docs/producto`, `spec/001-calendario`, `task/TASK-003`…) y llega a `main` por PR. Tú apruebas **en esa rama**, desde tu terminal, con un comando que escribe la aprobación, valida, hace commit y lo sube:
+
+- **Un documento:** `python3 scripts/aps.py approve docs/02-product/prd.md`
+- **Una spec y sus requisitos:** `python3 scripts/aps.py approve SPEC-001`
+- **Una tarea:** `python3 scripts/aps.py approve TASK-003`. Si está en `backlog`, pasa a `ready`; si está en revisión, a `done`.
 - **Una PR:** revisa los cambios en GitHub. Si trabajas solo, ponle la etiqueta `human-approved`; si es un equipo, apruébala con una review. Si llega otro commit a la PR, la etiqueta se quita sola y hay que volver a revisar.
 
 Estas aprobaciones solo las puede hacer una persona. Si se lo pides a un agente, te explicará que no puede.
@@ -67,6 +69,7 @@ Se ejecutan desde la carpeta del proyecto, en una terminal normal o dentro de Cl
 
 | Comando | Para qué sirve |
 |---|---|
+| `python3 scripts/aps.py doctor` | Revisar que tu ordenador, el proyecto y GitHub están bien configurados. |
 | `python3 scripts/aps.py status` | Ver cuántas tareas hay en cada estado y cuáles están en curso o bloqueadas. |
 | `python3 scripts/aps.py validate` | Comprobar que tareas, requisitos y aprobaciones están bien escritos. |
 | `python3 scripts/aps.py verify` | Lo anterior más compilar, lint y tests del proyecto. |

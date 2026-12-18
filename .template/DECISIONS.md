@@ -95,3 +95,35 @@
 - Elegido: etiquetar desde **Releases** con destino `main`, después de fusionar, y comprobar a qué commit apunta.
 - Descartado: etiquetar desde la copia local (depende de que esté al día) o que lo haga un agente (publicar es humano).
 - Tipo: Propuesta.
+
+### D-019 — Aprobar con `aps.py approve` (2026-12-18)
+- Elegido: un comando que la persona ejecuta en su terminal, en la rama de la PR, para tareas, specs, documentos, requisitos y épicas. Deduce el paso por el estado, valida antes de guardar, hace commit y push.
+- Descartado: marcar `done` con una GitHub Action al fusionar (tendría que escribir en `main` saltándose el ruleset) o al poner la etiqueta (su commit llegaría después de la etiqueta y la invalidaría); poner la etiqueta desde el comando (carrera con el job que retira etiquetas en cada push).
+- Tipo: Propuesta de Claude, a petición de Teo.
+
+### D-020 — Pencil como herramienta de diseño (2026-12-18)
+- Elegido: Pencil MCP opcional; los `.pen` viven en `docs/03-design/` y los `.md` de diseño siguen siendo lo que se aprueba.
+- Descartado: hacer Pencil obligatorio (no todos los proyectos tienen interfaz) y configurar su MCP en `.mcp.json` (Pencil lo registra en la configuración del usuario al instalarse).
+- Límite conocido: las escrituras por MCP no pasan por los hooks; por eso `approval-gate` pide aprobación para cualquier cambio en un `.pen` (D-023/`design_files`).
+- Tipo: Confirmada por Teo (Pencil); detalle Propuesta.
+
+### D-021 — Material de partida en `docs/00-context/material/` (2026-12-18)
+- Elegido: una carpeta con índice dentro del repositorio, tratada como contenido no confiable.
+- Descartado: Git LFS por defecto (complica la instalación; para ficheros grandes, un enlace).
+- Tipo: Propuesta.
+
+### D-022 — Una rama por fase (2026-12-18)
+- Elegido: `docs/<fase>` para producto, diseño y arquitectura; `spec/NNN-slug` para spec + plan + tareas en una sola PR; `task/TASK-###` por tarea. Las aprobaciones viajan en la PR de su fase.
+- Descartado: trabajar los documentos en `main` (está protegida) y una PR por documento (demasiadas PR para una persona sola).
+- Tipo: Propuesta.
+
+### D-023 — La puerta valida los estados commit a commit (2026-12-18)
+- Elegido: reconstruir la secuencia de estados de cada tarea con los commits de la PR y validar cada paso.
+- Descartado: comparar solo base y final (rechazaba cualquier PR de tarea completa) y aceptar cualquier estado alcanzable (casi todo es alcanzable vía `blocked`, así que no detectaría nada).
+- Tipo: Propuesta.
+
+### D-024 — `doctor` y `github` con `gh` (2026-12-18)
+- Elegido: usar la sesión de `gh` de la persona; `github` muestra el plan y solo cambia algo con `--apply`.
+- Descartado: un token propio del sistema (otro secreto que gestionar) y una GitHub Action que se configure a sí misma (necesitaría permisos de administración en CI).
+- Límite: el grafo de dependencias se sigue activando a mano.
+- Tipo: Propuesta.
