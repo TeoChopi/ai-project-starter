@@ -18,7 +18,7 @@ Esto es todo lo que vas a hacer, en cuatro fases. Las cajas verdes 🤖 las hace
 flowchart TD
     subgraph F1["Fase 1 · Preparar el proyecto"]
         direction LR
-        P1["1 · 🧑 Copias<br/>el brief"] --> P2["2 · 🤖 /iniciar"] --> P3["3 · 🤖 /producto"] --> G1(["🚦 Apruebas<br/>el PRD"])
+        P1["1 · 🧑 Copias<br/>el brief"] --> P2["2 · 🤖 /iniciar"] --> P3["3 · 🤖 /producto"] --> G1(["🚦 Apruebas el PRD<br/>y fusionas su PR"])
     end
     subgraph F2["Fase 2 · Definir la funcionalidad"]
         direction LR
@@ -26,7 +26,7 @@ flowchart TD
     end
     subgraph F3["Fase 3 · Construir"]
         direction LR
-        G4(["7 · 🚦 Pasas TASK-001<br/>a ready"]) --> P8["8 · 🤖 /implementar<br/>TASK-001 (tests)"] --> P9["9 · 🤖 /revisar"] --> G5(["🚦 Apruebas la PR<br/>y marcas done"])
+        G4(["7 · 🚦 TASK-001 a ready<br/>y fusionas la PR"]) --> P8["8 · 🤖 /implementar<br/>TASK-001 (tests)"] --> P9["9 · 🤖 /revisar"] --> G5(["🚦 Apruebas la PR<br/>y marcas done"])
     end
     subgraph F4["Fase 4 · Terminar"]
         direction LR
@@ -41,6 +41,19 @@ flowchart TD
     class P1 tu
     class G1,G2,G3,G4,G5 puerta
 ```
+
+### Dónde se guarda cada cosa
+
+`main` está protegida: nada entra sin PR. Por eso cada fase trabaja en **su rama**, y el agente la crea por ti:
+
+| Pasos | Rama | La PR lleva |
+|---|---|---|
+| 2 y 3 | `docs/producto` | El PRD y la épica |
+| 4 a 7 | `spec/001-calendario` | La spec, el plan y las tareas |
+| 8 y 9 | `task/TASK-001` | Los tests de TASK-001 |
+| 10 | `task/TASK-002` | El código de TASK-002 |
+
+Tú apruebas **dentro de la rama** con un comando, `aps.py approve`, y fusionas la PR. Así, lo que llega a `main` siempre lleva tu aprobación.
 
 💡 Las respuestas del agente (el texto de la spec, del plan…) variarán un poco cada vez: es una IA y redacta con sus palabras. Lo que **no** varía son los ficheros que crea, los comandos y los mensajes del sistema, que aquí se muestran tal cual salen.
 
@@ -93,35 +106,37 @@ Al arrancar, verás que el agente ya conoce el estado del proyecto: un hook le p
 /producto
 ```
 
-🤖 El agente redacta, en borrador:
+🤖 El agente crea la rama `docs/producto` y redacta, en borrador:
 
 - `docs/02-product/prd.md`: qué es el producto, qué entra en la primera versión y qué no.
 - `docs/06-delivery/epics.json`: los grandes bloques de trabajo. Para este tutorial, uno: `EP-001 · Calendario de actividades`.
 
+Al terminar hace commit, sube la rama (te pedirá permiso) y abre una PR en borrador.
+
 ### 🚦 Puerta: apruebas el PRD
 
-🧑 Lee el PRD. Si algo no es cierto, pide al agente que lo corrija. Cuando estés de acuerdo, **apruébalo tú**, editando la cabecera del fichero (las líneas entre `---` al principio):
+🧑 Lee el PRD. Si algo no es cierto, pide al agente que lo corrija. Cuando estés de acuerdo, **apruébalo tú** desde una terminal, en la carpeta del proyecto (no dentro de Claude Code):
 
-```diff
- ---
--status: in_review
-+status: approved
- version: 0.1
- owner: ""
--approved_by: ""
--approved_at: ""
-+approved_by: "mi-usuario"
-+approved_at: "2026-12-16"
- ---
+```text
+$ git switch docs/producto
+$ python3 scripts/aps.py approve docs/02-product/prd.md EP-001
+docs/02-product/prd.md: in_review → approved
+EP-001: proposed → approved
+Aprobado por mi-usuario · PR https://github.com/mi-usuario/rafal-running/pull/1.
+Commit hecho en docs/producto.
+Subido. Siguiente: pon la etiqueta human-approved en la PR: https://github.com/mi-usuario/rafal-running/pull/1
 ```
 
-En `docs/06-delivery/epics.json`, cambia también el estado de la épica a aprobada:
+El comando escribe por ti la cabecera del PRD (`status`, `approved_by`, `approved_at` y el enlace a la PR) y el estado de la épica, comprueba que todo es válido, hace commit y lo sube.
 
-```json
-{"id": "EP-001", "title": "Calendario de actividades", "status": "approved", "priority": "high"}
+Pon la etiqueta `human-approved` en la PR, fusiónala y vuelve a `main`:
+
+```text
+$ git switch main
+$ git pull
 ```
 
-⚠️ Si le pides al agente que lo apruebe él, se negará: un hook se lo impide. Aprobar es cosa tuya.
+⚠️ Si le pides al agente que lo apruebe él, se negará: un hook se lo impide. `aps.py approve` es tu firma.
 
 💡 En un proyecto real, después de `/producto` vendrían `/diseno` (las pantallas y el design system, en Pencil si lo tienes) y `/arquitectura` (cómo se construye: módulos, datos, tecnología). En este tutorial nos lo saltamos para ir al grano, pero en tu proyecto no lo hagas.
 
@@ -133,7 +148,7 @@ En `docs/06-delivery/epics.json`, cambia también el estado de la épica a aprob
 /especificar calendario
 ```
 
-🤖 Lo primero que hace el agente es crear la carpeta de la funcionalidad con el comando `aps` (salida real):
+🤖 El agente crea la rama `spec/001-calendario`, donde irán la spec, el plan y las tareas. Después crea la carpeta de la funcionalidad con el comando `aps` (salida real):
 
 ```text
 $ python3 scripts/aps.py new-spec calendario --title "Calendario de actividades" --epic EP-001
@@ -169,12 +184,25 @@ Y para cada requisito, **criterios de aceptación**: ejemplos concretos que se p
 - ¿Podría alguien comprobar cada criterio sin preguntarte nada?
 - ¿Falta algún caso? Sin conexión, lista vacía, error…
 
-Cuando estés de acuerdo, haz **dos** cambios:
+Cuando estés de acuerdo, apruébala en su rama:
 
-1. En la tabla de requisitos, cambia el **Estado** de los que apruebes de `Propuesto` a `Aprobado`.
-2. En la cabecera de `spec.md`, igual que con el PRD: `status: approved`, `approved_by` y `approved_at`.
+```text
+$ git switch spec/001-calendario
+$ python3 scripts/aps.py approve SPEC-001
+specs/001-calendario/spec.md: in_review → approved
+SPEC-001: requisitos aprobados FR-001, FR-002, FR-003
+…
+```
 
-💡 **Por qué dos cambios**: puedes aprobar la spec pero dejar algún requisito pendiente (por ejemplo, FR-003, porque aún no sabes si habrá modo sin conexión). Las tareas solo pueden usar requisitos **aprobados**.
+`approve SPEC-001` aprueba la spec **y** sus requisitos propuestos. Si quieres dejar alguno pendiente (por ejemplo, FR-003, porque aún no sabes si habrá modo sin conexión), nombra solo lo que apruebas:
+
+```text
+$ python3 scripts/aps.py approve specs/001-calendario/spec.md FR-001 FR-002
+```
+
+💡 **Por qué importa**: las tareas solo pueden usar requisitos **aprobados**. Un requisito pendiente se queda fuera hasta que lo decidas.
+
+No fusiones todavía: el plan y las tareas irán en esta misma PR.
 
 ---
 
@@ -188,7 +216,11 @@ Cuando estés de acuerdo, haz **dos** cambios:
 
 ### 🚦 Puerta: apruebas el plan
 
-🧑 Fíjate sobre todo en la tabla **«Pruebas por criterio»**: cada criterio de aceptación debe tener un test. Si estás de acuerdo, aprueba la cabecera de `plan.md` como las anteriores.
+🧑 Fíjate sobre todo en la tabla **«Pruebas por criterio»**: cada criterio de aceptación debe tener un test. Si estás de acuerdo:
+
+```text
+$ python3 scripts/aps.py approve specs/001-calendario/plan.md
+```
 
 ---
 
@@ -229,41 +261,19 @@ Tareas: backlog=2
 
 ---
 
-## Paso 7 · 🚦 Pasar TASK-001 a `ready`
+## Paso 7 · 🚦 Pasar TASK-001 a `ready` y fusionar la spec
 
-Las tareas nacen en `backlog`. Antes de que un agente las programe, **tú** tienes que decir que están listas. Lo haces con un comando que cambia el estado y deja constancia de quién lo aprueba y cuándo:
-
-```text
-$ python3 scripts/aps.py approve TASK-001 ready
-```
-
-Si en `ai-project.json` hay más de un aprobador, añade quién eres: `--by mi-usuario`.
-
-### Si algo no está listo
-
-Antes de guardar nada, `approve` comprueba la tarea. Si lanzas el comando sin haber aprobado la spec, **no cambia nada** y te dice qué falta:
+Las tareas nacen en `backlog`. Antes de que un agente las programe, **tú** tienes que decir que están listas. Lo haces con el mismo comando, todavía en la rama de la spec:
 
 ```text
-ERROR: specs/001-calendario/tasks/TASK-001.json: la spec SPEC-001 no está aprobada
-ERROR: specs/001-calendario/tasks/TASK-001.json: el requisito FR-001 está 'Propuesto', no aprobado
-No se ha cambiado specs/001-calendario/tasks/TASK-001.json: corrige lo anterior y repite.
+$ python3 scripts/aps.py approve TASK-001
+TASK-001: backlog → ready
+Aprobado por mi-usuario · PR https://github.com/mi-usuario/rafal-running/pull/2.
+Commit hecho en spec/001-calendario.
+Subido. Siguiente: pon la etiqueta human-approved en la PR: https://github.com/mi-usuario/rafal-running/pull/2
 ```
 
-| Error | Qué significa | Cómo se arregla |
-|---|---|---|
-| `la spec SPEC-001 no está aprobada` | La cabecera de `spec.md` no dice `status: approved` | Paso 4: aprueba la spec |
-| `el requisito FR-001 está 'Propuesto'` | En la tabla de la spec, FR-001 no está `Aprobado` | Paso 4: cambia su Estado |
-
-### Hacerlo bien
-
-🧑 Aprueba la spec y FR-001 (paso 4) y repite el comando:
-
-```text
-$ python3 scripts/aps.py approve TASK-001 ready
-TASK-001: backlog → ready (aprobado por mi-usuario). Revisa el cambio y haz commit de specs/001-calendario/tasks/TASK-001.json.
-```
-
-En el JSON de la tarea verás lo que ha escrito:
+`approve` sabe qué toca por el estado de la tarea: si está en `backlog`, la pasa a `ready`; si está en `human_review`, a `done` (paso 9). En el JSON deja constancia de quién y cuándo:
 
 ```json
 "status": "ready",
@@ -272,7 +282,24 @@ En el JSON de la tarea verás lo que ha escrito:
 ],
 ```
 
-✅ `python3 scripts/aps.py validate` termina en `OK`.
+TASK-002 la dejamos en `backlog`: depende de TASK-001, que aún no está terminada (la pasarás a `ready` en el paso 10).
+
+Ahora sí: pon la etiqueta en la PR de la spec, fusiónala y vuelve a `main` (`git switch main && git pull`).
+
+### Si algo no está listo
+
+Antes de guardar nada, `approve` comprueba la tarea. Si lo lanzas sin haber aprobado la spec, **no cambia nada** y te dice qué falta:
+
+```text
+ERROR: specs/001-calendario/tasks/TASK-001.json: la spec SPEC-001 no está aprobada
+ERROR: specs/001-calendario/tasks/TASK-001.json: el requisito FR-001 está 'Propuesto', no aprobado
+No se ha cambiado nada: corrige lo anterior y repite.
+```
+
+| Error | Qué significa | Cómo se arregla |
+|---|---|---|
+| `la spec SPEC-001 no está aprobada` | La cabecera de `spec.md` no dice `status: approved` | Paso 4: `aps.py approve SPEC-001` |
+| `el requisito FR-001 está 'Propuesto'` | En la tabla de la spec, FR-001 no está `Aprobado` | Paso 4: `aps.py approve FR-001` |
 
 ⚠️ `approve` solo lo puedes ejecutar tú, en tu terminal. Si el agente lo intenta, el hook lo bloquea: es tu firma.
 
@@ -344,7 +371,7 @@ sequenceDiagram
     Ag->>GH: abre la PR
     GH-->>Tú: approval-gate ❌ (falta tu aprobación)
     Tú->>GH: lees el diff
-    Tú->>GH: marcas TASK-001 como done en la rama de la PR
+    Tú->>GH: aps.py approve TASK-001 (done)
     Tú->>GH: pones human-approved
     GH-->>Tú: approval-gate ✅
     Tú->>GH: Merge
@@ -352,31 +379,21 @@ sequenceDiagram
 
 ### 🚦 Puerta: marcas la tarea como `done`
 
-🧑 Antes de fusionar, marca la tarea como terminada **en la propia rama de la PR**. Así, al fusionar, entran a la vez el trabajo y tu aprobación:
+🧑 Lee el diff de la PR. Si estás de acuerdo, marca la tarea como terminada **en la propia rama de la PR**, antes de fusionar. Así entran a la vez el trabajo y tu aprobación:
 
 ```text
-$ git fetch origin
 $ git switch task/TASK-001
 $ git pull
+$ python3 scripts/aps.py approve TASK-001
+TASK-001: human_review → done
+Aprobado por mi-usuario · PR https://github.com/mi-usuario/rafal-running/pull/3.
+Commit hecho en task/TASK-001.
+Subido. Siguiente: pon la etiqueta human-approved en la PR: https://github.com/mi-usuario/rafal-running/pull/3
 ```
 
-Registra tu aprobación con el enlace a la PR:
+El comando encuentra la PR de la rama por su cuenta (con `gh`; si no lo tienes, añade `--pr <URL>`). Antes de guardar, comprueba que la tarea puede cerrarse: que está en `human_review`, que cada criterio tiene evidencia y que están las revisiones que pide su riesgo. Si falta algo, no cambia nada y te dice qué.
 
-```text
-$ python3 scripts/aps.py approve TASK-001 done --pr https://github.com/mi-usuario/rafal-running/pull/3
-TASK-001: human_review → done (aprobado por mi-usuario). Revisa el cambio y haz commit de specs/001-calendario/tasks/TASK-001.json.
-```
-
-El comando comprueba antes que la tarea puede cerrarse: que está en `human_review`, que cada criterio tiene evidencia `PASS` y que están las revisiones que pide su riesgo. Si falta algo, no cambia nada y te dice qué.
-
-✅ `python3 scripts/aps.py validate` termina en `OK`.
-
-Guarda y sube el cambio, y **después** pon la etiqueta `human-approved` en la PR y fusiónala:
-
-```text
-$ git commit -am "chore(TASK-001): done"
-$ git push
-```
+Ahora pon la etiqueta `human-approved` en la PR y fusiónala.
 
 ⚠️ Si pones la etiqueta antes del último commit, el check la retira y tendrás que volver a ponerla. El detalle, en el [capítulo 4](04-dia-a-dia.md#45-revisar-y-aprobar-una-pr).
 
@@ -384,7 +401,16 @@ $ git push
 
 ## Paso 10 · `/implementar TASK-002`: el código
 
-🧑 Pasa TASK-002 a `ready` como en el paso 7 (su dependencia, TASK-001, ya está `done`). Después:
+🧑 TASK-002 ya puede pasar a `ready`, porque su dependencia, TASK-001, está `done`. Apruébala en la rama donde se va a programar:
+
+```text
+$ git switch main
+$ git pull
+$ git switch -c task/TASK-002
+$ python3 scripts/aps.py approve TASK-002
+```
+
+Tu aprobación viajará en la misma PR que el código. Después, en Claude Code:
 
 ```text
 /implementar TASK-002
@@ -407,7 +433,7 @@ explica qué necesitas y deja que una persona lo haga.
 
 💡 El agente lee el mensaje, se detiene y te explica qué necesita. Si el test de verdad está mal, la tarea pasa a `blocked` y **tú** decides.
 
-A partir de aquí, el ciclo es el mismo que con TASK-001: `/revisar`, PR, `done` en la rama de la PR, etiqueta y Merge.
+A partir de aquí, el ciclo es el mismo que con TASK-001: `/revisar`, PR, `aps.py approve TASK-002` en la rama de la PR, etiqueta y Merge.
 
 ---
 
@@ -462,7 +488,7 @@ flowchart TD
 ```
 
 - [ ] Sé qué skill usar en cada fase: `/especificar` → `/planificar` → `/desglosar` → `/implementar` → `/revisar` → `/traspaso`.
-- [ ] Sé aprobar un documento (cabecera) y una tarea (`aps.py approve`).
+- [ ] Sé aprobar documentos, specs y tareas con `aps.py approve`, en la rama de su PR.
 - [ ] Sé leer los errores de `aps validate` y corregirlos.
 - [ ] Entiendo por qué los tests se escriben primero y se bloquean.
 - [ ] Sé que un mensaje de bloqueo de un hook es el sistema funcionando, no un fallo.

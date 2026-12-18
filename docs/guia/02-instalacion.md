@@ -12,7 +12,7 @@ flowchart TD
         direction LR
         A["0️⃣ Herramientas"] --> B["1️⃣ Copier"] --> C["2️⃣ Generar<br/>el proyecto"] --> D["3️⃣ Guardar<br/>en git"]
     end
-    subgraph W["🌐 En la web de GitHub"]
+    subgraph W["🌐 GitHub"]
         direction LR
         E["4️⃣ Subir<br/>el proyecto"] --> F["5️⃣ Proteger<br/>el repositorio"] --> G["6️⃣ Probar<br/>la protección"]
     end
@@ -183,7 +183,7 @@ $ git commit -m "chore: proyecto desde AI Project Starter"
 
 1. Pulsa **+** (arriba a la derecha) → **New repository**.
 2. **Repository name**: el mismo que tu carpeta, `mi-app`.
-3. Elige **Public** o **Private**.
+3. Elige **Public** o **Private**. ⚠️ Con una cuenta gratuita, un repositorio **privado** no puede proteger su rama principal (GitHub lo reserva a los planes de pago): las comprobaciones avisarán, pero no impedirán fusionar. Si quieres la protección completa sin pagar, elige **Public**.
 4. ⚠️ **No marques** «Add a README file», «.gitignore» ni «license». El repositorio debe crearse **vacío**: esos ficheros ya los trae tu proyecto y, si GitHub crea los suyos, el `push` será rechazado.
 5. Pulsa **Create repository**.
 
@@ -202,22 +202,33 @@ $ git push -u origin main
 
 💡 **Por qué es imprescindible**: el CI *detecta* lo que necesita tu aprobación, pero solo GitHub puede *impedir* que se incorpore sin ella. Sin este paso, las comprobaciones avisan, pero no bloquean nada.
 
-Son tres ajustes en la web de GitHub. El paso a paso, pantalla a pantalla, está en [`docs/07-operations/repository-setup.md`](../07-operations/repository-setup.md). Aquí tienes el resumen y el porqué de cada uno.
+Un comando lo configura por ti: crea la etiqueta `human-approved` (tu forma de aprobar si trabajas solo) y el ruleset `proteger-main` (nada entra en `main` sin PR, comprobaciones en verde y tu aprobación). Usa tu sesión de `gh`, así que primero inicia sesión:
 
-| Ajuste | Dónde | Para qué |
-|---|---|---|
-| Etiqueta `human-approved` | Issues → Labels → New label | Es tu forma de aprobar una PR si trabajas solo |
-| Grafo de dependencias | Settings → Advanced Security → Dependency graph | Permite avisar de librerías con vulnerabilidades |
-| Ruleset `proteger-main` | Settings → Rules → Rulesets | Nada entra en `main` sin PR, comprobaciones en verde y tu aprobación |
+```text
+$ brew install gh
+$ gh auth login
+```
 
-La única decisión del ruleset depende de cómo trabajes:
+Primero, sin cambiar nada, mira qué va a hacer:
+
+```text
+$ python3 scripts/aps.py github
+```
+
+Te enseña los pasos y el ruleset completo. Si te parece bien, aplícalo:
+
+```text
+$ python3 scripts/aps.py github --apply
+```
+
+El ruleset depende de cómo trabajes (lo lee de `ai-project.json → approval.mode`):
 
 ```mermaid
 flowchart TD
     Q{"¿Quién aprueba<br/>en este proyecto?"}
-    Q -- "Yo solo" --> S["Required approvals = 0<br/>Apruebas con la etiqueta<br/>human-approved"]
-    Q -- "Un equipo" --> T["Required approvals ≥ 1<br/>+ Require review from Code Owners<br/>+ Dismiss stale approvals"]
-    S --> C["En los dos casos:<br/>Block force pushes · Restrict deletions<br/>Status checks: validate, secrets,<br/>approval-gate, dependency-review"]
+    Q -- "Yo solo" --> S["0 aprobaciones en GitHub<br/>Apruebas con la etiqueta<br/>human-approved"]
+    Q -- "Un equipo" --> T["≥ 1 aprobación<br/>+ revisión de code owners<br/>+ se descartan las antiguas"]
+    S --> C["En los dos casos:<br/>sin push forzado · sin borrar main<br/>checks: validate, secrets,<br/>approval-gate, dependency-review"]
     T --> C
 
     classDef q fill:#fef3c7,stroke:#b45309,color:#0f172a
@@ -230,17 +241,28 @@ flowchart TD
 
 💡 **Por qué 0 aprobaciones si trabajas solo**: GitHub no te deja aprobar tus propias PR. Si pusieras 1, nunca podrías fusionar nada. Tu aprobación es la etiqueta, y la comprueba el check `approval-gate`.
 
-⚠️ Deja la **Bypass list** vacía. Si te añades, podrías fusionar sin pasar las comprobaciones y la protección dejaría de servir.
+Queda un ajuste que el comando no hace: activa el **grafo de dependencias** en **Settings → Advanced Security → Dependency graph → Enable** (lo usa `dependency-review` para avisar de librerías con vulnerabilidades).
 
-✅ El ruleset aparece como **Active** y sin el aviso amarillo «does not target any resources».
+✅ Comprueba el resultado:
+
+```text
+$ python3 scripts/aps.py doctor
+```
+
+En la sección **GitHub** todo sale con ✅. Si prefieres hacerlo a mano desde la web, el paso a paso está en [`docs/07-operations/repository-setup.md`](../07-operations/repository-setup.md).
 
 ---
 
 ## 6️⃣ Prueba que la protección funciona
 
-No te fíes: compruébalo. 🧑 Abre Claude Code en la carpeta del proyecto y pídele:
+No te fíes: compruébalo con una PR de prueba que apruebe un documento.
 
-> Abre una PR de prueba que marque `docs/00-context/constraints.md` como aprobado.
+```text
+$ git switch -c prueba/proteccion
+$ python3 scripts/aps.py approve docs/00-context/constraints.md
+$ git push -u origin prueba/proteccion
+$ gh pr create --fill
+```
 
 Después sigue esta secuencia:
 
@@ -265,8 +287,8 @@ sequenceDiagram
 
 1. Sin etiqueta: `approval-gate` sale en **rojo** ❌.
 2. Pones la etiqueta `human-approved`: en un minuto pasa a **verde** ✅.
-3. Pide al agente un commit más en esa PR: la etiqueta **desaparece sola** y el check vuelve a **rojo** ❌.
-4. Cierra la PR **sin fusionarla**.
+3. Sube un commit más: `git commit --allow-empty -m "prueba" && git push`. La etiqueta **desaparece sola** y el check vuelve a **rojo** ❌.
+4. Cierra la PR **sin fusionarla** (`gh pr close`) y vuelve a `main`: `git switch main && git branch -D prueba/proteccion`.
 
 💡 **Por qué se quita la etiqueta**: tu aprobación vale para el código que has visto. Si llega código nuevo, tienes que volver a mirarlo.
 
@@ -303,6 +325,14 @@ pre-commit installed at .git/hooks/pre-commit
 
 ✅ `python3 scripts/aps.py verify` ejecuta tus comandos y termina en `Resultado: PASS`.
 
+**d) Repaso final.** Un comando revisa todo lo de este capítulo:
+
+```text
+$ python3 scripts/aps.py doctor
+```
+
+Te dice qué está bien (✅), qué conviene arreglar (⚠️) y qué falta (❌), con el comando para cada caso. Úsalo también cuando algo no funcione y no sepas por qué.
+
 ---
 
 ## Si algo falla
@@ -315,7 +345,9 @@ pre-commit installed at .git/hooks/pre-commit
 | `project-id debe ir en MAYÚSCULAS` | La clave tiene minúsculas o espacios | Repite el paso 2 con una clave como `MI-APP` |
 | `git push` rechazado | El repositorio de GitHub no estaba vacío | Crea otro sin README, .gitignore ni licencia |
 | **governance** en rojo | Algún check falla | Abre la ejecución en **Actions**, mira qué paso falla y pídele a Claude Code que te lo explique |
-| No encuentro un check al crear el ruleset | Nunca se ha ejecutado todavía | Espera a que pase el primer CI (o la primera PR) y vuelve |
+| `Repositorio privado con GitHub Free: GitHub no permite rulesets` | Repositorio privado en una cuenta gratuita | Hazlo público (**Settings → Change visibility**) o usa un plan de pago. Si no, la puerta solo avisa |
+| `aps.py github` falla con `HTTP 403` o `404` | `gh` no tiene permisos de administración en el repositorio | `gh auth login` con tu cuenta (la dueña del repositorio) |
+| Haces la protección a mano y no encuentras un check | Nunca se ha ejecutado todavía | Espera a que pase el primer CI, o usa `aps.py github`, que no lo necesita |
 
 ---
 

@@ -23,7 +23,7 @@ Diseñador UX/UI senior. Traduces requisitos aprobados en flujos y especificacio
 Si las herramientas `mcp__pencil__*` están disponibles, el diseño visual se hace en Pencil:
 - Un fichero `docs/03-design/<proyecto>.pen` con el design system (variables y componentes) y las pantallas, nombradas con su `SCR-###`.
 - `design-system.md` y `screens-and-navigation.md` siguen siendo la fuente que se aprueba: enlazan el `.pen`, listan sus pantallas y explican estados, accesibilidad y decisiones que no se ven en el lienzo.
-- Si el `.pen` ya está aprobado, no lo cambies sin pasar antes esos documentos a `in_review` (los hooks no ven las escrituras de Pencil; la regla es tuya).
+- Si el `.pen` ya está aprobado, no lo cambies sin pasar antes esos documentos a `in_review` (los hooks no ven las escrituras de Pencil; CI pedirá aprobación humana por cualquier cambio en un `.pen`).
 Si Pencil no está disponible, describe las pantallas en Markdown y Mermaid, como siempre, y dilo en el resumen.
 </pencil>
 

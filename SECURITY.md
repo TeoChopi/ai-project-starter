@@ -65,7 +65,8 @@ Para que Claude Code te ayude a cambiar los guardarraíles, lanza la sesión tú
 - Los hooks son heurísticas: un programa que escribe ficheros por su cuenta puede evitarlos. CI lo detecta.
 - En modo `solo`, quien aprueba es la misma persona que pide el trabajo; la etiqueta solo prueba que alguien con acceso la puso. Si el agente usa tus credenciales de GitHub con permisos de escritura, GitHub no distingue entre tú y él: dale un token sin esos permisos.
 - Una PR que modifica `.github/workflows/` puede alterar los propios checks: por eso `.github/` está en CODEOWNERS y exige revisión humana atenta.
-- Las escrituras que hace un MCP (por ejemplo, Pencil sobre un `.pen`) no pasan por los hooks de edición. Un diseño aprobado se protege por la regla de `AGENTS.md` y por la revisión de la PR, no por un bloqueo.
+- En un repositorio privado con GitHub Free no hay rulesets ni protección de ramas: las comprobaciones avisan, pero no impiden fusionar. `aps.py doctor` lo detecta.
+- Las escrituras que hace un MCP (por ejemplo, Pencil sobre un `.pen`) no pasan por los hooks de edición. Por eso `approval-gate` pide aprobación humana para cualquier cambio en un `.pen` (`design_files`).
 - En la primera PR que adopta este sistema, la rama base no tiene `aps` y la puerta usa los scripts de la PR (se avisa en el log).
 
 ## Informar de una vulnerabilidad

@@ -7,7 +7,11 @@ approved_at: ""
 ---
 # Configurar el repositorio (una vez por proyecto)
 
-Las comprobaciones de CI detectan lo que necesita tu aprobación, pero **solo GitHub puede impedir que se fusione** algo sin ella. Para eso hay que configurar el repositorio desde la web. Se hace una vez y lleva unos 10 minutos.
+Las comprobaciones de CI detectan lo que necesita tu aprobación, pero **solo GitHub puede impedir que se fusione** algo sin ella. Se hace una vez.
+
+> **La forma rápida:** con la CLI de GitHub iniciada (`gh auth login`), `python3 scripts/aps.py github --apply` hace los pasos 1 y 3, y `python3 scripts/aps.py doctor` comprueba el resultado. Esta página explica cómo hacerlo a mano desde la web.
+
+> ⚠️ **Repositorios privados con cuenta gratuita**: GitHub no permite rulesets ni proteger ramas. Las comprobaciones seguirán avisando, pero no impedirán fusionar. Hazlo público o usa un plan de pago.
 
 Antes de empezar, el proyecto tiene que estar subido a GitHub y haber pasado al menos una vez la ejecución **governance** (pestaña **Actions**). Si no, GitHub todavía no conoce los nombres de las comprobaciones que vas a pedir en el paso 3.
 

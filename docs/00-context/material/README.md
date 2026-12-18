@@ -25,4 +25,4 @@ Apunta cada fichero para que el agente sepa qué es y de dónde viene.
 
 | Fichero o enlace | Qué es | De quién / cuándo |
 |---|---|---|
-| `ejemplo-brief-cliente.pdf` | Brief inicial del cliente | Cliente, 2026-01-10 |
+| _(ejemplo, bórralo)_ `brief-cliente.pdf` | Brief inicial del cliente | Cliente, 2026-01-10 |

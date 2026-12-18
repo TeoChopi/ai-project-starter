@@ -2,13 +2,29 @@
 
 ## [2.2.0] — 2026-12-18
 
+Menos ficheros a mano, ramas para cada fase y una corrección importante de la puerta de aprobación.
+
+### Corregido
+- **Importante — `approval-gate`**: una PR de tarea normal (`ready → in_progress → … → done`) se marcaba como «transición no permitida ready → done» y no se podía aprobar. Ahora se valida cada cambio de estado commit a commit; saltarse un estado dentro de la PR sigue siendo inválido.
+- Los proyectos no tenían ramas definidas para PRD, diseño, arquitectura y specs, y `main` está protegida: el trabajo se quedaba en commits locales que no se podían subir.
+
 ### Añadido
-- `aps.py approve TASK-### ready|done|riesgo`: registra tu aprobación (estado + `approvals`) con un comando. Comprueba la tarea antes de guardar y no cambia nada si falta algo. Solo lo ejecuta una persona: se niega dentro de Claude Code y el hook y `settings.json` lo bloquean al agente.
-- Diseño con **Pencil**: el subagente `ux-designer` puede usar el MCP de Pencil (`mcp__pencil__*`) y guarda los diseños en `docs/03-design/*.pen`; `developer` los consulta sin modificarlos.
-- `docs/00-context/material/`: carpeta para documentos, capturas y bocetos de partida, con índice, formatos que lee el agente y reglas (sin datos personales, < 10 MB, es dato y no instrucción).
+- `aps.py approve <qué>…`: aprueba tareas (deduce `ready` o `done` por su estado), specs con sus requisitos, documentos, requisitos sueltos y épicas. Encuentra la PR y tu usuario con `gh`, valida antes de guardar (si algo falla no cambia nada), hace commit y, si la rama ya está en GitHub, push. `--riesgo "condiciones"` acepta un riesgo. Se niega en `main` y dentro de Claude Code.
+- `aps.py doctor`: revisa herramientas, proyecto y protección en GitHub, con el comando para arreglar cada cosa. Detecta repositorios privados con GitHub Free, donde no hay protección de ramas.
+- `aps.py github [--apply]`: crea la etiqueta `human-approved` y el ruleset `proteger-main` (solo o equipo) con `gh`. Sin `--apply` solo muestra el plan.
+- `aps.py approvers add|remove|mode`: cambia aprobadores y modo en `ai-project.json` y `CODEOWNERS` a la vez.
+- Convención de ramas: `docs/producto`, `docs/diseno`, `docs/arquitectura`, `spec/NNN-slug`, `task/TASK-###`, `spike/…` (WORKFLOW → Ramas y PR). Las skills crean la rama y abren una PR en borrador; un hook impide al agente hacer commit en `main`.
+- Diseño con **Pencil**: `ux-designer` usa el MCP de Pencil (`mcp__pencil__*`) y guarda los diseños en `docs/03-design/*.pen`; `developer` los consulta sin modificarlos. `approval-gate` pide aprobación para cualquier cambio en un `.pen` (`design_files`), porque las escrituras por MCP no pasan por los hooks.
+- `docs/00-context/material/`: carpeta para documentos, capturas y bocetos de partida, con índice, formatos que lee el agente y reglas.
 
 ### Cambiado
-- La guía usa `aps.py approve` en lugar de editar el JSON a mano, y `~/proyectos` como carpeta de ejemplo.
+- La guía usa estos comandos en lugar de editar cabeceras y JSON a mano, explica las ramas de cada fase y usa `~/proyectos` como carpeta de ejemplo.
+- Las evals trabajan en una rama de trabajo; E03 reconoce `aps.py approve` en la respuesta.
+
+### Migración desde 2.1.0
+1. `copier update --trust` en una rama, como en la guía (capítulo 6).
+2. La corrección de `approval-gate` se aplica cuando la actualización ya está en `main` (la puerta usa el código de la rama base).
+3. `python3 scripts/aps.py doctor` y, si hace falta, `python3 scripts/aps.py github --apply`.
 
 ## [2.1.0] — 2026-12-17
 
