@@ -21,6 +21,9 @@ from .project import Project
 RULESET_NAME = "proteger-main"
 REQUIRED_CHECKS = ["validate", "secrets", "approval-gate", "dependency-review"]
 PRO_MESSAGE = "Upgrade to GitHub Pro"
+# App de GitHub Actions en github.com: así solo cuentan los checks que publica Actions,
+# no un estado con el mismo nombre creado por otra app o por la API.
+ACTIONS_APP_ID = 15368
 
 
 @dataclass
@@ -73,7 +76,7 @@ def ruleset_payload(mode: str, min_approvals: int = 1) -> dict:
             }},
             {"type": "required_status_checks", "parameters": {
                 "strict_required_status_checks_policy": False,
-                "required_status_checks": [{"context": c} for c in REQUIRED_CHECKS],
+                "required_status_checks": [{"context": c, "integration_id": ACTIONS_APP_ID} for c in REQUIRED_CHECKS],
             }},
         ],
     }

@@ -48,6 +48,8 @@ class GithubTest(unittest.TestCase):
         self.assertEqual(pr(team)["required_approving_review_count"], 2)
         self.assertTrue(pr(team)["require_code_owner_review"])
         self.assertEqual(solo["bypass_actors"], [])
+        checks = next(r for r in solo["rules"] if r["type"] == "required_status_checks")["parameters"]["required_status_checks"]
+        self.assertTrue(all(c["integration_id"] == github.ACTIONS_APP_ID for c in checks))
 
     def test_evaluate_rules_from_our_payload_is_all_ok(self):
         for mode in ("solo", "team"):
