@@ -1,0 +1,260 @@
+"""Diagnóstico (`aps doctor`) y configuración de GitHub (`aps github`).
+
+Todo pasa por la CLI `gh`, con la sesión de la persona. `doctor` solo lee; `github --apply`
+crea la etiqueta de aprobación y el ruleset de la rama principal.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, List, Optional, Tuple
+
+from . import gitutil, rules
+from .project import Project
+
+RULESET_NAME = "proteger-main"
+REQUIRED_CHECKS = ["validate", "secrets", "approval-gate", "dependency-review"]
+PRO_MESSAGE = "Upgrade to GitHub Pro"
+# App de GitHub Actions en github.com: así solo cuentan los checks que publica Actions,
+# no un estado con el mismo nombre creado por otra app o por la API.
+ACTIONS_APP_ID = 15368
+
+
+@dataclass
+class Check:
+    level: str   # ok | warn | fail
+    text: str
+    fix: str = ""
+
+
+Runner = Callable[[List[str], Optional[str]], Tuple[int, str, str]]
+
+
+def run_gh(args: List[str], stdin: Optional[str] = None, cwd: Optional[Path] = None) -> Tuple[int, str, str]:
+    if not shutil.which("gh"):
+        return 127, "", "gh no está instalado"
+    try:
+        proc = subprocess.run(["gh", *args], input=stdin, capture_output=True, text=True, timeout=30, cwd=cwd)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 1, "", str(exc)
+    return proc.returncode, proc.stdout, proc.stderr + proc.stdout if proc.returncode else proc.stderr
+
+
+def repo_slug(root: Path) -> Optional[str]:
+    """owner/repo a partir del remoto origin de GitHub."""
+    url = gitutil.git(root, "remote", "get-url", "origin", check=False).strip()
+    m = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$", url)
+    return f"{m.group(1)}/{m.group(2)}" if m else None
+
+
+# ---------------------------------------------------------------------------
+# Ruleset
+# ---------------------------------------------------------------------------
+def ruleset_payload(mode: str, min_approvals: int = 1) -> dict:
+    team = mode == "team"
+    return {
+        "name": RULESET_NAME,
+        "target": "branch",
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+        "rules": [
+            {"type": "deletion"},
+            {"type": "non_fast_forward"},
+            {"type": "pull_request", "parameters": {
+                "required_approving_review_count": max(1, min_approvals) if team else 0,
+                "dismiss_stale_reviews_on_push": True,
+                "require_code_owner_review": team,
+                "require_last_push_approval": False,
+                "required_review_thread_resolution": False,
+            }},
+            {"type": "required_status_checks", "parameters": {
+                "strict_required_status_checks_policy": False,
+                "required_status_checks": [{"context": c, "integration_id": ACTIONS_APP_ID} for c in REQUIRED_CHECKS],
+            }},
+        ],
+    }
+
+
+def evaluate_branch_rules(active: List[dict], mode: str) -> List[Check]:
+    """Compara las reglas activas de la rama principal con lo que necesita el sistema."""
+    by_type = {}
+    for r in active:
+        by_type.setdefault(r.get("type"), []).append(r.get("parameters") or {})
+    out: List[Check] = []
+    fix = "python3 scripts/aps.py github --apply (o capítulo 2, paso 5 de la guía)"
+    if not active:
+        return [Check("fail", "La rama principal no tiene reglas activas: se puede fusionar sin aprobación.", fix)]
+    for kind, label in (("deletion", "no se puede borrar"), ("non_fast_forward", "sin push forzado")):
+        out.append(Check("ok", f"Rama principal: {label}") if kind in by_type else Check("fail", f"Rama principal: falta la regla «{label}»", fix))
+    prs = by_type.get("pull_request", [])
+    if not prs:
+        out.append(Check("fail", "Rama principal: no exige PR para fusionar", fix))
+    elif mode == "team":
+        p = prs[0]
+        good = p.get("required_approving_review_count", 0) >= 1 and p.get("require_code_owner_review")
+        out.append(Check("ok", "Rama principal: PR con revisión de code owners") if good
+                   else Check("fail", "Modo equipo: la PR no exige revisión ≥ 1 de code owners", fix))
+    else:
+        out.append(Check("ok", "Rama principal: exige PR"))
+    contexts = {c.get("context") for p in by_type.get("required_status_checks", []) for c in p.get("required_status_checks", [])}
+    missing = [c for c in REQUIRED_CHECKS if c not in contexts]
+    out.append(Check("ok", "Rama principal: exige los checks del sistema") if not missing
+               else Check("fail", f"Rama principal: faltan checks obligatorios {missing}", fix))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# doctor
+# ---------------------------------------------------------------------------
+def _which(cmd: str) -> bool:
+    return shutil.which(cmd) is not None
+
+
+def local_checks(project: Project) -> List[Check]:
+    out: List[Check] = []
+    root = project.root
+    py = sys.version_info
+    out.append(Check("ok", f"Python {py.major}.{py.minor}") if py >= (3, 9)
+               else Check("fail", f"Python {py.major}.{py.minor}: hace falta 3.9 o superior", "brew install python"))
+    out.append(Check("ok", "git instalado") if _which("git") else Check("fail", "git no está instalado", "xcode-select --install"))
+    out.append(Check("ok", "Claude Code instalado") if _which("claude") else Check("warn", "No encuentro el comando claude", "Instala Claude Code"))
+    out.append(Check("ok", "pre-commit instalado") if _which("pre-commit")
+               else Check("warn", "pre-commit no está instalado: no se buscan secretos antes de cada commit", "pipx install pre-commit && pre-commit install"))
+    hook = root / ".git" / "hooks" / "pre-commit"
+    if _which("pre-commit") and gitutil.is_repo(root):
+        out.append(Check("ok", "pre-commit activo en este repositorio") if hook.exists() and "pre-commit" in hook.read_text(errors="ignore")
+                   else Check("warn", "pre-commit no está activado en este repositorio", "pre-commit install"))
+
+    cfg = project.config
+    is_template = (root / "copier.yml").exists() and cfg.get("project_id") in (None, "", "PROJECT-KEY")
+    if is_template:
+        out.append(Check("ok", "Repositorio de la plantilla: sin inicializar a propósito"))
+    elif cfg.get("project_id") in (None, "", "PROJECT-KEY"):
+        out.append(Check("fail", "El proyecto no está inicializado (project_id = PROJECT-KEY)", "copier copy … o python3 scripts/aps.py init"))
+    approval = cfg.get("approval") or {}
+    if approval.get("mode") == "solo" and not approval.get("approvers"):
+        out.append(Check("fail", "Modo solo sin aprobadores: approval-gate no puede saber quién aprueba", "añade tu usuario en ai-project.json → approval.approvers"))
+    else:
+        out.append(Check("ok", f"Aprobación: modo {approval.get('mode')} · aprobadores {approval.get('approvers') or 'cualquier persona del equipo'}"))
+    owners = root / ".github" / "CODEOWNERS"
+    if owners.exists() and "@OWNER" in owners.read_text(encoding="utf-8") and not is_template:
+        out.append(Check("fail", ".github/CODEOWNERS aún tiene @OWNER", "python3 scripts/aps.py init (o sustitúyelo por tu usuario)"))
+    if not (cfg.get("verify") or {}).get("commands"):
+        out.append(Check("warn", "verify.commands está vacío: aps verify no compila ni pasa tests", "capítulo 2, paso 7 de la guía"))
+    leftovers = [p for p in (".template", "copier.yml") if (root / p).exists()] if cfg.get("project_id") not in (None, "", "PROJECT-KEY") else []
+    if leftovers:
+        out.append(Check("warn", f"Quedan ficheros de la plantilla: {leftovers}", "bórralos en una PR"))
+    rep = rules.validate_project(project)
+    out.append(Check("ok", f"aps validate: sin errores ({len(rep.warnings)} aviso(s))") if not rep.errors
+               else Check("fail", f"aps validate: {len(rep.errors)} error(es)", "python3 scripts/aps.py validate"))
+    if gitutil.is_repo(root):
+        branch = gitutil.current_branch(root)
+        dirty = gitutil.git(root, "status", "--porcelain", check=False).strip()
+        out.append(Check("ok" if not dirty else "warn", f"Rama {branch}" + (" · cambios sin commit" if dirty else " · sin cambios pendientes")))
+    return out
+
+
+def github_checks(project: Project, runner: Runner = None) -> List[Check]:
+    if runner is None and not _which("gh"):
+        return [Check("warn", "gh no está instalado: no puedo comprobar GitHub", "brew install gh && gh auth login")]
+    runner = runner or (lambda a, s=None: run_gh(a, s, project.root))
+    out: List[Check] = []
+    slug = repo_slug(project.root) if gitutil.is_repo(project.root) else None
+    if not slug:
+        return [Check("warn", "El repositorio no tiene un remoto origin de GitHub", "capítulo 2, paso 4 de la guía")]
+    code, out_s, err = runner(["api", f"repos/{slug}"])
+    if code != 0:
+        return [Check("warn", f"No puedo leer {slug} en GitHub ({err.strip()[:120]})", "gh auth login")]
+    repo = json.loads(out_s)
+    default = repo.get("default_branch", "main")
+    private = repo.get("private")
+    out.append(Check("ok", f"GitHub: {slug} ({'privado' if private else 'público'}, rama principal {default})"))
+
+    mode = (project.config.get("approval") or {}).get("mode", "solo")
+    label = (project.config.get("approval") or {}).get("label", "human-approved")
+    if mode == "solo":
+        code, _, _ = runner(["api", f"repos/{slug}/labels/{label}"])
+        out.append(Check("ok", f"Existe la etiqueta {label}") if code == 0
+                   else Check("fail", f"Falta la etiqueta {label}", "python3 scripts/aps.py github --apply"))
+
+    code, out_s, err = runner(["api", f"repos/{slug}/rules/branches/{default}"])
+    if code != 0 and PRO_MESSAGE in err:
+        out.append(Check("fail", "Repositorio privado con GitHub Free: GitHub no permite rulesets ni proteger ramas. "
+                                 "Los checks avisan, pero NO impiden fusionar.",
+                         "hazlo público, usa GitHub Pro/Team, o acepta que la puerta solo avise"))
+        return out
+    if code != 0:
+        out.append(Check("warn", f"No puedo leer las reglas de {default} ({err.strip()[:120]})"))
+        return out
+    out.extend(evaluate_branch_rules(json.loads(out_s or "[]"), mode))
+    return out
+
+
+def print_checks(title: str, checks: List[Check]) -> None:
+    icon = {"ok": "✅", "warn": "⚠️ ", "fail": "❌"}
+    print(f"\n{title}")
+    for c in checks:
+        print(f"  {icon[c.level]} {c.text}")
+        if c.fix and c.level != "ok":
+            print(f"      → {c.fix}")
+
+
+# ---------------------------------------------------------------------------
+# github --apply
+# ---------------------------------------------------------------------------
+def apply_github(project: Project, apply: bool, runner: Runner = None) -> int:
+    runner = runner or (lambda a, s=None: run_gh(a, s, project.root))
+    slug = repo_slug(project.root)
+    if not slug:
+        print("El repositorio no tiene un remoto origin de GitHub.", file=sys.stderr)
+        return 1
+    approval = project.config.get("approval") or {}
+    mode, label = approval.get("mode", "solo"), approval.get("label", "human-approved")
+    payload = ruleset_payload(mode, int(approval.get("min_approvals") or 1))
+    steps: List[Tuple[str, List[str], Optional[str]]] = []
+
+    if mode == "solo":
+        code, _, _ = runner(["api", f"repos/{slug}/labels/{label}"])
+        if code == 0:
+            print(f"✅ La etiqueta {label} ya existe")
+        else:
+            steps.append((f"Crear la etiqueta {label}",
+                          ["api", "-X", "POST", f"repos/{slug}/labels", "-f", f"name={label}", "-f", "color=0E8A16",
+                           "-f", "description=Revisado y aprobado por una persona"], None))
+
+    code, out_s, err = runner(["api", f"repos/{slug}/rulesets"])
+    if code != 0 and PRO_MESSAGE in err:
+        print("❌ Repositorio privado con GitHub Free: GitHub no permite rulesets. Hazlo público o usa un plan de pago.", file=sys.stderr)
+        return 1
+    existing = next((r for r in json.loads(out_s or "[]") if r.get("name") == RULESET_NAME), None) if code == 0 else None
+    body = json.dumps(payload, ensure_ascii=False)
+    if existing:
+        steps.append((f"Actualizar el ruleset {RULESET_NAME} (modo {mode})",
+                      ["api", "-X", "PUT", f"repos/{slug}/rulesets/{existing['id']}", "--input", "-"], body))
+    else:
+        steps.append((f"Crear el ruleset {RULESET_NAME} (modo {mode})",
+                      ["api", "-X", "POST", f"repos/{slug}/rulesets", "--input", "-"], body))
+
+    print(f"Repositorio: {slug} · modo {mode}")
+    for title, _, _ in steps:
+        print(f"• {title}")
+    print("\nRuleset que se aplicará:")
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    if not apply:
+        print("\nNo se ha cambiado nada. Para aplicarlo: python3 scripts/aps.py github --apply")
+        return 0
+    for title, args, stdin in steps:
+        code, _, err = runner(args, stdin)
+        if code != 0:
+            print(f"❌ {title}: {err.strip()[:300]}", file=sys.stderr)
+            return 1
+        print(f"✅ {title}")
+    print("\nHecho. Comprueba el resultado con: python3 scripts/aps.py doctor")
+    return 0

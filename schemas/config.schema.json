@@ -25,6 +25,7 @@
     "secret_globs": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "test_globs": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "skip_markers": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "design_files": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "task_dirs": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "requirement_sources": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "governed_docs": {"type": "array", "items": {"type": "string", "minLength": 1}},

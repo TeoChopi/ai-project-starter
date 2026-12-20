@@ -28,13 +28,28 @@ flowchart LR
 
 Mantenlo corto: lo que sea de una sola funcionalidad va en su spec, no aquí.
 
+## Ramas y PR
+
+`main` está protegida: todo entra por PR. Cada fase trabaja en su rama:
+
+| Trabajo | Rama | Qué lleva la PR | Quién la fusiona |
+|---|---|---|---|
+| `/iniciar` y `/producto` | `docs/producto` | Descubrimiento, PRD, NFR, reglas, épicas | Persona, tras aprobar con `aps approve` |
+| `/diseno` | `docs/diseno` | Design system, pantallas, `.pen` | Persona |
+| `/arquitectura` | `docs/arquitectura` | Arquitectura, ADR, pruebas, amenazas | Persona |
+| `/especificar` → `/planificar` → `/desglosar` | `spec/NNN-slug` | Spec, plan y tareas (una sola PR) | Persona, tras aprobar spec, plan y tareas `ready` |
+| `/implementar` → `/revisar` | `task/TASK-###` | Código, tests, evidencia y la tarea en `done` | Persona |
+| `/explorar` | `spike/<slug>` | No se fusiona; el informe va a la spec | — |
+
+Fusiona la PR de una fase antes de empezar la siguiente: las fases leen lo aprobado en `main`.
+
 ## Nivel funcionalidad
 
 | Paso | Skill / subagente | Produce | Puerta humana |
 |---|---|---|---|
 | Especificar | `/especificar` → product-analyst | `specs/NNN-slug/spec.md`: requisitos EARS, criterios Dado/Cuando/Entonces, estados, preguntas | Spec `approved` |
 | Planificar | `/planificar` → architect | `plan.md`: diseño, contratos, datos, pruebas por criterio, riesgos, ADR si aplica | Plan `approved` |
-| Desglosar | `/desglosar` → planner | Tareas JSON en `backlog`/`needs_definition`, con tareas de tests de aceptación primero | Cada tarea a `ready` (con `approvals`) |
+| Desglosar | `/desglosar` → planner | Tareas JSON en `backlog`/`needs_definition`, con tareas de tests de aceptación primero | Cada tarea a `ready` con `aps.py approve TASK-###` |
 | Refinar | `/refinar TASK-###` | Lista de problemas y redacción propuesta | — |
 | Implementar | `/implementar TASK-###` → developer | Código, tests, evidencia; propone `automated_validation` | — |
 | Validar | CI (`governance.yml`) | Tests, validación, secretos, trazabilidad | Checks verdes |
@@ -46,7 +61,7 @@ Para despejar una incógnita técnica o de producto. Tiempo acotado, en una rama
 
 ### Cuando la implementación descubre algo
 
-El agente pasa la tarea a `blocked` y explica el hallazgo. La persona decide: corregir la spec (vuelve a `in_review`, se re-aprueba y se refinan las tareas afectadas) o aceptar el riesgo (`approvals` con `gate: risk_accepted`). La spec nunca se queda desactualizada en silencio.
+El agente pasa la tarea a `blocked` y explica el hallazgo. La persona decide: corregir la spec (vuelve a `in_review`, se re-aprueba y se refinan las tareas afectadas) o aceptar el riesgo (`aps.py approve TASK-### --riesgo "condiciones"`). La spec nunca se queda desactualizada en silencio.
 
 ## Estados de una tarea
 
@@ -90,4 +105,4 @@ git worktree add ../$(basename "$PWD")-TASK-012 -b task/TASK-012
 
 ## Qué significa aprobar
 
-Front matter de documentos: `status: approved`, `approved_by`, `approved_at` y, si existe, `approval_ref` (URL de la PR). Tareas: entrada en `approvals` con `gate`, `by`, `at` y `ref`. La prueba definitiva es la PR aprobada que contiene ese cambio (job `approval-gate`).
+Front matter de documentos: `status: approved`, `approved_by`, `approved_at` y, si existe, `approval_ref` (URL de la PR). Tareas: entrada en `approvals` con `gate`, `by`, `at` y `ref`, que escribe `python3 scripts/aps.py approve` (solo personas; comprueba la tarea antes de guardar). La prueba definitiva es la PR aprobada que contiene ese cambio (job `approval-gate`).

@@ -30,7 +30,7 @@ REQ_ID_RE = re.compile(r"^(FR|NFR|BR)-[0-9]{3,}$")
 PLACEHOLDER_RE = re.compile(r"\[\.\.\.\]|\[pendiente\]|\.\.\.$")
 
 DEFAULT_CONFIG = {
-    "template_version": "2.1.0",
+    "template_version": "2.2.0",
     "project_id": "PROJECT-KEY",
     "approval": {"mode": "solo", "approvers": [], "label": "human-approved", "min_approvals": 1},
     "protected_paths": ["AGENTS.md", "CLAUDE.md", "ai-project.json", ".claude/**", ".github/**", "schemas/**", "scripts/**"],
@@ -40,6 +40,7 @@ DEFAULT_CONFIG = {
     "task_dirs": ["docs/06-delivery/tasks", "specs/*/tasks"],
     "requirement_sources": ["docs/02-product/*.md", "specs/*/spec.md"],
     "governed_docs": ["docs/**/*.md", "specs/**/*.md"],
+    "design_files": ["**/*.pen"],
     "verify": {"commands": [], "timeout_seconds": 900},
     "risk_policy": {
         "low": {"required_reviews": ["code-reviewer"]},

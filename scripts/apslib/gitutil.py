@@ -56,6 +56,13 @@ def added_lines(root: Path, base: str, path: str, head: str = "HEAD") -> List[st
     return [l[1:] for l in out.splitlines() if l.startswith("+") and not l.startswith("+++")]
 
 
+def commits_touching(root: Path, base: str, head: str, paths: List[str]) -> List[str]:
+    """Commits de merge-base(base, head)..head que tocan alguna de las rutas, del más antiguo al más nuevo."""
+    mb = merge_base(root, base, head)
+    out = git(root, "rev-list", "--reverse", f"{mb}..{head}", "--", *paths, check=False)
+    return [c for c in out.split() if c]
+
+
 def current_branch(root: Path) -> str:
     return git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False).strip() or "?"
 

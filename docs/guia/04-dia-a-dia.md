@@ -32,7 +32,7 @@ flowchart LR
 🧑 Trae los últimos cambios y abre Claude Code en la carpeta del proyecto:
 
 ```text
-$ cd ~/StudioProjects/rafal-running
+$ cd ~/proyectos/rafal-running
 $ git pull
 $ claude
 ```
@@ -68,6 +68,8 @@ La parte de `PROGRESS.md › Ahora` la escribió el propio agente al cerrar la s
 🤖 El agente te propone una tarea, te pide que la confirmes y ejecuta `python3 scripts/aps.py verify` antes de tocar nada.
 
 ✅ El agente te nombra la tarea (por ejemplo, TASK-002) y te dice que `verify` termina en `Resultado: PASS`. Si falla algo que no es de esta tarea, te avisa antes de seguir.
+
+Si algo no cuadra (una herramienta que falta, la protección de GitHub que no funciona), `python3 scripts/aps.py doctor` lo revisa todo y te dice qué hacer.
 
 Si solo quieres ver el estado, sin abrir el agente (salida real):
 
@@ -124,9 +126,17 @@ flowchart TD
 |---|---|---|
 | Una tarea a medias | `Continúa con TASK-002` | El agente retoma desde lo que dice `PROGRESS.md` |
 | Una tarea en `ready` | `/implementar TASK-003` | El agente la programa en su rama `task/TASK-003` |
-| Una tarea en `backlog` | `/refinar TASK-003` | El agente revisa la tarea, corrige su redacción y te dice si la ve lista. **No** cambia su estado: pasarla a `ready` es cosa tuya |
+| Una tarea en `backlog` | `/refinar TASK-003` | El agente revisa la tarea, corrige su redacción y te dice si la ve lista. **No** cambia su estado: la pasas tú con `aps.py approve TASK-003` |
 | No hay tareas | `/especificar <la siguiente funcionalidad>` | Empieza el ciclo del tutorial (pasos 4 a 7) |
 | Una duda técnica que nadie sabe responder | `/explorar <la pregunta>` | Un experimento acotado en una rama `spike/…`. Su código **no** se fusiona: lo que se queda es el informe |
+
+**Una tarea que se quedó en `backlog` esperando a otra** (como TASK-002 en el tutorial): cuando su dependencia esté `done`, apruébala en la rama donde se va a programar y tu aprobación irá en la misma PR que el código:
+
+```text
+$ git switch main && git pull
+$ git switch -c task/TASK-003
+$ python3 scripts/aps.py approve TASK-003
+```
 
 ⚠️ `/implementar` solo arranca tareas en `ready`. Para seguir una tarea que ya está en curso, díselo con tus palabras («Continúa con TASK-002»).
 
@@ -185,31 +195,39 @@ Si algo no te convence, escríbelo como comentario en la PR o díselo al agente.
 
 ### 2 · Marca la tarea como `done` en la propia PR
 
-🧑 Así la PR, al fusionarse, lleva el código **y** tu aprobación de una vez. Hazlo cuando el agente haya terminado con la tarea:
+🧑 Así la PR, al fusionarse, lleva el código **y** tu aprobación de una vez. Hazlo cuando el agente haya terminado con la tarea, en una terminal:
 
 ```text
-$ git fetch origin
 $ git switch task/TASK-002
 $ git pull
+$ python3 scripts/aps.py approve TASK-002
+TASK-002: human_review → done
+Aprobado por mi-usuario · PR https://github.com/mi-usuario/rafal-running/pull/4.
+Commit hecho en task/TASK-002.
+Subido. Siguiente: pon la etiqueta human-approved en la PR: https://github.com/mi-usuario/rafal-running/pull/4
 ```
 
-Abre `specs/001-calendario/tasks/TASK-002.json` y cambia el estado y las aprobaciones:
+Un solo comando hace todo esto:
 
-```json
-"status": "done",
-"approvals": [
-  {"gate": "ready", "by": "mi-usuario", "at": "2026-12-16"},
-  {"gate": "done",  "by": "mi-usuario", "at": "2026-12-17", "ref": "https://github.com/mi-usuario/rafal-running/pull/4"}
-],
+```mermaid
+flowchart LR
+    A["Deduce qué toca<br/>(human_review → done)"] --> B["Encuentra la PR<br/>y quién eres"] --> C{"¿Todo<br/>válido?"}
+    C -- Sí --> D["Escribe la aprobación,<br/>commit y push"]
+    C -- No --> E["No cambia nada<br/>y te dice qué falta"]
+
+    classDef ok fill:#dcfce7,stroke:#15803d,color:#0f172a
+    classDef no fill:#fee2e2,stroke:#b91c1c,color:#0f172a
+    classDef q fill:#fef3c7,stroke:#b45309,color:#0f172a
+    class A,B,D ok
+    class E no
+    class C q
 ```
 
-```text
-$ python3 scripts/aps.py validate
-$ git commit -am "chore(TASK-002): done"
-$ git push
-```
+Para encontrar la PR y tu usuario usa `gh`. Si no lo tienes, añade `--pr <URL>` y, si hay varios aprobadores, `--by <tu-usuario>`.
 
-✅ `validate` termina en `OK`.
+💡 **Por qué no lo hace solo GitHub al fusionar**: para escribir en `main` después de la fusión, un robot necesitaría saltarse la protección de la rama. Un comando tuyo, dentro de la PR, deja la misma constancia sin abrir esa puerta.
+
+💡 **Por qué la etiqueta sigue siendo a mano**: si el comando la pusiera justo después del push, el check que retira etiquetas en cada push nuevo podría quitarla en ese mismo momento. Ponerla tú, un minuto después, es además tu «lo he visto».
 
 ### 3 · Pon la etiqueta
 
@@ -241,7 +259,7 @@ el cambio; volverá a necesitar aprobación.
 
 ```mermaid
 flowchart LR
-    A["🤖 Pasa la spec<br/>a in_review"] --> B["🤖 Anota el motivo<br/>en DECISIONS.md"] --> C["🤖 Hace<br/>el cambio"] --> D(["🚦 La vuelves<br/>a aprobar"]) --> E["🤖 aps trace y<br/>/refinar tareas"]
+    A["🤖 Pasa la spec<br/>a in_review"] --> B["🤖 Anota el motivo<br/>en DECISIONS.md"] --> C["🤖 Hace<br/>el cambio"] --> D(["🚦 aps approve<br/>SPEC-###"]) --> E["🤖 aps trace y<br/>/refinar tareas"]
 
     classDef agente fill:#dcfce7,stroke:#15803d,color:#0f172a
     classDef puerta fill:#fef3c7,stroke:#b45309,color:#0f172a
@@ -258,6 +276,8 @@ flowchart LR
 | FR-001 | Aprobado | specs/001-calendario/spec.md | TASK-002 | in_progress | AC-001, AC-002 | — |
 | FR-002 | Propuesto | specs/001-calendario/spec.md | — | — | — | — |
 ```
+
+Todo esto va en una rama y una PR nuevas (`spec/NNN-slug`), como la primera vez.
 
 💡 **Por qué tanto ceremonial**: una spec que cambia sin que nadie lo sepa es la causa más común de «el código hace lo que pone la tarea, pero no lo que queríamos».
 

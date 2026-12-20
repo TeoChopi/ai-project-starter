@@ -1,4 +1,5 @@
 """Lógica del job approval-gate de CI (sin red)."""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -8,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from approval_gate import evaluate  # noqa: E402
 from apslib.project import CORE_PROTECTED, Project  # noqa: E402
+from helpers import TempProject  # noqa: E402
 
 GATED = [{"kind": "human_gate", "category": "status", "path": "t.json", "detail": "in_progress → done"}]
 SOLO = {"approval": {"mode": "solo", "approvers": ["teo"], "label": "human-approved"}}
@@ -82,3 +84,55 @@ class InitReadmeTest(unittest.TestCase):
             self.assertTrue((d / "README.md").read_text().startswith("# MI-APP"))
         finally:
             shutil.rmtree(d, ignore_errors=True)
+
+
+class DesignFilesGateTest(unittest.TestCase):
+    def test_changing_a_pen_file_needs_human_approval(self):
+        from apslib import gate
+        tp = TempProject(git=True)
+        try:
+            tp.write("docs/03-design/app.pen", '{"version": 1}\n')
+            tp.commit_all("diseño")
+            base = tp.git("rev-parse", "HEAD").strip()
+            tp.write("docs/03-design/app.pen", '{"version": 2}\n')
+            tp.commit_all("cambia diseño")
+            findings = gate.collect(Project.load(tp.dir), base)
+            self.assertTrue(any(f.category == "design" and f.kind == "human_gate" for f in findings), findings)
+        finally:
+            tp.cleanup()
+
+
+class MultiStepTaskPRTest(unittest.TestCase):
+    """Una PR de tarea lleva varios cambios de estado; se validan uno a uno."""
+
+    def _walk(self, start, steps, start_approvals=True):
+        from apslib import gate
+        from helpers import task
+        tp = TempProject(git=True)
+        try:
+            extra = {"approvals": [{"gate": "ready", "by": "a", "at": "2026-01-01"}]} if start_approvals else {}
+            tp.write_task(task(status=start, **extra))
+            tp.commit_all("base")
+            base = tp.git("rev-parse", "HEAD").strip()
+            for st in steps:
+                d = json.loads(tp.path("docs/06-delivery/tasks/TASK-001.json").read_text(encoding="utf-8"))
+                d["status"] = st
+                tp.write_task(d)
+                tp.commit_all(st)
+            return gate.collect(Project.load(tp.dir), base)
+        finally:
+            tp.cleanup()
+
+    def test_full_task_pr_is_valid_and_needs_human(self):
+        f = self._walk("ready", ["in_progress", "automated_validation", "human_review", "done"])
+        self.assertFalse([x for x in f if x.kind == "invalid"], f)
+        self.assertTrue(any(x.kind == "human_gate" and "human_review → done" in x.detail for x in f), f)
+
+    def test_ready_approval_in_task_branch_then_work(self):
+        f = self._walk("backlog", ["ready", "in_progress", "automated_validation"], start_approvals=False)
+        self.assertFalse([x for x in f if x.kind == "invalid"], f)
+        self.assertTrue(any("backlog → ready" in x.detail for x in f), f)
+
+    def test_skipping_a_state_inside_the_pr_is_still_invalid(self):
+        f = self._walk("ready", ["in_progress", "done"])
+        self.assertTrue(any(x.kind == "invalid" and "in_progress → done" in x.detail for x in f), f)

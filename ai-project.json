@@ -1,6 +1,6 @@
 {
   "$schema": "./schemas/config.schema.json",
-  "template_version": "2.1.0",
+  "template_version": "2.2.0",
   "project_id": "PROJECT-KEY",
   "language": "es",
   "approval": {
@@ -90,6 +90,9 @@
   "governed_docs": [
     "docs/**/*.md",
     "specs/**/*.md"
+  ],
+  "design_files": [
+    "**/*.pen"
   ],
   "verify": {
     "commands": [],

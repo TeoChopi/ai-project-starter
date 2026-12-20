@@ -33,7 +33,7 @@ flowchart TD
 |---|---|---|---|
 | `/iniciar` | Al empezar, o si el contexto cambia mucho | Resumen del proyecto, preguntas y supuestos | Confirmas el contexto |
 | `/producto` | Tras `/iniciar` | PRD, requisitos no funcionales, reglas de negocio, épicas | Apruebas el PRD y las épicas |
-| `/diseno` | Si hay interfaz | Design system, navegación, accesibilidad | Apruebas los documentos |
+| `/diseno` | Si hay interfaz | Design system, navegación, accesibilidad; pantallas en un `.pen` si usas Pencil | Apruebas los documentos |
 | `/arquitectura` | Antes de la primera funcionalidad | Arquitectura, módulos, datos, ADR, estrategia de pruebas, amenazas | Apruebas la arquitectura |
 | `/especificar <funcionalidad>` | Al empezar cada funcionalidad | `specs/NNN-slug/spec.md` con requisitos y criterios | Apruebas la spec y sus requisitos |
 | `/planificar` | Con la spec aprobada | `plan.md`: diseño técnico y pruebas por criterio | Apruebas el plan |
@@ -67,6 +67,10 @@ Se ejecutan en la terminal, desde la carpeta del proyecto: `python3 scripts/aps.
 | `gate` | Qué cambios de una rama necesitan aprobación humana | `aps.py gate --base main` |
 | `metrics` | Tareas terminadas, aceptación a la primera, retrabajo | `aps.py metrics` |
 | `links` | Enlaces rotos en la documentación | `aps.py links` |
+| `doctor` | Revisar herramientas, proyecto y protección en GitHub | `aps.py doctor` |
+| `approve` | 🧑 Solo personas: aprobar tareas, specs, documentos, requisitos o épicas; hace commit y push | `aps.py approve TASK-002` · `aps.py approve SPEC-001` |
+| `approvers` | 🧑 Solo personas: añadir o quitar aprobadores, o cambiar el modo | `aps.py approvers add luis` · `aps.py approvers mode team` |
+| `github` | 🧑 Solo personas: crear la etiqueta y proteger la rama principal | `aps.py github` (muestra el plan) · `--apply` |
 | `init` | 🧑 Solo personas: configura el proyecto (lo lanza Copier) | — |
 | `migrate-v1` | Adaptar tareas de la versión 1 de la plantilla | `aps.py migrate-v1` |
 
@@ -95,8 +99,8 @@ El diagrama, en el [capítulo 1](01-conceptos.md#15-la-vida-de-una-tarea).
 |---|:---:|:---:|
 | Leer, analizar y proponer | ✅ | ✅ |
 | Escribir specs, planes, código y tests | ✅ (en su tarea) | ✅ |
-| Pasar una tarea a `ready` o `done` | ❌ | ✅ |
-| Aprobar documentos (`status: approved`) | ❌ | ✅ |
+| Aprobar tareas, specs y documentos (`aps.py approve`) | ❌ | ✅ |
+| Cambiar aprobadores o la protección de GitHub (`aps.py approvers`, `aps.py github`) | ❌ | ✅ |
 | Cambiar el alcance de una tarea aprobada | ❌ | ✅ |
 | Cambiar tests de aceptación bloqueados | ❌ | ✅ |
 | Editar guardarraíles (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `scripts/`, `ai-project.json`…) | ❌ (salvo modo mantenimiento) | ✅ |
@@ -111,20 +115,40 @@ El diagrama, en el [capítulo 1](01-conceptos.md#15-la-vida-de-una-tarea).
 
 ## 7.5 Cómo se aprueba cada cosa
 
-| Qué | Dónde | Cómo |
+Todo se aprueba con `python3 scripts/aps.py approve`, en tu terminal y **en la rama de la PR**. El comando escribe la aprobación, valida, hace commit y lo sube. Después pones la etiqueta (o pides la revisión) y fusionas.
+
+| Qué | Comando | Qué cambia |
 |---|---|---|
-| Documento | Cabecera del `.md` | `status: approved`, `approved_by: "mi-usuario"`, `approved_at: "2026-12-16"` |
-| Requisito | Tabla de la spec o de `docs/02-product/` | Columna **Estado** → `Aprobado` |
-| Épica | `docs/06-delivery/epics.json` | `"status": "approved"` |
-| Tarea lista | El JSON de la tarea | `"status": "ready"` + `{"gate": "ready", "by": "mi-usuario", "at": "2026-12-16"}` en `approvals` |
-| Tarea terminada | El JSON de la tarea | `"status": "done"` + `{"gate": "done", "by": "…", "at": "…", "ref": "<URL de la PR>"}` |
-| Riesgo aceptado | El JSON de la tarea | `{"gate": "risk_accepted", "by": "…", "at": "…", "conditions": "…"}` |
-| PR (modo solo) | GitHub | Etiqueta `human-approved`, puesta después del último commit |
-| PR (modo equipo) | GitHub | **Review changes → Approve** de otra persona, sobre el último commit |
+| Un documento | `aps.py approve docs/02-product/prd.md` | Cabecera: `status: approved`, `approved_by`, `approved_at`, `approval_ref` |
+| Una spec y sus requisitos | `aps.py approve SPEC-001` | La cabecera de `spec.md` y los requisitos `Propuesto` → `Aprobado` |
+| Un requisito suelto | `aps.py approve FR-003` | Su fila: Estado → `Aprobado` |
+| Una épica | `aps.py approve EP-001` | `epics.json`: `"status": "approved"` |
+| Una tarea lista | `aps.py approve TASK-001` (en `backlog`) | `ready` + `approvals` con `gate: ready` |
+| Una tarea terminada | `aps.py approve TASK-001` (en `human_review`) | `done` + `approvals` con `gate: done` y la PR |
+| Un riesgo aceptado | `aps.py approve TASK-001 --riesgo "condiciones"` | `approvals` con `gate: risk_accepted` |
+| La PR (modo solo) | Etiqueta `human-approved` en GitHub | Después del último commit |
+| La PR (modo equipo) | **Review changes → Approve** de otra persona | Sobre el último commit |
+
+Puedes aprobar varias cosas a la vez: `aps.py approve SPEC-001 specs/001-calendario/plan.md TASK-001`.
 
 ---
 
-## 7.6 Riesgo y revisiones
+## 7.6 Ramas
+
+| Trabajo | Rama | Se fusiona cuando |
+|---|---|---|
+| `/iniciar`, `/producto` | `docs/producto` | Apruebas el PRD y las épicas |
+| `/diseno` | `docs/diseno` | Apruebas el diseño |
+| `/arquitectura` | `docs/arquitectura` | Apruebas la arquitectura |
+| `/especificar` → `/planificar` → `/desglosar` | `spec/NNN-slug` | Apruebas spec, plan y tareas `ready` |
+| `/implementar` → `/revisar` | `task/TASK-###` | Apruebas la tarea (`done`) |
+| `/explorar` | `spike/<slug>` | Nunca: el informe pasa a la spec |
+
+Fusiona cada fase antes de empezar la siguiente.
+
+---
+
+## 7.7 Riesgo y revisiones
 
 | Riesgo | Ejemplos | Revisores que lanza `/revisar` |
 |---|---|---|
@@ -137,7 +161,7 @@ Se configura en `ai-project.json → risk_policy`.
 
 ---
 
-## 7.7 Tipos de evidencia
+## 7.8 Tipos de evidencia
 
 | `type` | Qué es | `ref` |
 |---|---|---|
@@ -153,7 +177,7 @@ Campos obligatorios: `type`, `ref` y `summary`. Para que cuente para un criterio
 
 ---
 
-## 7.8 Dónde está cada cosa
+## 7.9 Dónde está cada cosa
 
 ```mermaid
 flowchart TD
@@ -182,6 +206,8 @@ flowchart TD
 | La spec, el plan y las tareas de una funcionalidad | `specs/NNN-slug/` |
 | Tareas que no son de ninguna funcionalidad | `docs/06-delivery/tasks/` |
 | Las pruebas de una tarea | `evidence/TASK-###/` |
+| Documentos, capturas y bocetos de partida | `docs/00-context/material/` |
+| Los diseños de Pencil | `docs/03-design/*.pen` |
 | Preguntas sin responder | `docs/01-discovery/open-questions.md` |
 | Cómo se compila y se prueba, quién aprueba | `ai-project.json` |
 | Qué protege el sistema y sus límites | `SECURITY.md` |
@@ -190,7 +216,7 @@ flowchart TD
 
 ---
 
-## 7.9 Vocabulario
+## 7.10 Vocabulario
 
 Los términos básicos (spec, requisito EARS, criterio de aceptación, tarea, evidencia, puerta…) están en el [capítulo 1](01-conceptos.md#14-vocabulario-básico). Algunos más que aparecen en el día a día:
 

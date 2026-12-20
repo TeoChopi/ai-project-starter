@@ -28,7 +28,7 @@ flowchart LR
 ### 1 · Clona el repositorio
 
 ```text
-$ cd ~/StudioProjects
+$ cd ~/proyectos
 $ git clone https://github.com/<owner>/<proyecto>.git
 $ cd <proyecto>
 ```
@@ -66,23 +66,18 @@ Abre `claude` y pregúntale, sin asignarle ninguna tarea:
 
 ### 5 · 🚦 Que te hagan aprobador
 
-Para poder aprobar PR, alguien que **ya** es aprobador tiene que añadirte. Son dos cambios en una PR:
+Para poder aprobar PR, alguien que **ya** es aprobador tiene que añadirte. Basta un comando, en una rama, que cambia a la vez `ai-project.json` y `.github/CODEOWNERS`:
 
-```diff
- // ai-project.json
-   "approval": {
-     "mode": "solo",
--    "approvers": ["ana"],
-+    "approvers": ["ana", "luis"],
+```text
+$ git switch -c chore/aprobador-luis
+$ python3 scripts/aps.py approvers add luis
+Aprobación: modo solo · aprobadores ['ana', 'luis'].
+Siguiente: commit en una rama y PR; la aprueba alguien que ya sea aprobador (la puerta lee la lista de main).
+$ git commit -am "chore: luis aprueba"
+$ git push -u origin chore/aprobador-luis
 ```
 
-```diff
- # .github/CODEOWNERS
--*                       @ana
-+*                       @ana @luis
-```
-
-(En `CODEOWNERS`, cambia todas las líneas que lleven `@ana`, no solo la primera.)
+Para quitar a alguien: `aps.py approvers remove <usuario>`.
 
 Además, el dueño del repositorio te da acceso de escritura en GitHub: **Settings → Collaborators → Add people**.
 
@@ -92,7 +87,7 @@ sequenceDiagram
     actor A as 🧑 Ana (aprobadora)
     participant GH as GitHub
 
-    L->>GH: PR que añade a Luis como aprobador
+    L->>GH: PR que añade a Luis (aps.py approvers add)
     GH-->>A: approval-gate ❌ (toca ai-project.json)
     A->>GH: revisa y aprueba
     GH-->>A: approval-gate ✅
@@ -110,7 +105,7 @@ Si empezaste solo y ahora sois varias personas, cambia el modo de aprobación. E
 
 ```mermaid
 flowchart LR
-    A["1 · PR con la configuración<br/>de equipo"] --> B(["🚦 La apruebas con la<br/>etiqueta (aún en solo)"]) --> C["2 · Merge"] --> D["3 · Cambias el ruleset<br/>en GitHub"]
+    A["1 · aps.py approvers<br/>mode team, en una PR"] --> B(["🚦 La apruebas con la<br/>etiqueta (aún en solo)"]) --> C["2 · Merge"] --> D["3 · aps.py github<br/>--apply"]
 
     classDef tu fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
     classDef puerta fill:#fef3c7,stroke:#b45309,color:#0f172a
@@ -118,21 +113,20 @@ flowchart LR
     class B puerta
 ```
 
-1. 🧑 En una rama, cambia `ai-project.json` y `CODEOWNERS`:
+1. 🧑 En una rama, añade a las personas y cambia el modo:
 
-   ```json
-   "approval": {
-     "mode": "team",
-     "approvers": ["ana", "luis", "marta"],
-     "label": "human-approved",
-     "min_approvals": 1
-   }
+   ```text
+   $ git switch -c chore/modo-equipo
+   $ python3 scripts/aps.py approvers add luis marta
+   $ python3 scripts/aps.py approvers mode team --min 1
+   $ git commit -am "chore: modo equipo"
+   $ git push -u origin chore/modo-equipo
    ```
 
-   Si `approvers` se queda vacío, vale la aprobación de **cualquier** persona distinta del autor de la PR.
+   Si prefieres que valga la aprobación de **cualquier** persona del equipo distinta del autor de la PR, deja la lista de aprobadores vacía (`approvers remove` de todos).
 
 2. Abre la PR, apruébala con la etiqueta (todavía estás en modo solo) y fusiónala.
-3. En GitHub, edita el ruleset `proteger-main` como se explica en el [capítulo 2](02-instalacion.md) (paso 5, caso «Un equipo»): **Required approvals ≥ 1**, **Require review from Code Owners** y **Dismiss stale pull request approvals when new commits are pushed**.
+3. Vuelve a `main` (`git switch main && git pull`) y ajusta la protección de GitHub: `python3 scripts/aps.py github --apply`. El ruleset pasa a pedir una aprobación de code owners y a descartar las aprobaciones antiguas cuando llega un commit nuevo.
 
 ⚠️ Hazlo en este orden. Si cambias antes el ruleset, tu PR de configuración ya necesitará la revisión de otra persona.
 
@@ -293,7 +287,7 @@ flowchart TD
 **1 · Guarda todo y crea una rama.** Si algo sale mal, podrás volver atrás.
 
 ```text
-$ cd ~/StudioProjects/mi-app
+$ cd ~/proyectos/mi-app
 $ git status
 $ git switch -c chore/adoptar-ai-project-starter
 ```
@@ -341,9 +335,9 @@ La rama base no tiene aps: se usan los scripts de la PR (solo en la primera adop
 
 💡 **Por qué importa**: normalmente la puerta usa el código de `main`, en el que ya confías. Aquí `main` aún no tiene la plantilla, así que la puerta se revisa a sí misma. Mira esta PR con más cuidado que ninguna, sobre todo `.github/` y `scripts/`.
 
-**6 · Protege el repositorio** con el ruleset, como en el capítulo 2 (paso 5).
+**6 · Protege el repositorio** con `python3 scripts/aps.py github --apply`, como en el capítulo 2 (paso 5), y comprueba con `python3 scripts/aps.py doctor`.
 
-**7 · Que el agente describa lo que ya existe.** Rellena el brief (`docs/00-context/project-brief.md`) contando qué hace hoy la app, y lanza:
+**7 · Que el agente describa lo que ya existe.** Rellena el brief (`docs/00-context/project-brief.md`) contando qué hace hoy la app, deja en `docs/00-context/material/` lo que tengáis (documentación, capturas) y lanza:
 
 ```text
 /iniciar

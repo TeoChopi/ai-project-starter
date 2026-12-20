@@ -49,7 +49,7 @@ Ve a la carpeta donde guardas tus proyectos y ejecuta el comando cambiando dos c
 - `mi-proyecto`: el nombre de la carpeta que se va a crear. Usa minúsculas y guiones.
 
 ```bash
-cd ~/StudioProjects
+cd ~/proyectos
 copier copy --trust gh:<owner>/ai-project-starter mi-proyecto
 ```
 
@@ -100,9 +100,15 @@ Comprobación: en la pestaña **Actions** del repositorio aparece una ejecución
 
 ### Paso 5. Configura la protección del repositorio
 
-Este paso es **imprescindible**. Sin él, las comprobaciones de CI avisan pero no impiden nada. Se hace una sola vez por proyecto, desde la web de GitHub, y está explicado pantalla a pantalla en el fichero `docs/07-operations/repository-setup.md` de tu proyecto.
+Este paso es **imprescindible**. Sin él, las comprobaciones de CI avisan pero no impiden nada. Con la CLI de GitHub (`gh auth login`) es un comando:
 
-En resumen: crear la etiqueta `human-approved`, activar el grafo de dependencias y crear una regla que obligue a usar PR y a pasar las comprobaciones antes de fusionar en `main`.
+```bash
+python3 scripts/aps.py github           # muestra lo que va a hacer
+python3 scripts/aps.py github --apply   # crea la etiqueta y protege main
+python3 scripts/aps.py doctor           # comprueba que todo está bien
+```
+
+Falta activar a mano el grafo de dependencias (**Settings → Advanced Security**). ⚠️ En un repositorio **privado** con una cuenta gratuita, GitHub no permite proteger ramas: hazlo público o usa un plan de pago. Si prefieres configurarlo desde la web, está explicado pantalla a pantalla en `docs/07-operations/repository-setup.md`.
 
 ### Paso 6. Empieza a trabajar
 
