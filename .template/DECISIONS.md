@@ -155,3 +155,10 @@
 - Elegido: avisar de un enlace simbólico nuevo o cambiado donde el sistema lee (documentos, tareas, specs, tests y rutas protegidas), y de cualquier submódulo nuevo o que cambia de versión, esté donde esté. `.gitattributes` y `.gitmodules` pasan a ser rutas protegidas.
 - Descartado: seguir el destino de los enlaces (un segundo camino que mantener, para algo que casi nunca hace falta) y avisar también de los enlaces en el código (ruido sin beneficio).
 - Tipo: Propuesta.
+
+### D-029 — Las comprobaciones de CI no dependen de lo que traiga la PR (2026-12-28)
+- Contexto: un `unittest.py` en la raíz de la PR sustituía a los tests del sistema y dejaba `validate` en verde. Un comentario `gitleaks:allow` o un `.gitleaksignore` hacían lo mismo con `secrets`. Con «Rebase and merge», `main` puede no quedar como la analizó la puerta.
+- Elegido: `PYTHONSAFEPATH` en todo el workflow, `--ignore-gitleaks-allow` en CI y en pre-commit, `.gitleaksignore` y `.claude/` a cualquier profundidad como rutas protegidas, y solo merge y squash en el ruleset.
+- Coste: una falsa alarma de secretos ya no se resuelve con un comentario; hay que añadir la excepción en `.gitleaks.toml`, que pide aprobación.
+- Descartado: ejecutar los tests del sistema con el código de la rama base (dejaría de probar los cambios que haces en el propio sistema).
+- Tipo: Propuesta.

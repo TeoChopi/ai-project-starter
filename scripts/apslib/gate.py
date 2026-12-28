@@ -6,7 +6,9 @@ salte los hooks locales (p. ej. editando con un script), el cambio aparece aquí
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass
+from pathlib import PurePosixPath
 from typing import List, Optional, Tuple
 
 from . import gitutil
@@ -25,6 +27,7 @@ ALLOWED_TRANSITIONS = {
     "done": {"in_progress"},
 }
 HUMAN_GATED_TARGETS = {"ready", "done"}
+TEST_NAME_RE = re.compile(r"test|spec", re.I)
 REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aquí sin aviso: necesitará otra aprobación
 
 
@@ -170,6 +173,12 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
     return findings
 
 
+def _may_stop_running(old_path: str, new_path: str) -> bool:
+    """Cambia de extensión o pierde la marca (Test, spec…) por la que muchas herramientas encuentran los tests."""
+    old, new = PurePosixPath(old_path), PurePosixPath(new_path)
+    return old.suffix != new.suffix or bool(TEST_NAME_RE.search(old.name) and not TEST_NAME_RE.search(new.name))
+
+
 def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[Finding]:
     """Hallazgos entre dos commits o árboles. Con steps, valida también cada cambio de estado, commit a commit."""
     root = project.root
@@ -199,6 +208,8 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
             findings.append(Finding("human_gate", "tests", prev_path, "test eliminado"))
         elif project.is_test_path(prev_path) and not project.is_test_path(path):
             findings.append(Finding("human_gate", "tests", prev_path, f"deja de estar en una ruta de test (ahora en {path})"))
+        elif project.is_test_path(prev_path) and _may_stop_running(prev_path, path):
+            findings.append(Finding("human_gate", "tests", prev_path, f"con su nuevo nombre puede dejar de ejecutarse (ahora {path})"))
         if project.is_test_path(path) and code != "D":
             added = gitutil.added_lines(root, old_ref, path, new_ref)
             markers = [m for m in project.cfg("skip_markers") if any(m in line for line in added)]

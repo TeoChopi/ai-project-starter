@@ -713,6 +713,38 @@ class OldBranchTest(unittest.TestCase):
         self.assertEqual(self.found(), [("human_gate", "doc_approval", self.PRD)])
 
 
+class RenamedTestTest(unittest.TestCase):
+    """Un test que cambia de nombre puede dejar de ejecutarse sin que se borre ni una línea."""
+
+    def setUp(self):
+        self.p = TempProject(git=True)
+        self.addCleanup(self.p.cleanup)
+
+    def renamed(self, old, new):
+        self.p.write(old, "\n".join(f"comprobación {i} de {old}" for i in range(20)))
+        self.p.commit_all("base")
+        self.p.git("branch", "-f", "base")
+        self.p.path(new).parent.mkdir(parents=True, exist_ok=True)
+        self.p.git("mv", old, new)
+        self.p.git("commit", "-qm", "renombra")
+        return [(f.kind, f.category, f.path) for f in gate.collect(Project.load(self.p.dir), "base")]
+
+    def test_no_longer_looks_like_a_test(self):
+        for old, new in (("app/src/test/PagosTest.kt", "app/src/test/PagosTest.kt.txt"),
+                         ("web/src/test/a.test.js", "web/src/test/a.test.js.bak"),
+                         ("api/tests/test_pagos.py", "api/tests/pagos.py"),
+                         ("app/src/test/CobrosTest.kt", "app/src/test/Cobros.kt")):
+            with self.subTest(new):
+                self.assertEqual(self.renamed(old, new), [("human_gate", "tests", old)])
+
+    def test_still_a_test(self):
+        for old, new in (("app/src/test/PagosTest.kt", "app/src/test/CobrosTest.kt"),
+                         ("app/src/test/a/FacturaTest.kt", "app/src/test/b/FacturaTest.kt"),
+                         ("app/src/test/Datos.kt", "app/src/test/DatosDePrueba.kt")):
+            with self.subTest(new):
+                self.assertEqual(self.renamed(old, new), [])
+
+
 class HiddenByGitTest(unittest.TestCase):
     """Enlaces, submódulos y atributos de git no pueden esconder a la puerta lo que cambia."""
 
@@ -755,6 +787,10 @@ class HiddenByGitTest(unittest.TestCase):
             with self.subTest(rel):
                 self.link(rel, "/dev/null")
                 self.assertIn(("human_gate", "link", rel), self.found())
+
+    def test_link_to_instructions_in_a_subfolder(self):
+        self.link("app/.claude", "../notas/x")
+        self.assertIn(("human_gate", "link", "app/.claude"), self.found())
 
     def test_link_in_place_of_a_whole_folder(self):
         self.p.git("rm", "-rq", "--cached", "docs")

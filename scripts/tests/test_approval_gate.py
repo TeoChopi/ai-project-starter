@@ -335,6 +335,15 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("BASE_REF: ${{ github.event.repository.default_branch }}", text)
         self.assertIn('git rev-parse --verify "refs/remotes/origin/$BASE_REF^{commit}"', text)
 
+    def test_files_in_the_pr_do_not_replace_the_checks(self):
+        text = (REPO / ".github/workflows/governance.yml").read_text(encoding="utf-8")
+        for_every_job = text[:text.index("\njobs:")]
+        self.assertIn('\n  PYTHONSAFEPATH: "1"\n', for_every_job, "un unittest.py en la raíz sustituiría a los tests")
+        self.assertEqual(text.count("PYTHONSAFEPATH"), 1, "ningún job lo cambia")
+        scans = [line for line in text.splitlines() if '/gitleaks" git' in line]
+        self.assertEqual(len(scans), 1)
+        self.assertIn("--ignore-gitleaks-allow", scans[0], "un comentario en el código no puede eximir un secreto")
+
 
 class ApiTest(unittest.TestCase):
     """Llamadas a la API con la red sustituida."""

@@ -15,9 +15,10 @@ EPICS_FILE = "docs/06-delivery/epics.json"
 # Evita que un agente se desproteja editando ai-project.json por una vía no vigilada.
 CORE_PROTECTED = [
     "AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", CONFIG_FILE,
-    ".claude/**", ".github/**", ".git/**", "schemas/**", "scripts/**",
+    "**/.claude/**",  # a cualquier profundidad: Claude Code también carga las de las subcarpetas
+    ".github/**", ".git/**", "schemas/**", "scripts/**",
     ".mcp.json",               # servidores MCP del proyecto: un agente no se añade herramientas
-    ".gitleaks.toml",          # un agente no se pone excepciones de secretos
+    ".gitleaks.toml", ".gitleaksignore",  # un agente no se pone excepciones de secretos
     ".pre-commit-config.yaml",
     ".gitattributes", ".gitmodules",  # pueden hacer que git esconda cambios o entregue otro contenido
 ]

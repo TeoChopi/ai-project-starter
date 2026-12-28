@@ -43,6 +43,7 @@ Lo necesita la comprobación `dependency-review`, que avisa si una PR añade lib
    - **Restrict deletions** (nadie puede borrar `main`).
    - **Block force pushes** (nadie puede reescribir el historial de `main`).
    - **Require a pull request before merging**.
+     - **Allowed merge methods:** deja **Merge** y **Squash**, y quita **Rebase**. Con él, `main` puede no quedar como la analizó `approval-gate`.
      - Modo **solo**: deja **Required approvals** en `0`. Tu aprobación es la etiqueta.
      - Modo **team**: pon **Required approvals** en `1` o más, y marca **Require review from Code Owners** y **Dismiss stale pull request approvals when new commits are pushed**.
    - **Require status checks to pass**. Pulsa **Add checks** y añade, uno a uno: `validate`, `secrets`, `approval-gate` y `dependency-review`. Si alguno no aparece al escribirlo, es que todavía no se ha ejecutado nunca: vuelve cuando haya pasado una PR.
