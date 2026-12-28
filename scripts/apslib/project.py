@@ -91,6 +91,13 @@ def _glob_regex(pattern: str) -> "re.Pattern[str]":
     return re.compile(regex, re.S)  # con re.S, un salto de línea en el nombre no saca la ruta del patrón
 
 
+def _literal_folder(pattern: str) -> str:
+    """Lo que va antes del primer comodín: docs/**/*.md → docs. Vacío si empieza por uno."""
+    pat = pattern.strip()
+    pat = (pat[2:] if pat.startswith("./") else pat).strip("/")
+    return re.split(r"/?[^/]*[*?]", pat, maxsplit=1)[0]
+
+
 def match_glob(rel_path: str, pattern: str) -> bool:
     # «\» separa carpetas en Windows, pero en Linux y macOS es un carácter más del nombre: vale cualquiera de las dos lecturas.
     regex = _glob_regex(pattern)
@@ -287,13 +294,11 @@ class Project:
                 or self.is_requirement_source(rel_path))
 
     def is_read_by_system(self, rel_path: str) -> bool:
-        """La ruta, o algo que cuelga de ella, está donde el sistema lee tareas, documentos y requisitos."""
-        patterns = [EPICS_FILE, "specs/**", *self.cfg("governed_docs"), *self.cfg("task_dirs"), *self.cfg("requirement_sources")]
-        for pattern in patterns:
-            folder = re.split(r"/?[^/]*[*?]", pattern.lstrip("/"), maxsplit=1)[0]  # hasta el primer comodín
-            if not folder or f"{rel_path}/".startswith(f"{folder}/") or f"{folder}/".startswith(f"{rel_path}/"):
-                return True
-        return False
+        """La ruta, o algo que cuelga de ella, está donde el sistema lee tareas, documentos y requisitos o es una ruta protegida."""
+        content = [EPICS_FILE, "specs/**", *self.cfg("governed_docs"), *self.cfg("task_dirs"), *self.cfg("requirement_sources")]
+        folders = {_literal_folder(p) for p in [*CORE_PROTECTED, *(self.cfg("protected_paths") or [])]} - {""}
+        folders |= {_literal_folder(p) for p in content}  # aquí "" cuenta: puede haber documentos en cualquier carpeta
+        return any(not f or f"{rel_path}/".startswith(f"{f}/") or f"{f}/".startswith(f"{rel_path}/") for f in folders)
 
     def is_test_path(self, rel_path: str) -> bool:
         return match_any(rel_path, self.cfg("test_globs"))

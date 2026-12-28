@@ -181,7 +181,9 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
 
         if "\\" in path and code != "D":
             findings.append(Finding("human_gate", "name", path, "barra invertida en el nombre: en Windows sería una carpeta y en Linux o macOS no"))
-        if mode in gitutil.LINK_MODES and (project.is_read_by_system(path) or project.is_test_path(path) or project.is_protected(path)):
+        # Un submódulo trae un repositorio entero, con sus instrucciones y su código: avisa esté donde esté.
+        if mode in gitutil.LINK_MODES and (mode == gitutil.SUBMODULE or project.is_read_by_system(path)
+                                           or project.is_test_path(path) or project.is_protected(path)):
             findings.append(Finding("human_gate", "link", path, f"{gitutil.LINK_MODES[mode]}: la puerta no vigila lo que hay detrás"))
 
         if project.is_protected(path) or (old_path and project.is_protected(old_path)):

@@ -734,8 +734,9 @@ class HiddenByGitTest(unittest.TestCase):
         self.p.path(rel).parent.mkdir(parents=True, exist_ok=True)
         os.symlink(target, self.p.path(rel))
 
-    def submodule(self, rel):
-        self.p.git("update-index", "--add", "--cacheinfo", f"160000,{self.p.git('rev-parse', 'HEAD').strip()},{rel}")
+    def submodule(self, rel, commit="1" * 40):
+        """Como `git submodule add`, sin clonar nada: el commit no existe en este repositorio."""
+        self.p.git("update-index", "--add", "--cacheinfo", f"160000,{commit},{rel}")
 
     def found(self, add=True):
         if add:
@@ -768,6 +769,11 @@ class HiddenByGitTest(unittest.TestCase):
             self.assertTrue(proj.is_read_by_system(rel), rel)
         for rel in ("src", "manuales", "docs/otra", "plan/ideas"):
             self.assertFalse(proj.is_read_by_system(rel), rel)
+        proj.config.update(governed_docs=["./guias/**/*.md", "actas/", "notas.md"], protected_paths=["infra/prod/**", "*.lock"])
+        for rel in ("guias/a.md", "actas", "actas/x", "notas.md", "infra", "infra/prod/red", "scripts"):
+            self.assertTrue(proj.is_read_by_system(rel), rel)
+        for rel in ("src", "infra/pruebas", "notas"):
+            self.assertFalse(proj.is_read_by_system(rel), rel)
         proj.config["governed_docs"] = ["**/*.md"]
         self.assertTrue(proj.is_read_by_system("src"), "puede haber documentos en cualquier carpeta")
 
@@ -799,6 +805,21 @@ class HiddenByGitTest(unittest.TestCase):
                          ("human_gate", "link", ".claude/skills/extra"), ("human_gate", "link", "specs/003-ajena")]:
             self.assertIn(expected, found)
 
+    def test_submodule_anywhere(self):
+        # Puede traer un CLAUDE.md o código que la puerta no ve; cambiar de versión es cambiar su contenido.
+        self.submodule("lib/ajena")
+        self.assertEqual(self.found(add=False), [("human_gate", "link", "lib/ajena")])
+        self.p.git("branch", "-f", "base")
+        self.submodule("lib/ajena", "2" * 40)
+        self.assertEqual(self.found(add=False), [("human_gate", "link", "lib/ajena")])
+
+    def test_submodule_in_place_of_a_task_does_not_break_the_gate(self):
+        self.submodule("docs/06-delivery/tasks/TASK-009.json")
+        self.p.git("commit", "-qm", "ya en la base")
+        self.p.git("branch", "-f", "base")
+        self.p.git("rm", "-q", "--cached", "docs/06-delivery/tasks/TASK-009.json")
+        self.assertEqual([f[:2] for f in self.found(add=False)], [("human_gate", "status")])
+
     # -- atributos ------------------------------------------------------------
     def test_attributes_do_not_hide_a_disabled_test(self):
         self.p.write(".gitattributes", "*.test.js -diff\n")
@@ -820,6 +841,28 @@ class HiddenByGitTest(unittest.TestCase):
 
     def test_file_header_is_not_an_added_line(self):
         self.p.write("src/it.skip/b.test.js", "it('b', () => {})\n")
+        self.assertEqual(self.found(), [])
+
+    def test_link_that_becomes_a_file(self):
+        # git lo cuenta como cambio de tipo y escribe dos diffs seguidos, cada uno con su cabecera.
+        self.link("src/it.skip/b.test.js", "../a.test.js")
+        self.link("src/c.test.js", "a.test.js")
+        self.start()
+        for rel, text in (("src/it.skip/b.test.js", "it('b', () => {})\n"), ("src/c.test.js", "it.skip('c', () => {})\n")):
+            self.p.path(rel).unlink()
+            self.p.write(rel, text)
+        self.assertEqual(self.found(), [("human_gate", "tests", "src/c.test.js")])
+
+    def test_steps_of_a_task_in_a_path_that_git_would_read_as_a_pattern(self):
+        cfg = json.loads(self.p.path("ai-project.json").read_text(encoding="utf-8"))
+        self.p.write_json("ai-project.json", dict(cfg, task_dirs=[":(top)tareas"]))
+        folder, ready = ":(top)tareas", [{"gate": "ready", "by": "ana", "at": "2026-12-01"}]
+        self.p.write_task(task(status="ready", approvals=ready), folder=folder)
+        self.start()
+        for status in ("in_progress", "automated_validation", "human_review"):
+            self.p.write_task(task(status=status, approvals=ready), folder=folder)
+            self.p.commit_all(status)
+        self.p.write("src/b.js", "x\n")
         self.assertEqual(self.found(), [])
 
     # -- nombres --------------------------------------------------------------

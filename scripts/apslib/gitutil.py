@@ -68,7 +68,8 @@ def merged_tree(root: Path, base: str, head: str) -> Tuple[Optional[str], List[s
     return (oid, []) if proc.returncode == 0 else (None, conflicts or ["(sin fichero concreto)"])
 
 
-LINK_MODES = {"120000": "enlace simbólico", "160000": "submódulo"}
+SUBMODULE = "160000"
+LINK_MODES = {"120000": "enlace simbólico", SUBMODULE: "submódulo"}
 
 
 class Change(NamedTuple):
@@ -109,7 +110,10 @@ def tree(root: Path, ref: str) -> Dict[str, str]:
 
 
 def blobs(root: Path, oids: List[str]) -> List[str]:
-    """Contenido de varios objetos con un solo proceso: un `git show` por tarea tarda demasiado con cientos."""
+    """Contenido de varios objetos con un solo proceso: un `git show` por tarea tarda demasiado con cientos.
+
+    Vacío si el objeto no está: el commit de un submódulo pertenece a otro repositorio.
+    """
     if not oids:
         return []
     proc = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="\n".join(oids).encode() + b"\n", capture_output=True)
@@ -118,6 +122,10 @@ def blobs(root: Path, oids: List[str]) -> List[str]:
     out, pos = [], 0
     for _ in oids:  # cada objeto: «id tipo tamaño», salto de línea, contenido y salto de línea
         start = proc.stdout.index(b"\n", pos) + 1
+        if proc.stdout[pos:start].split()[1:] == [b"missing"]:
+            out.append("")
+            pos = start
+            continue
         end = start + int(proc.stdout[pos:start].split()[2])
         out.append(_content(proc.stdout[start:end]))
         pos = end + 1
@@ -127,8 +135,11 @@ def blobs(root: Path, oids: List[str]) -> List[str]:
 def added_lines(root: Path, old: str, path: str, new: str) -> List[str]:
     # --text y --no-*: .gitattributes no puede dejar el diff vacío. --literal-pathspecs: «:(glob)x» es una ruta, no un patrón.
     out = git(root, "--literal-pathspecs", "diff", "-U0", "--text", "--no-textconv", "--no-ext-diff", old, new, "--", path, check=False)
-    _, *hunks = ("\n" + out).split("\n@@ ")  # antes del primer @@ va la cabecera, con la ruta
-    return [line[1:] for hunk in hunks for line in hunk.split("\n") if line.startswith("+")]
+    added: List[str] = []
+    for diff in ("\n" + out).split("\ndiff --git "):  # un cambio de tipo son dos diffs seguidos
+        _, *hunks = diff.split("\n@@ ")  # antes del primer @@ va la cabecera, con la ruta
+        added += [line[1:] for hunk in hunks for line in hunk.split("\n") if line.startswith("+")]
+    return added
 
 
 def commits_touching(root: Path, old: str, new: str, paths: List[str]) -> List[str]:
