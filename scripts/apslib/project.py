@@ -60,7 +60,7 @@ def _glob_regex(pattern: str) -> "re.Pattern[str]":
     anchored = "/" in pat.rstrip("/")
     if pat.startswith("./"):
         pat = pat[2:]
-    pat = pat.lstrip("/")
+    pat = pat.strip("/")  # «e2e/» es la carpeta e2e, como en .gitignore
     out = []
     i = 0
     while i < len(pat):

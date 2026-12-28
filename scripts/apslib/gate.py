@@ -24,6 +24,7 @@ ALLOWED_TRANSITIONS = {
 }
 HUMAN_GATED_TARGETS = {"ready", "done"}
 INITIAL_STATUSES = {"backlog", "needs_definition"}
+REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aquí sin aviso: necesitará otra aprobación
 
 
 @dataclass
@@ -38,8 +39,9 @@ class Finding:
 
 
 def printable(text: str) -> str:
-    """Escapa lo que no se puede imprimir: un nombre de fichero no debe escribir sus propias líneas en el log de CI."""
-    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in text)
+    """Escapa lo que no se puede imprimir y «##[»: un nombre de fichero no debe dar órdenes al log de GitHub Actions."""
+    text = "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in text)
+    return text.replace("##[", "#\\x23[")
 
 
 def _load_json(text: Optional[str]) -> Optional[dict]:
@@ -78,6 +80,17 @@ def status_history(root, mb: str, head: str, path: str, prev_path: str, old: Opt
     return seq
 
 
+def _scope_is_approved(task: dict) -> bool:
+    """Una persona aprobó su alcance, y la tarea puede seguir adelante sin que lo vuelva a mirar.
+
+    Por eso cuenta también `blocked`: de ahí se vuelve a `in_progress` sin pasar otra vez por `ready`.
+    """
+    status, approvals = task.get("status"), task.get("approvals")
+    if status == "blocked":
+        return isinstance(approvals, list) and any(isinstance(a, dict) and a.get("gate") == "ready" for a in approvals)
+    return isinstance(status, str) and status in LOCKED_STATUSES
+
+
 def _locked_paths_at(project: Project, ref: str) -> List[Tuple[str, str, str]]:
     """(tarea, estado, patrón) de los locked_paths de las tareas aprobadas en ref.
 
@@ -87,9 +100,10 @@ def _locked_paths_at(project: Project, ref: str) -> List[Tuple[str, str, str]]:
     locks: List[Tuple[str, str, str]] = []
     for path, text in zip(tasks, gitutil.blobs(project.root, list(tasks.values()))):
         data = _load_json(text) or {}
-        if data.get("status") in LOCKED_STATUSES:
-            patterns = (data.get("execution") or {}).get("locked_paths") or []
-            locks.extend((data.get("id", path), data["status"], pattern) for pattern in patterns)
+        execution = data.get("execution")
+        patterns = execution.get("locked_paths") if isinstance(execution, dict) else None
+        if _scope_is_approved(data) and isinstance(patterns, list):  # lo mal formado ya lo rechaza `aps validate`
+            locks.extend((str(data.get("id", path)), data["status"], p) for p in patterns if isinstance(p, str))
     return locks
 
 
@@ -159,7 +173,7 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
             if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
                 findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones"))
-            if old and old.get("status") in LOCKED_STATUSES:
+            if old and _scope_is_approved(old):
                 free = AGENT_WRITABLE_FIELDS_WHEN_LOCKED | {"approvals"}  # approvals ya tiene su propio hallazgo
                 changed = sorted(k for k in set(old) | set(new) if k not in free and old.get(k) != new.get(k))
                 if changed:
@@ -172,12 +186,17 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
         old_f = parse_front_matter(old_doc or "") or {}
         new_f = parse_front_matter(new_doc or "") or {}
         if old_f.get("status") == "approved":
+            new_status = new_f.get("status")
             if new_doc is None:
                 findings.append(Finding("human_gate", "doc_approval", prev_path, "documento aprobado eliminado o movido fuera de la documentación"))
-            elif not new_f.get("status"):
+            elif new_status == "approved" and new_doc != old_doc:
+                findings.append(Finding("human_gate", "doc_approval", path, "cambia el contenido de un documento aprobado: comprueba que apruebas lo que dice ahora"))
+            elif not new_status:
                 findings.append(Finding("human_gate", "doc_approval", path, "documento aprobado que pierde su estado (cabecera sin status)"))
-            elif new_f["status"] == "approved" and new_doc != old_doc:
-                findings.append(Finding("human_gate", "doc_approval", path, "cambia un documento ya aprobado sin pasarlo a in_review"))
+            elif new_status not in {"approved", *REVIEWABLE_DOC_STATUSES}:
+                findings.append(Finding("human_gate", "doc_approval", path, f"documento aprobado que pasa a '{new_status}'"))
+            elif path != prev_path:
+                findings.append(Finding("human_gate", "doc_approval", path, f"documento aprobado movido desde {prev_path}"))
         if new_doc is not None:
             if new_f.get("status") == "approved" and old_f.get("status") != "approved":
                 findings.append(Finding("human_gate", "doc_approval", path, "documento marcado como aprobado"))

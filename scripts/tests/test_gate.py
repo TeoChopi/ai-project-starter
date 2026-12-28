@@ -138,11 +138,13 @@ class NonAsciiPathsTest(unittest.TestCase):
         self.assertIn(("human_gate", "protected", rel), self.found())
 
     def test_report_cannot_forge_log_lines(self):
-        # GitHub Actions ejecuta como orden cualquier línea del log que empiece por «::».
+        # GitHub Actions ejecuta como orden las líneas del log que empiezan por «::» y también «##[…]», en cualquier punto.
         finding = gate.Finding("human_gate", "protected", "a\n::error::falso", "detalle\r\n::add-mask::x \udcf1 ñ")
         self.assertEqual(str(finding), "[protected] a\\n::error::falso: detalle\\r\\n::add-mask::x \\udcf1 ñ")
         data = json.loads(gate.to_json([finding]))[0]
         self.assertEqual((data["path"], data["detail"]), ("a\\n::error::falso", "detalle\\r\\n::add-mask::x \\udcf1 ñ"))
+
+        self.assertNotIn("##[", str(gate.Finding("human_gate", "protected", "a##[add-mask]b", "")))
 
     def test_files_that_are_not_utf8_do_not_break_the_gate(self):
         fixture = self.p.path("app/src/test/datos.txt")
@@ -154,7 +156,9 @@ class NonAsciiPathsTest(unittest.TestCase):
         self.p.git("commit", "-qm", "ficheros en Latin-1")
         self.p.git("branch", "-f", "base")
         fixture.write_bytes("año\n@Ignore más\n".encode("latin-1"))
-        self.p.git("commit", "-qam", "cambia el fixture y borra el script")
+        self.p.git("add", str(fixture))
+        self.p.git("update-index", "--force-remove", "scripts/a\udcf1o.py")
+        self.p.git("commit", "-qm", "cambia el fixture y borra el script")
         findings = gate.collect(Project.load(self.p.dir), "base")
         self.assertEqual({(f.category, f.path) for f in findings}, {("tests", "app/src/test/datos.txt"), ("protected", "scripts/a\udcf1o.py")})
         gate.to_json(findings).encode("utf-8")  # el informe se tiene que poder escribir
@@ -190,7 +194,8 @@ class ApprovedContentTest(unittest.TestCase):
 
     def start(self):
         """Lo que hay ahora pasa a ser la base; los cambios siguientes son la PR."""
-        self.p.commit_all("base")
+        self.p.git("add", "-A")
+        self.p.git("commit", "-qm", "base", "--allow-empty")
         self.p.git("switch", "-q", "-C", "base")
         self.p.git("switch", "-q", "-C", "feature")
 
@@ -230,6 +235,30 @@ class ApprovedContentTest(unittest.TestCase):
         self.write_task("blocked", risk="critical")
         self.assertOnly("scope", "docs/06-delivery/tasks/TASK-001.json", "['risk'] (estaba en 'in_progress')")
 
+    def test_scope_change_after_a_pr_that_only_blocks_the_task(self):
+        # La PR anterior dejó la tarea en blocked; de ahí vuelve a in_progress sin que nadie la apruebe otra vez.
+        self.write_task("blocked")
+        self.start()
+        self.write_task("in_progress", risk="critical", locked=[])
+        self.p.write(self.TEST, "\n")
+        found = {(f.category, f.path) for f in self.findings()}
+        self.assertEqual(found, {("scope", "docs/06-delivery/tasks/TASK-001.json"), ("locked_tests", self.TEST)})
+
+    def test_blocked_task_that_was_never_approved(self):
+        self.write_task("blocked", approvals=[])
+        self.start()
+        self.write_task("blocked", approvals=[], risk="critical")
+        self.p.write(self.TEST, "\n")
+        self.assertEqual(self.findings(), [])
+
+    def test_scope_fields_added_or_removed(self):
+        for name, before, after in (("se añade", {}, {"spec_id": "SPEC-001"}), ("se quita", {"spec_id": "SPEC-001"}, {})):
+            with self.subTest(name):
+                self.write_task(**before)
+                self.start()
+                self.write_task(**after)
+                self.assertOnly("scope", "docs/06-delivery/tasks/TASK-001.json", "['spec_id']")
+
     def test_scope_of_a_moved_task(self):
         self.p.path("specs/001-calendario/tasks").mkdir(parents=True)
         self.p.git("mv", "docs/06-delivery/tasks/TASK-001.json", "specs/001-calendario/tasks/TASK-001.json")
@@ -261,6 +290,31 @@ class ApprovedContentTest(unittest.TestCase):
     def test_weakened_locked_test(self):
         self.p.write(self.TEST, "class CalendarTest { @Test fun a() { } }\n" * 5)
         self.assertOnly("locked_tests", self.TEST, "TASK-001")
+
+    def test_locked_test_in_every_locked_status(self):
+        for n, status in enumerate(self.LOCKED):
+            with self.subTest(status):
+                self.write_task(status)
+                self.start()
+                self.p.write(self.TEST, f"// {n}\n")
+                self.assertOnly("locked_tests", self.TEST, "TASK-001")
+
+    def test_locked_folder_with_a_trailing_slash(self):
+        self.write_task(locked=["app/src/test/"])
+        self.start()
+        self.p.write(self.TEST, "\n")
+        self.assertOnly("locked_tests", self.TEST, "TASK-001")
+
+    def test_malformed_task_in_the_base_does_not_break_the_gate(self):
+        # `aps validate` ya la da por errónea. Si además tumbara la puerta, bloquearía la PR que la arregla.
+        good = json.loads(self.p.path("docs/06-delivery/tasks/TASK-001.json").read_text(encoding="utf-8"))
+        broken = [dict(good, execution=["x"]), dict(good, status=["ready"]), dict(good, status="blocked", approvals=7),
+                  dict(good, id=7, execution={"locked_paths": [1, self.TEST]}), dict(good, execution={"locked_paths": "**"})]
+        for n, data in enumerate(broken, start=2):
+            self.p.write_json(f"docs/06-delivery/tasks/TASK-00{n}.json", data)
+        self.start()
+        self.p.write(self.TEST, "\n")
+        self.assertOnly("locked_tests", self.TEST, "bloqueado por 7, TASK-001 ")
 
     def test_deleted_locked_test(self):
         self.p.git("rm", "-q", self.TEST)
@@ -316,7 +370,7 @@ class ApprovedContentTest(unittest.TestCase):
     # -- 3. documentos aprobados --------------------------------------------
     def test_body_of_an_approved_document(self):
         self.p.write(self.PRD, self.HEADER + self.BODY.replace("NO incluye", "Incluye"))
-        self.assertOnly("doc_approval", self.PRD, "cambia un documento ya aprobado")
+        self.assertOnly("doc_approval", self.PRD, "cambia el contenido de un documento aprobado")
 
     def test_deleted_approved_document(self):
         self.p.git("rm", "-q", self.PRD)
@@ -330,11 +384,43 @@ class ApprovedContentTest(unittest.TestCase):
     def test_approved_document_renamed_and_changed(self):
         self.p.git("mv", self.PRD, "docs/02-product/producto.md")
         self.p.write("docs/02-product/producto.md", self.HEADER + self.BODY.replace("NO incluye", "Incluye"))
-        self.assertOnly("doc_approval", "docs/02-product/producto.md", "cambia un documento ya aprobado")
+        self.assertOnly("doc_approval", "docs/02-product/producto.md", "cambia el contenido de un documento aprobado")
 
-    def test_approved_document_only_renamed(self):
-        self.p.git("mv", self.PRD, "docs/02-product/producto.md")
-        self.assertEqual(self.findings(), [])
+    def test_approved_document_moved_without_changes(self):
+        # En docs/_archivo dejaría de existir para `aps`, que ignora esas carpetas, y otro podría ocupar su sitio.
+        for target in ("docs/_archivo/prd.md", "docs/02-product/producto.md"):
+            with self.subTest(target):
+                self.p.path(target).parent.mkdir(exist_ok=True)
+                self.p.git("mv", self.PRD, target)
+                self.assertOnly("doc_approval", target, f"movido desde {self.PRD}")
+                self.p.git("mv", target, self.PRD)
+
+    def test_document_that_becomes_governed_already_approved(self):
+        self.p.write("notas/plan.md", self.HEADER + self.BODY)
+        self.start()
+        self.p.git("mv", "notas/plan.md", "docs/02-product/plan.md")
+        found = {(f.category, f.path, f.detail) for f in self.findings()}
+        self.assertIn(("doc_approval", "docs/02-product/plan.md", "documento marcado como aprobado"), found)
+
+    def test_carriage_returns_do_not_hide_the_header(self):
+        # El resto del sistema lee «\r» como salto de línea: la puerta tiene que ver la misma cabecera.
+        new = self.p.path("docs/02-product/nuevo.md")
+        new.write_bytes((self.HEADER + self.BODY).replace("\n", "\r").encode())
+        fake_end = self.HEADER[:-len("\n---\n")] + "\r---\r\rstatus: in_review\n---\n"
+        self.p.path(self.PRD).write_bytes((fake_end + self.BODY).encode())
+        found = {f.path for f in self.findings() if f.category == "doc_approval"}
+        self.assertEqual(found, {"docs/02-product/nuevo.md", self.PRD})
+
+    def test_approved_document_marked_as_superseded(self):
+        self.p.write(self.PRD, self.HEADER.replace("approved\n", "superseded\n", 1) + self.BODY)
+        self.assertOnly("doc_approval", self.PRD, "pasa a 'superseded'")
+
+    def test_change_and_new_approval_in_the_same_pr(self):
+        # Flujo de la guía 4.6. Pedir la etiqueta es correcto; acusar de saltarse in_review, no.
+        self.p.write(self.PRD, "---\nstatus: in_review\n---\n" + self.BODY)
+        self.p.commit_all("in_review")
+        self.p.write(self.PRD, self.HEADER + self.BODY.replace("NO incluye", "Incluye"))
+        self.assertOnly("doc_approval", self.PRD, "comprueba que apruebas lo que dice ahora")
 
     def test_approved_document_that_loses_its_header(self):
         # `aps validate` no mira los documentos sin cabecera: sin este hallazgo, nadie avisaría.

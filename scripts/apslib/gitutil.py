@@ -15,6 +15,11 @@ def _text(raw: bytes) -> str:
     return raw.decode("utf-8", "surrogateescape")
 
 
+def _content(raw: bytes) -> str:
+    """Contenido de un fichero con los saltos de línea que ve el resto del sistema al leerlo del disco (`read_text`)."""
+    return _text(raw).replace("\r\n", "\n").replace("\r", "\n")
+
+
 def git(root: Path, *args: str, check: bool = True) -> str:
     proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
     if check and proc.returncode != 0:
@@ -55,7 +60,7 @@ def changed_files(root: Path, base: str, head: str = "HEAD") -> List[Tuple[str, 
 
 def show(root: Path, ref: str, path: str) -> Optional[str]:
     proc = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{path}"], capture_output=True)
-    return _text(proc.stdout) if proc.returncode == 0 else None
+    return _content(proc.stdout) if proc.returncode == 0 else None
 
 
 def tree(root: Path, ref: str) -> Dict[str, str]:
@@ -75,7 +80,7 @@ def blobs(root: Path, oids: List[str]) -> List[str]:
     for _ in oids:  # cada objeto: «id tipo tamaño», salto de línea, contenido y salto de línea
         start = proc.stdout.index(b"\n", pos) + 1
         end = start + int(proc.stdout[pos:start].split()[2])
-        out.append(_text(proc.stdout[start:end]))
+        out.append(_content(proc.stdout[start:end]))
         pos = end + 1
     return out
 
