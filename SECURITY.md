@@ -67,6 +67,7 @@ Para que Claude Code te ayude a cambiar los guardarraíles, lanza la sesión tú
 - Una PR que modifica `.github/workflows/` puede alterar los propios checks: por eso `.github/` está en CODEOWNERS y exige revisión humana atenta.
 - En un repositorio privado con GitHub Free no hay rulesets ni protección de ramas: las comprobaciones avisan, pero no impiden fusionar. `aps.py doctor` lo detecta.
 - Las escrituras que hace un MCP (por ejemplo, Pencil sobre un `.pen`) no pasan por los hooks de edición. Por eso `approval-gate` pide aprobación humana para cualquier cambio en un `.pen` (`design_files`).
+- De un requisito aprobado se vigila su fila de la tabla. El detalle que se escriba aparte solo está protegido si el documento también está aprobado.
 - En la primera PR que adopta este sistema, la rama base no tiene `aps` y la puerta usa los scripts de la PR (se avisa en el log).
 
 ## Informar de una vulnerabilidad

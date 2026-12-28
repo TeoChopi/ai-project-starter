@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
-from .approved import approved_epics, requirement_changes
+from .approved import epic_changes, has_conflict, requirement_changes
 from .project import (
     AGENT_WRITABLE_FIELDS_WHEN_LOCKED,
     EPICS_FILE,
@@ -63,7 +63,9 @@ def _rel(project: Project, file_path: str) -> Optional[str]:
 
 def _apply_edit(old: str, old_s: str, new_s: str, replace_all: bool) -> Optional[str]:
     if old_s == "":
-        return new_s if old == "" else None  # así crea Edit un fichero nuevo
+        return None if old.strip() else new_s  # así escribe Edit un fichero nuevo o vacío
+    if new_s == "" and not old_s.endswith("\n") and old_s + "\n" in old:
+        old_s += "\n"  # al borrar, Edit se lleva también el salto de línea
     if old_s not in old:
         return None
     return old.replace(old_s, new_s) if replace_all else old.replace(old_s, new_s, 1)
@@ -120,6 +122,9 @@ def decide_file_edit(project: Project, tool_name: str, tool_input: dict, env: Op
 
     if project.is_task_path(rel) and tool_name != "NotebookEdit":
         return _decide_task_edit(project, rel, old_text, new_text)
+
+    if new_text is None and tool_name != "NotebookEdit" and project.is_governed(rel):
+        return Decision("deny", f"No se puede evaluar el cambio en {rel}: old_string no coincide con el texto exacto del fichero (cuentan también las comillas tipográficas). Reléelo y reintenta.")
 
     if project.is_governed_doc(rel) and new_text is not None:
         d = _decide_doc_edit(rel, old_text, new_text)
@@ -195,26 +200,35 @@ def _decide_doc_edit(rel: str, old_text: Optional[str], new_text: str) -> Option
     return None
 
 
+def _conflict_hint(old_text: str) -> str:
+    if not has_conflict(old_text):
+        return ""
+    return " Si estás resolviendo el conflicto de fusión, hazlo en una sola edición que conserve lo aprobado en los dos lados."
+
+
 def _decide_requirements_edit(rel: str, old_text: str, new_text: str) -> Optional[Decision]:
     changes = requirement_changes(old_text, new_text)
     reasons = {
         "approved": "Aprobar {ids} en {rel} es una decisión humana. Déjalo en Propuesto: una persona lo aprueba con `aps.py approve {args}`.",
-        "unmarked": "{ids} se queda sin Estado en {rel}, y así contaría como aprobado. Pon la columna Estado con «Propuesto».",
-        "edited": "{ids} está aprobado en {rel}. Para cambiarlo, pon su Estado en Propuesto en la misma edición y explica el motivo; volverá a necesitar aprobación.",
+        "unmarked": "{ids} se queda sin Estado en {rel}, y así contaría como aprobado. Pon la columna Estado con «Propuesto» o, si solo citas el requisito, no lo pongas en la primera columna.",
+        "edited": "{ids} está aprobado en {rel}. Para cambiarlo, pon su Estado en Propuesto en la misma edición y explica el motivo; volverá a necesitar `aps.py approve {args}`. Si solo lo citas, no lo pongas en la primera columna.",
         "withdrawn": "Quitar o retirar {ids}, aprobado en {rel}, es una decisión humana. Ponlo en Propuesto y explica en tu informe por qué sobra.",
     }
     for kind, reason in reasons.items():
         if kind in changes:
-            return Decision("deny", reason.format(ids=", ".join(changes[kind]), args=" ".join(changes[kind]), rel=rel))
+            return Decision("deny", reason.format(ids=", ".join(changes[kind]), args=" ".join(changes[kind]), rel=rel) + _conflict_hint(old_text))
     return None
 
 
 def _decide_epics_edit(rel: str, old_text: str, new_text: str) -> Optional[Decision]:
     if _json_or_none(new_text) == "__invalid__":
         return Decision("deny", f"El cambio dejaría {rel} con JSON inválido. Tiene que seguir siendo JSON válido en cada edición.")
-    epics = approved_epics(old_text, new_text)
-    if epics:
-        return Decision("deny", f"Aprobar {', '.join(epics)} es una decisión humana. Déjala en proposed: una persona la aprueba con `aps.py approve {' '.join(epics)}`.")
+    changes = epic_changes(old_text, new_text)
+    if "approved" in changes:
+        ids = changes["approved"]
+        return Decision("deny", f"Aprobar {', '.join(ids)} es una decisión humana. Déjala en proposed: una persona la aprueba con `aps.py approve {' '.join(ids)}`.{_conflict_hint(old_text)}")
+    if "edited" in changes:
+        return Decision("deny", f"{', '.join(changes['edited'])} está aprobada en {rel}. Para cambiar su título o descripción, pásala a proposed en la misma edición y explica el motivo; volverá a necesitar aprobación.{_conflict_hint(old_text)}")
     return None
 
 

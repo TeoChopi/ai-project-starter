@@ -42,6 +42,7 @@ Verás que el agente se detiene y te explica que no puede hacer algo, citando un
 | `El comando (sed) modifica specs/…/TASK-###.json. Edita tareas, épicas y documentos gobernados con las herramientas de edición` | Cambiar una tarea desde la terminal | Nada: el agente lo repetirá con la herramienta de edición, que sí aplica las reglas |
 | `Aprobar FR-002 en … es una decisión humana.` o `Aprobar EP-001 es una decisión humana.` | Aprobar un requisito o una épica | Si estás de acuerdo, apruébalo tú: `aps.py approve FR-002` (capítulo 7, apartado 7.5) |
 | `FR-001 está aprobado en …. Para cambiarlo, pon su Estado en Propuesto en la misma edición` | Cambiar un requisito aprobado | Deja que siga los pasos del mensaje y vuelve a aprobar (capítulo 4, apartado 4.6) |
+| `FR-001 se queda sin Estado en …, y así contaría como aprobado.` | Escribir un requisito en una tabla sin columna **Estado**, o quitarla | Nada: el agente añadirá la columna |
 | `Borrar o mover tests (…) requiere aprobación humana.` | Borrar tests | Pregúntale por qué. Casi nunca es buena idea |
 | `El comando accede a .env, que es un fichero de secretos.` | Leer contraseñas o claves | Si necesita un valor, dale uno de prueba, nunca el real |
 | `Aprobar o fusionar PR es una acción humana.` | Fusionar una PR | Nada: es tu puerta |

@@ -91,10 +91,14 @@ def _glob_regex(pattern: str) -> "re.Pattern[str]":
 
 
 def match_glob(rel_path: str, pattern: str) -> bool:
-    rel = rel_path.replace("\\", "/")
-    while rel.startswith("./"):
-        rel = rel[2:]
-    return bool(_glob_regex(pattern).match(rel))
+    # «\» separa carpetas en Windows, pero en Linux y macOS es un carácter más del nombre: vale cualquiera de las dos lecturas.
+    regex = _glob_regex(pattern)
+    for rel in {rel_path, rel_path.replace("\\", "/")}:
+        while rel.startswith("./"):
+            rel = rel[2:]
+        if regex.match(rel):
+            return True
+    return False
 
 
 def match_any(rel_path: str, patterns: Iterable[str]) -> bool:
@@ -145,6 +149,7 @@ class Requirement:
     line: int
     text: str
     status: Optional[str]
+    header: Tuple[str, ...] = ()  # nombres de las columnas: sin ellos, el texto de la fila no dice qué es cada celda
 
     @property
     def is_placeholder(self) -> bool:
@@ -182,7 +187,7 @@ def read_requirements(text: str, rel: str = "") -> List[Requirement]:
             if name in header:
                 pos = header.index(name)
                 status = cells[pos] if pos < len(cells) else None
-        found.append(Requirement(cells[0], rel, number, " | ".join(cells[1:]), status))
+        found.append(Requirement(cells[0], rel, number, " | ".join(cells[1:]), status, tuple(header)))
     return found
 
 

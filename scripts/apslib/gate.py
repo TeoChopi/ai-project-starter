@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass
 from typing import List, Optional, Tuple
 
 from . import gitutil
-from .approved import approved_epics, requirement_changes
+from .approved import epic_changes, requirement_changes
 from .project import AGENT_WRITABLE_FIELDS_WHEN_LOCKED, EPICS_FILE, LOCKED_STATUSES, Project, match_any, match_glob, parse_front_matter
 
 ALLOWED_TRANSITIONS = {
@@ -128,6 +128,8 @@ REQUIREMENT_DETAILS = {
     "withdrawn": "requisitos aprobados que se quitan o se retiran",
 }
 
+EPIC_DETAILS = {"approved": "épicas que pasan a aprobadas", "edited": "cambian épicas ya aprobadas"}
+
 
 def _product_findings(project: Project, mb: str, head: str, code: str, path: str, prev_path: str) -> List[Finding]:
     """Aprobaciones de requisitos y épicas, que no están en la cabecera de ningún documento."""
@@ -137,13 +139,11 @@ def _product_findings(project: Project, mb: str, head: str, code: str, path: str
         return old or "", new or ""
 
     findings: List[Finding] = []
-    changes = requirement_changes(*texts(project.is_requirement_source))
-    for kind, ids in changes.items():
+    for kind, ids in requirement_changes(*texts(project.is_requirement_source)).items():
         where = prev_path if kind == "withdrawn" else path
         findings.append(Finding("human_gate", "requirement", where, f"{REQUIREMENT_DETAILS[kind]}: {', '.join(ids)}"))
-    epics = approved_epics(*texts(lambda p: p == EPICS_FILE))
-    if epics:
-        findings.append(Finding("human_gate", "epic", path, f"épicas que pasan a aprobadas: {', '.join(epics)}"))
+    for kind, ids in epic_changes(*texts(lambda p: p == EPICS_FILE)).items():
+        findings.append(Finding("human_gate", "epic", path, f"{EPIC_DETAILS[kind]}: {', '.join(ids)}"))
     return findings
 
 

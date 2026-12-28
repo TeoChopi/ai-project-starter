@@ -497,7 +497,7 @@ class ProductApprovalTest(unittest.TestCase):
 
     def test_requirement_without_status_column(self):
         self.p.write(self.REQS, self.p.path(self.REQS).read_text(encoding="utf-8").replace("| Estado |", "| Nota |"))
-        self.assertEqual(self.found(), {("human_gate", "requirement", self.REQS, "requisitos sin columna Estado, que contarían como aprobados: FR-102")})
+        self.assertEqual(self.found(), {("human_gate", "requirement", self.REQS, "requisitos sin columna Estado, que contarían como aprobados: FR-101, FR-102, FR-103")})
 
     def test_approved_requirement_changed_and_removed(self):
         self.write_reqs(FR_101=("cobrar", "Aprobado"), FR_103=None)
@@ -527,6 +527,12 @@ class ProductApprovalTest(unittest.TestCase):
         self.write_reqs("specs/001-calendario/spec.md", {"FR-201": ("listar", "Propuesto")})
         self.assertEqual(self.found(), set())
 
+    def test_backslash_in_the_name(self):
+        rel = "docs/02-product/z\\pagos.md"
+        self.write_reqs(rel, {"FR-301": ("cobrar", "Aprobado")})
+        self.assertIn("FR-301", Project.load(self.p.dir).requirements()[0])
+        self.assertEqual({f[1:] for f in self.found()}, {("requirement", rel, "requisitos que pasan a aprobados: FR-301")})
+
     def test_requirement_examples_do_not_count(self):
         self.p.write("specs/001-calendario/spec.md", "```\n" + self.table({"FR-201": ("cobrar", "Aprobado")}) + "```\n" + self.table({"FR-202": ("[...]", "Aprobado")}))
         self.p.write("docs/01-discovery/ideas.md", self.table({"FR-203": ("cobrar", "Aprobado")}))
@@ -535,6 +541,10 @@ class ProductApprovalTest(unittest.TestCase):
     def test_epic_approved_or_born_approved(self):
         self.write_epics(("EP-001", "in_progress"), ("EP-002", "approved"), ("EP-003", "approved"), ("EP-004", "proposed"))
         self.assertEqual(self.found(), {("human_gate", "epic", self.EPICS, "épicas que pasan a aprobadas: EP-001, EP-003")})
+
+    def test_approved_epic_changed(self):
+        self.p.write(self.EPICS, self.p.path(self.EPICS).read_text(encoding="utf-8").replace("Calendario", "Pagos"))
+        self.assertEqual(self.found(), {("human_gate", "epic", self.EPICS, "cambian épicas ya aprobadas: EP-002")})
 
     def test_approved_epic_moves_on(self):
         self.write_epics(("EP-001", "dropped"), ("EP-002", "done"))

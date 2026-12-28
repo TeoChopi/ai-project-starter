@@ -163,7 +163,16 @@ class ProductApprovalPolicyTest(unittest.TestCase):
         self.assertDeny(self.write("specs/002-pagos/spec.md", "| ID | Requisito |\n|---|---|\n| FR-301 | Pagar |\n"), "FR-301", "Estado")
         self.assertDeny(self.edit(self.REQS, "Prioridad | Estado", "Prioridad | Nota"), "FR-102")
         text = self.p.path(self.REQS).read_text(encoding="utf-8").replace("Prioridad | Estado", "Prioridad | Nota").replace("mostrar", "cobrar")
-        self.assertDeny(self.write(self.REQS, text.replace(self.PROPOSED_ROW, "")), "FR-101 está aprobado")
+        self.assertDeny(self.write(self.REQS, text.replace(self.PROPOSED_ROW, "")), "FR-101 se queda sin Estado")
+
+    def test_renaming_the_status_column_of_approved_requirements(self):
+        # Sin el Estado, el siguiente cambio de texto ya no se vería como un cambio en algo aprobado.
+        self.p.write(self.REQS, self.HEAD + self.APPROVED_ROW)
+        self.assertDeny(self.edit(self.REQS, "Prioridad | Estado", "Prioridad | Estado (2026)"), "FR-101", "Estado")
+
+    def test_header_is_part_of_what_was_approved(self):
+        self.p.write(self.REQS, "| ID | Resultado | Excepciones | Estado |\n|---|---|---|---|\n| BR-001 | Se cobra | Socios | Aprobada |\n")
+        self.assertDeny(self.edit(self.REQS, "Resultado | Excepciones", "Excepciones | Resultado"), "BR-001 está aprobado")
 
     def test_older_table_that_never_had_status(self):
         self.p.write(self.REQS, "| ID | Requisito |\n|---|---|\n| FR-101 | Mostrar |\n")
@@ -192,6 +201,46 @@ class ProductApprovalPolicyTest(unittest.TestCase):
         self.assertIsNone(self.edit(self.REQS, "# Requisitos", "# Requisitos funcionales"))
         self.assertIsNone(self.write("specs/002-pagos/spec.md", self.HEAD + "| FR-301 | Pagar | Must | Propuesto |\n"))
 
+    def test_swapping_two_approved_requirements(self):
+        other = "| FR-103 | La app deberá avisar | Must | Aprobado |\n"
+        self.p.write(self.REQS, self.HEAD + self.APPROVED_ROW + other)
+        swapped = self.HEAD + self.APPROVED_ROW.replace("FR-101", "FR-103") + other.replace("FR-103", "FR-101")
+        self.assertDeny(self.write(self.REQS, swapped), "FR-101, FR-103", "aps.py approve FR-101 FR-103")
+
+    def test_table_that_only_quotes_requirements(self):
+        table = "| Req | Criterio |\n|---|---|\n| FR-102 | AC-001 |\n"
+        self.assertDeny(self.write(self.REQS, self.HEAD + self.PROPOSED_ROW + self.APPROVED_ROW + "\n" + table.replace("FR-102", "FR-103")), "primera columna")
+
+    # conflictos de fusión
+    CONFLICT = "<<<<<<< HEAD\n{ours}=======\n{theirs}>>>>>>> origin/main\n"
+
+    def test_solving_a_conflict_keeps_what_was_approved(self):
+        ours, theirs = self.PROPOSED_ROW, "| FR-103 | La app deberá avisar | Must | Aprobado |\n"
+        self.p.write(self.REQS, self.HEAD + self.CONFLICT.format(ours=self.APPROVED_ROW + ours, theirs=self.APPROVED_ROW + theirs))
+        self.assertIsNone(self.write(self.REQS, self.HEAD + self.APPROVED_ROW + ours + theirs))
+        self.assertDeny(self.write(self.REQS, self.HEAD + self.APPROVED_ROW + ours.replace("Propuesto", "Aprobado") + theirs), "Aprobar FR-102")
+        self.assertDeny(self.write(self.REQS, self.HEAD + ours + theirs), "FR-101")
+
+    def test_solving_a_conflict_in_the_epics(self):
+        epic = '{{"id": "{0}", "title": "Calendario", "status": "{1}"}}\n'.format
+        text = '{"project_id": "TEST", "epics": [\n%s]}\n'
+        self.p.write(self.EPICS, text % self.CONFLICT.format(ours=epic("EP-001", "approved"), theirs=epic("EP-002", "proposed")))
+        self.assertIsNone(self.write(self.EPICS, text % (epic("EP-001", "approved") + "," + epic("EP-002", "proposed"))))
+        self.assertDeny(self.write(self.EPICS, text % (epic("EP-001", "approved") + "," + epic("EP-002", "approved"))), "Aprobar EP-002")
+
+    def test_a_fake_conflict_does_not_approve(self):
+        fake = self.HEAD + self.CONFLICT.format(ours=self.APPROVED_ROW + self.PROPOSED_ROW, theirs=self.APPROVED_ROW + self.PROPOSED_ROW.replace("Propuesto", "Aprobado"))
+        self.assertDeny(self.write(self.REQS, fake), "Aprobar FR-102")
+        # `aps validate` lee el fichero con las marcas puestas: esta tabla dice una cosa con ellas y otra sin ellas.
+        trick = "| ID | Estado | Requisito |\n|---|---|---|\n" + self.CONFLICT.format(ours="", theirs="") + "| ID | Requisito | Estado |\n| FR-900 | Propuesto | Aprobado |\n"
+        self.assertDeny(self.write("specs/002-pagos/spec.md", trick), "Aprobar FR-900")
+
+    def test_solving_half_a_conflict(self):
+        ours, theirs = self.PROPOSED_ROW, "| FR-103 | La app deberá avisar | Must | Aprobado |\n"
+        conflict = self.CONFLICT.format(ours=ours, theirs=theirs)
+        self.p.write(self.REQS, self.HEAD + self.APPROVED_ROW + conflict)
+        self.assertDeny(self.edit(self.REQS, "=======\n", "\n"), "conflicto de fusión", "en una sola edición")
+
     # épicas
     def test_agent_cannot_approve_an_epic(self):
         for status in ("approved", "in_progress", "done"):
@@ -207,14 +256,48 @@ class ProductApprovalPolicyTest(unittest.TestCase):
         proposed = {"project_id": "TEST", "epics": [{"id": "EP-001", "title": "Calendario", "status": "approved"}, {"id": "EP-002", "title": "Pagos", "status": "proposed"}]}
         self.assertIsNone(self.write(self.EPICS, json.dumps(proposed)))
 
+    def test_approved_epic_keeps_its_content(self):
+        self.epics("approved")
+        self.assertDeny(self.edit(self.EPICS, '"Calendario"', '"Pagos"'), "EP-001", "proposed")
+        same_edit = {"project_id": "TEST", "epics": [{"id": "EP-001", "title": "Pagos", "status": "proposed"}]}
+        self.assertIsNone(self.write(self.EPICS, json.dumps(same_edit)))
+        planning = {"project_id": "TEST", "epics": [{"id": "EP-001", "title": "Calendario", "status": "in_progress", "release": "1.0", "requirement_ids": ["FR-101"]}]}
+        self.assertIsNone(self.write(self.EPICS, json.dumps(planning)))
+
     def test_epics_must_stay_valid_json(self):
         self.assertDeny(self.write(self.EPICS, "{roto"), "JSON válido")
+        for broken in ('{"epics": null}', '{"epics": 5}', '{"epics": ["x"]}', "[]"):
+            with self.subTest(broken):  # lo rechaza `aps validate`; aquí basta con no fallar
+                self.p.write(self.EPICS, broken)
+                self.assertIsNone(self.write(self.EPICS, '{"project_id": "TEST", "epics": []}'))
+        self.assertDeny(self.write(self.EPICS, '{"epics": [{"id": "EP-001", "title": "Pagos", "status": ["approved"]}]}'), "EP-001")
 
     # otras vías
     def test_edit_that_creates_the_file(self):
         # Con old_string vacío, Edit crea el fichero: se evalúa igual que Write.
         self.assertDeny(self.edit("specs/002-pagos/spec.md", "", self.HEAD + "| FR-301 | Pagar | Must | Aprobado |\n"), "FR-301")
         self.assertDeny(self.edit("docs/02-product/vision.md", "", "---\nstatus: approved\napproved_by: ana\napproved_at: 2026-12-01\n---\n"), "decisión humana")
+
+    def test_edit_that_cannot_be_evaluated(self):
+        # Edit acepta comillas rectas donde el fichero las tiene tipográficas: el hook no sabría qué va a quedar.
+        self.p.write(self.REQS, self.HEAD + self.PROPOSED_ROW + "\n“Nota”\n")
+        row = self.PROPOSED_ROW
+        self.assertDeny(self.edit(self.REQS, row + '\n"Nota"', row.replace("Propuesto", "Aprobado") + '\n"Nota"'), "texto exacto")
+        self.assertDeny(self.edit(self.EPICS, "no está", "x"), "texto exacto")
+        self.assertDeny(self.edit(self.REQS, "", "x"), "texto exacto")
+        self.assertIsNone(self.edit("src/a.kt", "no está", "x"), "fuera de lo gobernado, Edit ya avisa del error")
+
+    def test_edit_that_deletes_also_takes_the_line_break(self):
+        self.p.write(self.REQS, self.HEAD + "| FR-102 | Filtrar | Must | AproDEL\nbado |\n")
+        self.assertDeny(self.edit(self.REQS, "DEL", ""), "FR-102")
+
+    def test_edit_that_fills_an_empty_file(self):
+        self.p.write("specs/002-pagos/spec.md", "\n")
+        self.assertDeny(self.edit("specs/002-pagos/spec.md", "", self.HEAD + "| FR-301 | Pagar | Must | Aprobado |\n"), "FR-301")
+
+    def test_backslash_in_the_name(self):
+        # En Linux y macOS es un carácter más del nombre: el sistema lee el fichero y las reglas también tienen que verlo.
+        self.assertDeny(self.write("docs/02-product/z\\pagos.md", self.HEAD + "| FR-301 | Pagar | Must | Aprobado |\n"), "FR-301")
 
     def test_shell_cannot_write_epics(self):
         proj = Project.load(self.p.dir)
@@ -225,6 +308,8 @@ class ProductApprovalPolicyTest(unittest.TestCase):
                 self.assertIsNotNone(decision)
                 self.assertEqual(decision.decision, "deny")
         self.assertIsNone(decide_bash(proj, "cat docs/06-delivery/epics.json", env={}))
+        proj.config["requirement_sources"] = ["requisitos/*.md"]
+        self.assertEqual(decide_bash(proj, "cp /tmp/x.md requisitos/app.md", env={}).decision, "deny")
 
 
 class BashPolicyTest(unittest.TestCase):
@@ -346,6 +431,13 @@ class HookProcessTest(unittest.TestCase):
 
     def test_guard_bash_denies(self):
         out = self.run_hook("guard_bash.py", {"tool_name": "Bash", "tool_input": {"command": "git push --force"}})
+        self.assertEqual(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_answer_is_printed_whatever_the_text(self):
+        epics = {"project_id": "TEST", "epics": [{"id": "\ud800", "title": "Pagos", "status": "approved"}]}
+        payload = {"tool_name": "Write", "tool_input": {"file_path": str(self.p.dir / "docs/06-delivery/epics.json"), "content": json.dumps(epics)}}
+        out = self.run_hook("guard_files.py", payload)
+        self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_fail_closed_on_broken_policy(self):
