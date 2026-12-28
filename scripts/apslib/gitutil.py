@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import subprocess
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 
 class GitError(RuntimeError):
@@ -68,22 +68,32 @@ def merged_tree(root: Path, base: str, head: str) -> Tuple[Optional[str], List[s
     return (oid, []) if proc.returncode == 0 else (None, conflicts or ["(sin fichero concreto)"])
 
 
-def changed_files(root: Path, old: str, new: str) -> List[Tuple[str, str, Optional[str]]]:
-    """Lista (estado, ruta, ruta_anterior) de lo que cambia entre dos commits o árboles.
+LINK_MODES = {"120000": "enlace simbólico", "160000": "submódulo"}
+
+
+class Change(NamedTuple):
+    code: str                # A, M, D, R, C o T, como en `git diff --name-status`
+    path: str
+    old_path: Optional[str]  # solo en renombrados y copias
+    mode: str                # el nuevo: 100644, 120000 (enlace simbólico), 160000 (submódulo)…
+
+
+def changed_files(root: Path, old: str, new: str) -> List[Change]:
+    """Lo que cambia entre dos commits o árboles.
 
     Con -z las rutas llegan tal cual, separadas por NUL. Sin -z, git entrecomilla y codifica las
     que tienen tildes, ñ, tabuladores o comillas, y ninguna regla de la puerta las reconocería.
+    Sin --ignore-submodules=none, un `ignore = all` en .gitmodules quita el submódulo de la lista.
     """
-    fields = iter(git(root, "diff", "-z", "--name-status", "-M", old, new).split("\0"))
+    fields = iter(git(root, "diff", "--raw", "-z", "-M", "--ignore-submodules=none", old, new).split("\0"))
     result = []
-    for status in fields:
-        if not status:
+    for meta in fields:
+        if not meta:
             continue  # tras el último NUL
+        _, mode, _, _, status = meta.split()
         code, path = status[0], next(fields)
-        if code in "RC":  # renombrado o copia: ruta anterior y ruta nueva
-            result.append((code, next(fields), path))
-        else:
-            result.append((code, path, None))
+        old_path, path = (path, next(fields)) if code in "RC" else (None, path)  # renombrado o copia: ruta anterior y nueva
+        result.append(Change(code, path, old_path, mode))
     return result
 
 
@@ -115,13 +125,15 @@ def blobs(root: Path, oids: List[str]) -> List[str]:
 
 
 def added_lines(root: Path, old: str, path: str, new: str) -> List[str]:
-    out = git(root, "diff", "-U0", old, new, "--", path, check=False)
-    return [l[1:] for l in out.splitlines() if l.startswith("+") and not l.startswith("+++")]
+    # --text y --no-*: .gitattributes no puede dejar el diff vacío. --literal-pathspecs: «:(glob)x» es una ruta, no un patrón.
+    out = git(root, "--literal-pathspecs", "diff", "-U0", "--text", "--no-textconv", "--no-ext-diff", old, new, "--", path, check=False)
+    _, *hunks = ("\n" + out).split("\n@@ ")  # antes del primer @@ va la cabecera, con la ruta
+    return [line[1:] for hunk in hunks for line in hunk.split("\n") if line.startswith("+")]
 
 
 def commits_touching(root: Path, old: str, new: str, paths: List[str]) -> List[str]:
     """Commits de old..new que tocan alguna de las rutas, del más antiguo al más nuevo."""
-    out = git(root, "rev-list", "--reverse", f"{old}..{new}", "--", *paths, check=False)
+    out = git(root, "--literal-pathspecs", "rev-list", "--reverse", f"{old}..{new}", "--", *paths, check=False)
     return [c for c in out.split() if c]
 
 

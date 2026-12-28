@@ -19,6 +19,7 @@ CORE_PROTECTED = [
     ".mcp.json",               # servidores MCP del proyecto: un agente no se añade herramientas
     ".gitleaks.toml",          # un agente no se pone excepciones de secretos
     ".pre-commit-config.yaml",
+    ".gitattributes", ".gitmodules",  # pueden hacer que git esconda cambios o entregue otro contenido
 ]
 
 STATUSES = ["backlog", "needs_definition", "ready", "in_progress", "automated_validation", "human_review", "done", "blocked"]
@@ -284,6 +285,15 @@ class Project:
         """Tareas, épicas, documentos y requisitos: un agente solo los cambia con las herramientas de edición."""
         return (self.is_task_path(rel_path) or rel_path == EPICS_FILE or self.is_governed_doc(rel_path)
                 or self.is_requirement_source(rel_path))
+
+    def is_read_by_system(self, rel_path: str) -> bool:
+        """La ruta, o algo que cuelga de ella, está donde el sistema lee tareas, documentos y requisitos."""
+        patterns = [EPICS_FILE, "specs/**", *self.cfg("governed_docs"), *self.cfg("task_dirs"), *self.cfg("requirement_sources")]
+        for pattern in patterns:
+            folder = re.split(r"/?[^/]*[*?]", pattern.lstrip("/"), maxsplit=1)[0]  # hasta el primer comodín
+            if not folder or f"{rel_path}/".startswith(f"{folder}/") or f"{folder}/".startswith(f"{rel_path}/"):
+                return True
+        return False
 
     def is_test_path(self, rel_path: str) -> bool:
         return match_any(rel_path, self.cfg("test_globs"))

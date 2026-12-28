@@ -2,6 +2,8 @@
 import contextlib
 import io
 import json
+import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -536,7 +538,7 @@ class ProductApprovalTest(unittest.TestCase):
         rel = "docs/02-product/z\\pagos.md"
         self.write_reqs(rel, {"FR-301": ("cobrar", "Aprobado")})
         self.assertIn("FR-301", Project.load(self.p.dir).requirements()[0])
-        self.assertEqual({f[1:] for f in self.found()}, {("requirement", rel, "requisitos que pasan a aprobados: FR-301")})
+        self.assertEqual({f[1:] for f in self.found() if f[1] != "name"}, {("requirement", rel, "requisitos que pasan a aprobados: FR-301")})
 
     def test_requirement_examples_do_not_count(self):
         self.p.write("specs/001-calendario/spec.md", "```\n" + self.table({"FR-201": ("cobrar", "Aprobado")}) + "```\n" + self.table({"FR-202": ("[...]", "Aprobado")}))
@@ -709,6 +711,122 @@ class OldBranchTest(unittest.TestCase):
         self.p.git("merge", "-q", "--no-edit", "main")
         self.p.write(self.PRD, self.APPROVED + self.BODY.replace("NO incluye", "Incluye"))
         self.assertEqual(self.found(), [("human_gate", "doc_approval", self.PRD)])
+
+
+class HiddenByGitTest(unittest.TestCase):
+    """Enlaces, submódulos y atributos de git no pueden esconder a la puerta lo que cambia."""
+
+    SPEC = "---\nid: SPEC-002\nstatus: approved\napproved_by: ana\napproved_at: 2026-12-01\n---\n# Spec\n"
+
+    def setUp(self):
+        self.p = TempProject(git=True)
+        self.addCleanup(self.p.cleanup)
+        self.p.write("src/a.test.js", "it('a', () => {})\n")
+        self.p.write("notas/x/spec.md", self.SPEC)
+        self.start()
+
+    def start(self):
+        self.p.commit_all("base")
+        self.p.git("switch", "-q", "-C", "base")
+        self.p.git("switch", "-q", "-C", "feature")
+
+    def link(self, rel, target):
+        self.p.path(rel).parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, self.p.path(rel))
+
+    def submodule(self, rel):
+        self.p.git("update-index", "--add", "--cacheinfo", f"160000,{self.p.git('rev-parse', 'HEAD').strip()},{rel}")
+
+    def found(self, add=True):
+        if add:
+            self.p.git("add", "-A")
+        self.p.git("commit", "-qm", "cambio")
+        return [(f.kind, f.category, f.path) for f in gate.collect(Project.load(self.p.dir), "base")]
+
+    # -- enlaces simbólicos ---------------------------------------------------
+    def test_link_to_an_approved_spec_outside_the_docs(self):
+        self.link("specs/002-pagos", "../notas/x")
+        self.assertEqual([s.front["status"] for s in Project.load(self.p.dir).specs()], ["approved"], "el sistema la da por buena")
+        self.assertEqual(self.found(), [("human_gate", "link", "specs/002-pagos")])
+
+    def test_links_where_the_system_reads(self):
+        for rel in ("docs/02-product/vision.md", "docs/06-delivery/tasks/TASK-009.json", "app/src/test/fixtures", "docs/nueva"):
+            with self.subTest(rel):
+                self.link(rel, "/dev/null")
+                self.assertIn(("human_gate", "link", rel), self.found())
+
+    def test_link_in_place_of_a_whole_folder(self):
+        self.p.git("rm", "-rq", "--cached", "docs")
+        shutil.move(str(self.p.path("docs")), str(self.p.path("notas/docs")))
+        self.link("docs", "notas/docs")
+        self.assertIn(("human_gate", "link", "docs"), self.found())
+
+    def test_folders_the_system_reads_follow_the_configuration(self):
+        proj = Project.load(self.p.dir)
+        proj.config.update(governed_docs=["manual/*.md"], task_dirs=["plan/tareas"], requirement_sources=["requisitos/*/spec.md"])
+        for rel in ("manual", "manual/a.md", "plan", "plan/tareas/x", "requisitos/001", "docs", "docs/06-delivery", "specs/a"):
+            self.assertTrue(proj.is_read_by_system(rel), rel)
+        for rel in ("src", "manuales", "docs/otra", "plan/ideas"):
+            self.assertFalse(proj.is_read_by_system(rel), rel)
+        proj.config["governed_docs"] = ["**/*.md"]
+        self.assertTrue(proj.is_read_by_system("src"), "puede haber documentos en cualquier carpeta")
+
+    def test_link_that_changes_its_target(self):
+        self.link("specs/002-pagos", "../notas/x")
+        self.start()
+        self.p.path("specs/002-pagos").unlink()
+        self.link("specs/002-pagos", "../notas/y")
+        self.assertEqual(self.found(), [("human_gate", "link", "specs/002-pagos")])
+
+    def test_link_in_the_code_is_not_reported(self):
+        self.link("src/comun", "../lib/comun")
+        self.assertEqual(self.found(), [])
+
+    def test_removing_a_link_is_not_reported(self):
+        self.link("docs/nueva", "../notas")
+        self.start()
+        self.p.path("docs/nueva").unlink()
+        self.assertEqual(self.found(), [])
+
+    # -- submódulos -----------------------------------------------------------
+    def test_submodule_that_asks_git_to_be_ignored(self):
+        self.p.write(".gitmodules", '[submodule "x"]\n\tpath = .claude/skills/extra\n\turl = https://example.com/x\n\tignore = all\n')
+        self.p.git("add", ".gitmodules")
+        self.submodule(".claude/skills/extra")
+        self.submodule("specs/003-ajena")
+        found = self.found(add=False)
+        for expected in [("human_gate", "protected", ".gitmodules"), ("human_gate", "protected", ".claude/skills/extra"),
+                         ("human_gate", "link", ".claude/skills/extra"), ("human_gate", "link", "specs/003-ajena")]:
+            self.assertIn(expected, found)
+
+    # -- atributos ------------------------------------------------------------
+    def test_attributes_do_not_hide_a_disabled_test(self):
+        self.p.write(".gitattributes", "*.test.js -diff\n")
+        self.p.write("src/a.test.js", "it.skip('a', () => {})\n")
+        self.assertEqual(self.found(), [("human_gate", "protected", ".gitattributes"), ("human_gate", "tests", "src/a.test.js")])
+
+    def test_attributes_in_any_folder_are_protected(self):
+        self.p.write("docs/.gitattributes", "*.md -diff\n")
+        self.assertEqual(self.found(), [("human_gate", "protected", "docs/.gitattributes")])
+
+    # -- marcadores que se escapaban al leer el diff ----------------------------
+    def test_disabled_test_in_a_line_that_starts_with_two_pluses(self):
+        self.p.write("src/a.test.js", "it('a', () => {})\n++i; it.skip('b', () => {})\n")
+        self.assertEqual(self.found(), [("human_gate", "tests", "src/a.test.js")])
+
+    def test_disabled_test_in_a_path_that_git_would_read_as_a_pattern(self):
+        self.p.write(":(glob)x/a.test.js", "it.skip('a', () => {})\n")
+        self.assertEqual(self.found(), [("human_gate", "tests", ":(glob)x/a.test.js")])
+
+    def test_file_header_is_not_an_added_line(self):
+        self.p.write("src/it.skip/b.test.js", "it('b', () => {})\n")
+        self.assertEqual(self.found(), [])
+
+    # -- nombres --------------------------------------------------------------
+    def test_backslash_in_a_name(self):
+        # En Linux y macOS es un fichero suelto en la raíz; en Windows, uno dentro de src.
+        self.p.git("mv", "src/a.test.js", "src\\a.test.js")
+        self.assertIn(("human_gate", "name", "src\\a.test.js"), self.found())
 
 
 if __name__ == "__main__":

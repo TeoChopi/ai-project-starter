@@ -19,7 +19,7 @@ Las capas 3 y 4 son la frontera real: cualquier cosa que un agente consiga en lo
 
 - Pasar tareas a `ready` o `done`, escribir `approvals` ni aprobar documentos, requisitos o épicas.
 - Cambiar el alcance (criterios, plan de pruebas, `allowed_scope`) de una tarea ya aprobada.
-- Editar rutas protegidas: `AGENTS.md` y `CLAUDE.md` (a cualquier profundidad), `CLAUDE.local.md`, `.mcp.json`, `ai-project.json`, `.claude/`, `.github/`, `.git/`, `scripts/`, `schemas/`, `evals/`, `.gitleaks.toml`, `.pre-commit-config.yaml`. El núcleo está fijado en código: la configuración puede ampliar la lista, nunca reducirla. `CLAUDE.local.md` y `.mcp.json` están protegidos porque permitirían a un agente dejarse instrucciones o herramientas para sesiones futuras.
+- Editar rutas protegidas: `AGENTS.md` y `CLAUDE.md` (a cualquier profundidad), `CLAUDE.local.md`, `.mcp.json`, `ai-project.json`, `.claude/`, `.github/`, `.git/`, `scripts/`, `schemas/`, `evals/`, `.gitleaks.toml`, `.pre-commit-config.yaml`, `.gitattributes`, `.gitmodules`. El núcleo está fijado en código: la configuración puede ampliar la lista, nunca reducirla. `CLAUDE.local.md` y `.mcp.json` están protegidos porque permitirían a un agente dejarse instrucciones o herramientas para sesiones futuras; `.gitattributes` y `.gitmodules`, porque pueden hacer que git esconda cambios.
 - Modificar tareas o documentos gobernados desde la shell (`sed -i`, `cp`, `mv`, `dd`, `patch`, `git apply`, scripts en línea): solo con las herramientas de edición, donde se aplican las reglas.
 - Escribir órdenes en `notes` o en la evidencia de una tarea (se inyectan en sesiones futuras).
 - Leer o escribir secretos (`.env`, claves de firma, `local.properties`, credenciales cloud).
@@ -68,6 +68,7 @@ Para que Claude Code te ayude a cambiar los guardarraíles, lanza la sesión tú
 - En un repositorio privado con GitHub Free no hay rulesets ni protección de ramas: las comprobaciones avisan, pero no impiden fusionar. `aps.py doctor` lo detecta.
 - Las escrituras que hace un MCP (por ejemplo, Pencil sobre un `.pen`) no pasan por los hooks de edición. Por eso `approval-gate` pide aprobación humana para cualquier cambio en un `.pen` (`design_files`).
 - `approval-gate` analiza cómo quedaría la rama base al fusionar la PR, pero solo cuando se ejecuta. Si apruebas algo en `main` y después vas a fusionar una PR que ya estaba en verde, fusiona antes `main` en ella y súbela: la etiqueta se retira y la puerta vuelve a comprobarlo todo. Volver a lanzar los checks no basta si la PR ya tiene la etiqueta, porque sigue contando como aprobada.
+- `approval-gate` avisa cuando se añade o cambia un submódulo, o un enlace simbólico donde el sistema lee documentos, tareas, tests o rutas protegidas, pero no sigue lo que hay detrás. Si apruebas un enlace, los cambios en su destino ya no avisarán.
 - De un requisito aprobado se vigila su fila de la tabla. El detalle que se escriba aparte solo está protegido si el documento también está aprobado.
 - En la primera PR que adopta este sistema, la rama base no tiene `aps` y la puerta usa los scripts de la PR (se avisa en el log).
 
