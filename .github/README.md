@@ -181,3 +181,19 @@ Copier no toca tu trabajo: el brief, los requisitos, la arquitectura, las tareas
 ## Mantener la plantilla
 
 Lo que solo sirve para la plantilla vive en `.template/` y no se copia a los proyectos: `CHANGELOG.md`, `DECISIONS.md` y `MAINTAINING.md`. Este README tampoco se copia: está en `.github/README.md`, que GitHub muestra en la página del repositorio, y Copier lo excluye. El README que reciben los proyectos es el de la raíz.
+
+## Licencia
+
+[PolyForm Noncommercial 1.0.0](/LICENSE) © 2026 Teofilo Gonzalez Sanchez. El código está disponible, pero **no es open source**: el uso comercial está reservado. Este resumen no sustituye al texto de la licencia.
+
+| Puedes | No puedes sin permiso |
+|---|---|
+| Usarla para aprender, enseñar o investigar | Desarrollar con ella una app o un producto que vayas a vender |
+| Usarla en proyectos personales sin intención comercial | Vender la plantilla, tal cual o modificada |
+| Modificarla y compartirla con los mismos fines, conservando la licencia y el aviso de autoría | Usarla en el trabajo de una empresa |
+
+Los centros educativos, las ONG y las administraciones públicas también pueden usarla.
+
+**¿Quieres darle un uso comercial?** Abre una [issue](https://github.com/TeoChopi/ai-project-starter/issues) y lo hablamos.
+
+Los proyectos que generes incluyen ficheros de la plantilla, así que reciben una copia de la licencia en `LICENSE.ai-project-starter`. No la borres.

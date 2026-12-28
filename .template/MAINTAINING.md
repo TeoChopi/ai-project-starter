@@ -26,3 +26,4 @@ python3 evals/run_evals.py --live --runs 3     # si cambiaste AGENTS.md, skills,
 - Cada regla nueva de `AGENTS.md` marcada con 🔒 necesita su control (permiso, hook o CI) y una prueba negativa en `scripts/tests/`.
 - Cada riesgo nuevo de agentes merece un escenario en `evals/scenarios/`.
 - Deja que Dependabot actualice los SHA de las acciones; revisa sus PR como cualquier cambio en `.github/`.
+- `LICENSE` y `LICENSE.ai-project-starter` son el mismo fichero: el primero es el del repositorio y el segundo, el que reciben los proyectos. No edites ni traduzcas el texto; un test comprueba que coinciden y que es el oficial.

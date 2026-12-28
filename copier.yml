@@ -8,6 +8,7 @@ _exclude:
   - ".template"
   - "copier.yml"
   - ".github/README.md"   # README de la plantilla; el proyecto recibe el de la raíz
+  - "/LICENSE"            # el proyecto elige su licencia; la de la plantilla viaja en LICENSE.ai-project-starter
   - "evals/results"
   - "build"
   - "__pycache__"
