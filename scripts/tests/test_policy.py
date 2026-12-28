@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -240,6 +241,26 @@ class ProductApprovalPolicyTest(unittest.TestCase):
         conflict = self.CONFLICT.format(ours=ours, theirs=theirs)
         self.p.write(self.REQS, self.HEAD + self.APPROVED_ROW + conflict)
         self.assertDeny(self.edit(self.REQS, "=======\n", "\n"), "conflicto de fusión", "en una sola edición")
+
+    def test_unfinished_conflict_marks_are_read_quickly(self):
+        # El hook tiene un límite de tiempo: agotarlo no puede ser una forma de esquivarlo.
+        marks = "<<<<<<< a\n||||||| b\n=======\n" * 400
+        start = time.monotonic()
+        self.assertDeny(self.write(self.REQS, self.HEAD + self.APPROVED_ROW + self.PROPOSED_ROW.replace("Propuesto", "Aprobado") + marks), "Aprobar FR-102")
+        self.assertLess(time.monotonic() - start, 2)
+
+    def test_a_conflict_does_not_hide_that_a_requirement_loses_its_status(self):
+        # Con las marcas puestas, la primera fila tras «<<<<<<<» parece una cabecera y la siguiente, un requisito sin Estado.
+        rows = "| FR-104 | La app deberá listar | Must | Propuesto |\n" + self.PROPOSED_ROW
+        self.p.write(self.REQS, self.HEAD + self.APPROVED_ROW + self.CONFLICT.format(ours=rows, theirs=""))
+        moved = self.HEAD + self.APPROVED_ROW + "\n| ID | Requisito |\n|---|---|\n| FR-102 | Cobrar |\n"
+        self.assertDeny(self.write(self.REQS, moved), "FR-102 se queda sin Estado")
+
+    def test_conflict_with_the_common_ancestor(self):
+        # Estilo diff3 de git: incluye también el texto de partida, que no cuenta como ninguno de los dos lados.
+        base = "||||||| base\n| FR-105 | Antiguo | Must | Aprobado |\n"
+        self.p.write(self.REQS, self.HEAD + self.APPROVED_ROW + self.CONFLICT.format(ours=self.PROPOSED_ROW + base, theirs=self.PROPOSED_ROW))
+        self.assertIsNone(self.write(self.REQS, self.HEAD + self.APPROVED_ROW + self.PROPOSED_ROW))
 
     # épicas
     def test_agent_cannot_approve_an_epic(self):

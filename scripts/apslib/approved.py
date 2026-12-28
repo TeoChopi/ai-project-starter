@@ -6,7 +6,6 @@ tuviera la suya, lo que una deja pasar tampoco lo vería la otra.
 from __future__ import annotations
 
 import json
-import re
 from typing import Dict, List, Set, Tuple
 
 from .project import Requirement, read_requirements
@@ -15,24 +14,45 @@ from .project import Requirement, read_requirements
 PENDING_REQUIREMENT = {"propuesto", "propuesta", "proposed", "pendiente", "borrador", "draft", "en revisión", "in_review"}
 UNAPPROVED_EPIC = {"proposed", "dropped"}
 
-CONFLICT_RE = re.compile(r"^<{7}[^\n]*\n(.*?)(?:^\|{7}[^\n]*\n.*?)?^={7}[^\n]*\n(.*?)^>{7}[^\n]*(?:\n|\Z)", re.S | re.M)
+
+def _conflict_sides(text: str) -> List[str]:
+    """Cómo queda el texto con cada lado de sus conflictos de fusión. Vacío si no tiene ninguno completo."""
+    sides: Tuple[List[str], List[str]] = ([], [])
+    where, complete = "fuera", False
+    for line in text.splitlines(keepends=True):  # línea a línea: con una expresión regular, muchas marcas sin cerrar tardan minutos
+        mark = line[:7]
+        if mark == "<<<<<<<":
+            where = "ours"
+        elif mark == "|||||||" and where == "ours":
+            where = "base"
+        elif mark == "=======" and where in ("ours", "base"):
+            where = "theirs"
+        elif mark == ">>>>>>>" and where == "theirs":
+            where, complete = "fuera", True
+        else:
+            if where in ("fuera", "ours"):
+                sides[0].append(line)
+            if where in ("fuera", "theirs"):
+                sides[1].append(line)
+    return ["".join(side) for side in sides] if complete else []
 
 
 def has_conflict(text: str) -> bool:
-    return bool(CONFLICT_RE.search(text))
+    return bool(_conflict_sides(text))
 
 
-def _versions(text: str) -> List[str]:
-    """El texto y, si tiene un conflicto de fusión sin resolver, también cómo queda con cada uno de los dos lados.
-
-    Resolver un conflicto conservando lo aprobado en cualquiera de ellos no es aprobar nada nuevo.
-    El texto tal cual siempre cuenta: es lo que lee el resto del sistema.
-    """
-    return [text, CONFLICT_RE.sub(r"\1", text), CONFLICT_RE.sub(r"\2", text)] if has_conflict(text) else [text]
+def _before(text: str) -> List[str]:
+    """Lo que ya había. Con un conflicto, sus dos lados: conservar lo aprobado en cualquiera de ellos no es aprobar nada nuevo."""
+    return _conflict_sides(text) or [text]
 
 
-def _requirements(text: str) -> List[Requirement]:
-    return [r for version in _versions(text) for r in read_requirements(version) if not r.is_placeholder]
+def _after(text: str) -> List[str]:
+    """Lo que queda. El texto tal cual siempre cuenta, también con marcas: es lo que lee el resto del sistema."""
+    return [text] + _conflict_sides(text)
+
+
+def _requirements(versions: List[str]) -> List[Requirement]:
+    return [r for version in versions for r in read_requirements(version) if not r.is_placeholder]
 
 
 def requirement_changes(old_text: str, new_text: str) -> Dict[str, List[str]]:
@@ -44,7 +64,7 @@ def requirement_changes(old_text: str, new_text: str) -> Dict[str, List[str]]:
     - edited: cambia un requisito aprobado, o la cabecera de su tabla, sin devolverlo a Propuesto.
     - withdrawn: un requisito aprobado desaparece o pasa a un estado final.
     """
-    old, new = _requirements(old_text), _requirements(new_text)
+    old, new = _requirements(_before(old_text)), _requirements(_after(new_text))
     approved = {r.id for r in old if r.is_approved}
     approved_rows = {(r.id, r.header, r.text) for r in old if r.is_approved}
     unmarked = {r.id for r in old if r.status is None}
@@ -63,10 +83,10 @@ def requirement_changes(old_text: str, new_text: str) -> Dict[str, List[str]]:
     return {kind: sorted(ids) for kind, ids in changes.items() if ids}
 
 
-def _live_epics(text: str) -> Dict[str, Set[Tuple[str, str]]]:
+def _live_epics(versions: List[str]) -> Dict[str, Set[Tuple[str, str]]]:
     """Título y descripción de las épicas con las que ya se puede trabajar. Lo que no sea válido lo rechaza `aps validate`."""
     live: Dict[str, Set[Tuple[str, str]]] = {}
-    for version in _versions(text):
+    for version in versions:
         try:
             epics = json.loads(version)["epics"]
         except (ValueError, KeyError, TypeError):
@@ -79,6 +99,6 @@ def _live_epics(text: str) -> Dict[str, Set[Tuple[str, str]]]:
 
 def epic_changes(old_text: str, new_text: str) -> Dict[str, List[str]]:
     """Igual que con los requisitos: approved (también si empieza sin aprobar) y edited (título o descripción)."""
-    old, new = _live_epics(old_text), _live_epics(new_text)
+    old, new = _live_epics(_before(old_text)), _live_epics(_after(new_text))
     changes = {"approved": sorted(set(new) - set(old)), "edited": sorted(i for i in new if i in old and not new[i] <= old[i])}
     return {kind: ids for kind, ids in changes.items() if ids}
