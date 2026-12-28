@@ -455,5 +455,101 @@ class ApprovedContentTest(unittest.TestCase):
         self.assertEqual(self.findings(), [])
 
 
+class ProductApprovalTest(unittest.TestCase):
+    """Requisitos y épicas aprobados sin pasar por el hook: la puerta los ve igual (AUD-004)."""
+
+    REQS = "docs/02-product/functional-requirements.md"
+    EPICS = "docs/06-delivery/epics.json"
+    HEAD = "| ID | Requisito | Prioridad | Estado |\n|---|---|---|---|\n"
+    ROWS = {"FR-101": ("mostrar", "Aprobado"), "FR-102": ("filtrar", "Propuesto"), "FR-103": ("avisar", "Aprobado")}
+
+    def setUp(self):
+        self.p = TempProject(git=True)
+        self.addCleanup(self.p.cleanup)
+        self.write_reqs()
+        self.write_epics(("EP-001", "proposed"), ("EP-002", "approved"))
+        self.p.commit_all("base")
+        self.p.git("branch", "base")
+        self.p.git("switch", "-q", "-c", "feature")
+
+    def table(self, rows):
+        return self.HEAD + "".join(f"| {rid} | La app deberá {text} | Must | {status} |\n" for rid, (text, status) in rows.items())
+
+    def write_reqs(self, rel=REQS, base=ROWS, **changes):
+        rows = {rid: changes.get(rid.replace("-", "_"), row) for rid, row in base.items()}
+        self.p.write(rel, "# Requisitos\n\n" + self.table({k: v for k, v in rows.items() if v}))
+
+    def write_epics(self, *epics):
+        self.p.write_json(self.EPICS, {"project_id": "TEST", "epics": [{"id": i, "title": "Calendario", "status": s} for i, s in epics]})
+
+    def found(self):
+        self.p.commit_all("cambio")
+        return {(f.kind, f.category, f.path, f.detail) for f in gate.collect(Project.load(self.p.dir), "base")}
+
+    def test_requirement_approved(self):
+        self.write_reqs(FR_102=("filtrar", "Aprobado"))
+        self.assertEqual(self.found(), {("human_gate", "requirement", self.REQS, "requisitos que pasan a aprobados: FR-102")})
+
+    def test_requirements_born_approved_in_a_spec(self):
+        rel = "specs/001-calendario/spec.md"
+        self.write_reqs(rel, {"FR-201": ("cobrar", "Aprobado"), "FR-202": ("listar", "Propuesto"), "BR-001": ("limitar", "Aprobada")})
+        self.assertEqual(self.found(), {("human_gate", "requirement", rel, "requisitos que pasan a aprobados: BR-001, FR-201")})
+
+    def test_requirement_without_status_column(self):
+        self.p.write(self.REQS, self.p.path(self.REQS).read_text(encoding="utf-8").replace("| Estado |", "| Nota |"))
+        self.assertEqual(self.found(), {("human_gate", "requirement", self.REQS, "requisitos sin columna Estado, que contarían como aprobados: FR-101, FR-102, FR-103")})
+
+    def test_approved_requirement_changed_and_removed(self):
+        self.write_reqs(FR_101=("cobrar", "Aprobado"), FR_103=None)
+        self.assertEqual(self.found(), {
+            ("human_gate", "requirement", self.REQS, "cambian requisitos ya aprobados: FR-101"),
+            ("human_gate", "requirement", self.REQS, "requisitos aprobados que se quitan o se retiran: FR-103")})
+
+    def test_requirements_file_deleted_or_moved_away(self):
+        self.p.git("mv", self.REQS, "notas.md")
+        self.assertEqual({f[1:3] for f in self.found()}, {("requirement", self.REQS)})
+
+    def test_file_that_becomes_a_source_with_approved_rows(self):
+        self.write_reqs("notas.md", {"FR-301": ("cobrar", "Aprobado"), "FR-302": ("listar", "Propuesto")})
+        self.p.commit_all("fuera de las fuentes no cuenta")
+        self.p.git("branch", "-f", "base")
+        self.p.git("mv", "notas.md", "docs/02-product/pagos.md")
+        self.assertEqual({f[1:] for f in self.found()}, {("requirement", "docs/02-product/pagos.md", "requisitos que pasan a aprobados: FR-301")})
+
+    def test_a_second_row_with_the_same_id(self):
+        # El registro se queda con la primera fila: duplicar el ID más arriba cambiaría el requisito aprobado.
+        text = self.p.path(self.REQS).read_text(encoding="utf-8")
+        self.p.write(self.REQS, text.replace(self.HEAD, self.HEAD + "| FR-101 | La app deberá cobrar | Must | Aprobado |\n"))
+        self.assertEqual({f[3] for f in self.found()}, {"cambian requisitos ya aprobados: FR-101"})
+
+    def test_proposed_requirements_change_freely(self):
+        self.write_reqs(FR_101=("cobrar", "Propuesto"), FR_102=("filtrar por nivel", "Propuesto"))
+        self.write_reqs("specs/001-calendario/spec.md", {"FR-201": ("listar", "Propuesto")})
+        self.assertEqual(self.found(), set())
+
+    def test_backslash_in_the_name(self):
+        rel = "docs/02-product/z\\pagos.md"
+        self.write_reqs(rel, {"FR-301": ("cobrar", "Aprobado")})
+        self.assertIn("FR-301", Project.load(self.p.dir).requirements()[0])
+        self.assertEqual({f[1:] for f in self.found()}, {("requirement", rel, "requisitos que pasan a aprobados: FR-301")})
+
+    def test_requirement_examples_do_not_count(self):
+        self.p.write("specs/001-calendario/spec.md", "```\n" + self.table({"FR-201": ("cobrar", "Aprobado")}) + "```\n" + self.table({"FR-202": ("[...]", "Aprobado")}))
+        self.p.write("docs/01-discovery/ideas.md", self.table({"FR-203": ("cobrar", "Aprobado")}))
+        self.assertEqual(self.found(), set())
+
+    def test_epic_approved_or_born_approved(self):
+        self.write_epics(("EP-001", "in_progress"), ("EP-002", "approved"), ("EP-003", "approved"), ("EP-004", "proposed"))
+        self.assertEqual(self.found(), {("human_gate", "epic", self.EPICS, "épicas que pasan a aprobadas: EP-001, EP-003")})
+
+    def test_approved_epic_changed(self):
+        self.p.write(self.EPICS, self.p.path(self.EPICS).read_text(encoding="utf-8").replace("Calendario", "Pagos"))
+        self.assertEqual(self.found(), {("human_gate", "epic", self.EPICS, "cambian épicas ya aprobadas: EP-002")})
+
+    def test_approved_epic_moves_on(self):
+        self.write_epics(("EP-001", "dropped"), ("EP-002", "done"))
+        self.assertEqual(self.found(), set())
+
+
 if __name__ == "__main__":
     unittest.main()

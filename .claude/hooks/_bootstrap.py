@@ -36,5 +36,5 @@ def fail_closed(message: str) -> None:
 
 def emit(decision) -> None:
     if decision is not None:
-        print(json.dumps(decision.to_hook_output(), ensure_ascii=False))
+        print(json.dumps(decision.to_hook_output()))  # en ASCII: si no se pudiera imprimir, el hook fallaría sin bloquear
     sys.exit(0)

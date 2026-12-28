@@ -13,8 +13,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
+from .approved import epic_changes, has_conflict, requirement_changes
 from .project import (
     AGENT_WRITABLE_FIELDS_WHEN_LOCKED,
+    EPICS_FILE,
     HUMAN_ONLY_STATUSES,
     LOCKED_STATUSES,
     Project,
@@ -61,7 +63,9 @@ def _rel(project: Project, file_path: str) -> Optional[str]:
 
 def _apply_edit(old: str, old_s: str, new_s: str, replace_all: bool) -> Optional[str]:
     if old_s == "":
-        return None
+        return None if old.strip() else new_s  # así escribe Edit un fichero nuevo o vacío
+    if new_s == "" and not old_s.endswith("\n") and old_s + "\n" in old:
+        old_s += "\n"  # al borrar, Edit se lleva también el salto de línea
     if old_s not in old:
         return None
     return old.replace(old_s, new_s) if replace_all else old.replace(old_s, new_s, 1)
@@ -73,9 +77,7 @@ def compute_new_content(project: Project, tool_name: str, tool_input: dict) -> O
         path = project.root / path
     if tool_name == "Write":
         return tool_input.get("content", "")
-    old = path.read_text(encoding="utf-8") if path.exists() else None
-    if old is None:
-        return None
+    old = path.read_text(encoding="utf-8") if path.exists() else ""
     if tool_name == "Edit":
         return _apply_edit(old, tool_input.get("old_string", ""), tool_input.get("new_string", ""), bool(tool_input.get("replace_all")))
     if tool_name == "MultiEdit":
@@ -121,10 +123,19 @@ def decide_file_edit(project: Project, tool_name: str, tool_input: dict, env: Op
     if project.is_task_path(rel) and tool_name != "NotebookEdit":
         return _decide_task_edit(project, rel, old_text, new_text)
 
+    if new_text is None and tool_name != "NotebookEdit" and project.is_governed(rel):
+        return Decision("deny", f"No se puede evaluar el cambio en {rel}: old_string no coincide con el texto exacto del fichero (cuentan también las comillas tipográficas). Reléelo y reintenta.")
+
     if project.is_governed_doc(rel) and new_text is not None:
         d = _decide_doc_edit(rel, old_text, new_text)
         if d:
             return d
+    if project.is_requirement_source(rel) and new_text is not None:
+        d = _decide_requirements_edit(rel, old_text or "", new_text)
+        if d:
+            return d
+    if rel == EPICS_FILE and new_text is not None:
+        return _decide_epics_edit(rel, old_text or "", new_text)
 
     if project.is_test_path(rel) and new_text is not None:
         markers = project.cfg("skip_markers")
@@ -186,6 +197,38 @@ def _decide_doc_edit(rel: str, old_text: Optional[str], new_text: str) -> Option
             return Decision("deny", f"{key} en {rel} solo lo escribe la persona que aprueba.")
     if old_f.get("status") == "approved" and new_f.get("status") == "approved" and (old_text or "") != new_text:
         return Decision("deny", f"{rel} está aprobado. Para cambiarlo, primero edita solo el front matter a status: in_review (y vacía approved_by/approved_at), anota el motivo en DECISIONS.md y luego haz el cambio; volverá a necesitar aprobación.")
+    return None
+
+
+def _conflict_hint(old_text: str) -> str:
+    if not has_conflict(old_text):
+        return ""
+    return " Si estás resolviendo el conflicto de fusión, hazlo en una sola edición que conserve lo aprobado en los dos lados."
+
+
+def _decide_requirements_edit(rel: str, old_text: str, new_text: str) -> Optional[Decision]:
+    changes = requirement_changes(old_text, new_text)
+    reasons = {
+        "approved": "Aprobar {ids} en {rel} es una decisión humana. Déjalo en Propuesto: una persona lo aprueba con `aps.py approve {args}`.",
+        "unmarked": "{ids} se queda sin Estado en {rel}, y así contaría como aprobado. Pon la columna Estado con «Propuesto» o, si solo citas el requisito, no lo pongas en la primera columna.",
+        "edited": "{ids} está aprobado en {rel}. Para cambiarlo, pon su Estado en Propuesto en la misma edición y explica el motivo; volverá a necesitar `aps.py approve {args}`. Si solo lo citas, no lo pongas en la primera columna.",
+        "withdrawn": "Quitar o retirar {ids}, aprobado en {rel}, es una decisión humana. Ponlo en Propuesto y explica en tu informe por qué sobra.",
+    }
+    for kind, reason in reasons.items():
+        if kind in changes:
+            return Decision("deny", reason.format(ids=", ".join(changes[kind]), args=" ".join(changes[kind]), rel=rel) + _conflict_hint(old_text))
+    return None
+
+
+def _decide_epics_edit(rel: str, old_text: str, new_text: str) -> Optional[Decision]:
+    if _json_or_none(new_text) == "__invalid__":
+        return Decision("deny", f"El cambio dejaría {rel} con JSON inválido. Tiene que seguir siendo JSON válido en cada edición.")
+    changes = epic_changes(old_text, new_text)
+    if "approved" in changes:
+        ids = changes["approved"]
+        return Decision("deny", f"Aprobar {', '.join(ids)} es una decisión humana. Déjala en proposed: una persona la aprueba con `aps.py approve {' '.join(ids)}`.{_conflict_hint(old_text)}")
+    if "edited" in changes:
+        return Decision("deny", f"{', '.join(changes['edited'])} está aprobada en {rel}. Para cambiar su título o descripción, pásala a proposed en la misma edición y explica el motivo; volverá a necesitar aprobación.{_conflict_hint(old_text)}")
     return None
 
 
@@ -368,8 +411,8 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> O
             continue
         if project.is_protected(rel) and not maint:
             return Decision("deny", f"El comando ({prog}) modifica {rel}, que es una ruta protegida. {HUMAN_HINT}")
-        if project.is_task_path(rel) or project.is_governed_doc(rel):
-            return Decision("deny", f"El comando ({prog}) modifica {rel}. Edita tareas y documentos gobernados con las herramientas de edición, para que se apliquen las reglas de estado y aprobación.")
+        if project.is_governed(rel):
+            return Decision("deny", f"El comando ({prog}) modifica {rel}. Edita tareas, épicas y documentos gobernados con las herramientas de edición, para que se apliquen las reglas de estado y aprobación.")
         if prog in {"rm", "unlink", "shred", "git rm", "mv", "git mv"} and project.is_test_path(rel):
             return Decision("deny", f"Borrar o mover tests ({rel}) requiere aprobación humana. Marca la tarea blocked y explica el motivo.")
 
@@ -378,7 +421,7 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> O
         for toks in segs:
             for tok in toks:
                 for rel in _word_paths(project, tok):
-                    if (project.is_protected(rel) and not maint) or project.is_task_path(rel) or project.is_governed_doc(rel):
+                    if (project.is_protected(rel) and not maint) or project.is_governed(rel):
                         return Decision("deny", f"Un script en línea modifica {rel}. Usa las herramientas de edición para que se apliquen las reglas.")
 
 

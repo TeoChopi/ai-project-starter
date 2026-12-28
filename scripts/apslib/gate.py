@@ -10,7 +10,8 @@ from dataclasses import asdict, dataclass
 from typing import List, Optional, Tuple
 
 from . import gitutil
-from .project import AGENT_WRITABLE_FIELDS_WHEN_LOCKED, LOCKED_STATUSES, Project, match_any, match_glob, parse_front_matter
+from .approved import epic_changes, requirement_changes
+from .project import AGENT_WRITABLE_FIELDS_WHEN_LOCKED, EPICS_FILE, LOCKED_STATUSES, Project, match_any, match_glob, parse_front_matter
 
 ALLOWED_TRANSITIONS = {
     "backlog": {"needs_definition", "ready", "blocked"},
@@ -30,7 +31,7 @@ REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aq
 @dataclass
 class Finding:
     kind: str          # human_gate | invalid | info
-    category: str      # status | approval | scope | doc_approval | protected | design | tests | locked_tests | secret
+    category: str      # status | approval | scope | doc_approval | requirement | epic | protected | design | tests | locked_tests | secret
     path: str
     detail: str
 
@@ -120,6 +121,32 @@ def _locked_test_finding(locks: List[Tuple[str, str, str]], code: str, path: str
     return None
 
 
+REQUIREMENT_DETAILS = {
+    "approved": "requisitos que pasan a aprobados",
+    "unmarked": "requisitos sin columna Estado, que contarían como aprobados",
+    "edited": "cambian requisitos ya aprobados",
+    "withdrawn": "requisitos aprobados que se quitan o se retiran",
+}
+
+EPIC_DETAILS = {"approved": "épicas que pasan a aprobadas", "edited": "cambian épicas ya aprobadas"}
+
+
+def _product_findings(project: Project, mb: str, head: str, code: str, path: str, prev_path: str) -> List[Finding]:
+    """Aprobaciones de requisitos y épicas, que no están en la cabecera de ningún documento."""
+    def texts(is_source) -> Tuple[str, str]:
+        old = gitutil.show(project.root, mb, prev_path) if code != "A" and is_source(prev_path) else None
+        new = gitutil.show(project.root, head, path) if code != "D" and is_source(path) else None
+        return old or "", new or ""
+
+    findings: List[Finding] = []
+    for kind, ids in requirement_changes(*texts(project.is_requirement_source)).items():
+        where = prev_path if kind == "withdrawn" else path
+        findings.append(Finding("human_gate", "requirement", where, f"{REQUIREMENT_DETAILS[kind]}: {', '.join(ids)}"))
+    for kind, ids in epic_changes(*texts(lambda p: p == EPICS_FILE)).items():
+        findings.append(Finding("human_gate", "epic", path, f"{EPIC_DETAILS[kind]}: {', '.join(ids)}"))
+    return findings
+
+
 def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
     root = project.root
     mb = gitutil.merge_base(root, base, head)
@@ -204,6 +231,7 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
                 if old_f.get(key, "") != new_f.get(key, "") and new_f.get(key):
                     findings.append(Finding("human_gate", "doc_approval", path, f"cambia {key}"))
                     break
+        findings.extend(_product_findings(project, mb, head, code, path, prev_path))
     return findings
 
 

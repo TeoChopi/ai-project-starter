@@ -91,10 +91,14 @@ def _glob_regex(pattern: str) -> "re.Pattern[str]":
 
 
 def match_glob(rel_path: str, pattern: str) -> bool:
-    rel = rel_path.replace("\\", "/")
-    while rel.startswith("./"):
-        rel = rel[2:]
-    return bool(_glob_regex(pattern).match(rel))
+    # «\» separa carpetas en Windows, pero en Linux y macOS es un carácter más del nombre: vale cualquiera de las dos lecturas.
+    regex = _glob_regex(pattern)
+    for rel in {rel_path, rel_path.replace("\\", "/")}:
+        while rel.startswith("./"):
+            rel = rel[2:]
+        if regex.match(rel):
+            return True
+    return False
 
 
 def match_any(rel_path: str, patterns: Iterable[str]) -> bool:
@@ -145,6 +149,7 @@ class Requirement:
     line: int
     text: str
     status: Optional[str]
+    header: Tuple[str, ...] = ()  # nombres de las columnas: sin ellos, el texto de la fila no dice qué es cada celda
 
     @property
     def is_placeholder(self) -> bool:
@@ -153,6 +158,37 @@ class Requirement:
     @property
     def is_approved(self) -> bool:
         return (self.status or "").strip().lower() in {"aprobado", "aprobada", "approved", "confirmado"}
+
+
+def read_requirements(text: str, rel: str = "") -> List[Requirement]:
+    """Requisitos de un texto: filas de tabla Markdown cuya 1.ª celda es FR/NFR/BR-###, en orden y con repetidos."""
+    found: List[Requirement] = []
+    header: Optional[List[str]] = None
+    in_code = False
+    for number, line in enumerate(text.splitlines(), start=1):
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code:
+            continue
+        if not line.lstrip().startswith("|"):
+            header = None
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+            continue
+        if header is None:
+            header = [c.lower() for c in cells]
+            continue
+        if not cells or not REQ_ID_RE.match(cells[0]):
+            continue
+        status = None
+        for name in ("estado", "status"):
+            if name in header:
+                pos = header.index(name)
+                status = cells[pos] if pos < len(cells) else None
+        found.append(Requirement(cells[0], rel, number, " | ".join(cells[1:]), status, tuple(header)))
+    return found
 
 
 @dataclass
@@ -241,6 +277,14 @@ class Project:
     def is_governed_doc(self, rel_path: str) -> bool:
         return rel_path.endswith(".md") and match_any(rel_path, self.cfg("governed_docs"))
 
+    def is_requirement_source(self, rel_path: str) -> bool:
+        return match_any(rel_path, self.cfg("requirement_sources")) and not any(part.startswith("_") for part in rel_path.split("/"))
+
+    def is_governed(self, rel_path: str) -> bool:
+        """Tareas, épicas, documentos y requisitos: un agente solo los cambia con las herramientas de edición."""
+        return (self.is_task_path(rel_path) or rel_path == EPICS_FILE or self.is_governed_doc(rel_path)
+                or self.is_requirement_source(rel_path))
+
     def is_test_path(self, rel_path: str) -> bool:
         return match_any(rel_path, self.cfg("test_globs"))
 
@@ -297,42 +341,15 @@ class Project:
         duplicates: List[str] = []
         self.placeholder_requirements = []
         for p in self._expand(self.cfg("requirement_sources")):
-            rel = self.rel(p)
-            lines = p.read_text(encoding="utf-8").splitlines()
-            header: Optional[List[str]] = None
-            in_code = False
-            for idx, line in enumerate(lines):
-                if line.strip().startswith("```"):
-                    in_code = not in_code
-                    continue
-                if in_code:
-                    continue
-                if not line.lstrip().startswith("|"):
-                    header = None
-                    continue
-                cells = [c.strip() for c in line.strip().strip("|").split("|")]
-                if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
-                    continue
-                if header is None:
-                    header = [c.lower() for c in cells]
-                    continue
-                if not cells or not REQ_ID_RE.match(cells[0]):
-                    continue
-                status = None
-                for name in ("estado", "status"):
-                    if name in header:
-                        pos = header.index(name)
-                        status = cells[pos] if pos < len(cells) else None
-                text = " | ".join(cells[1:])
-                req = Requirement(cells[0], rel, idx + 1, text, status)
+            for req in read_requirements(p.read_text(encoding="utf-8"), self.rel(p)):
                 if req.is_placeholder:
                     # Filas de ejemplo de la plantilla: avisan, pero no ocupan el ID.
                     self.placeholder_requirements.append(req)
-                    continue
-                if req.id in registry:
-                    duplicates.append(f"{req.id} definido en {registry[req.id].file}:{registry[req.id].line} y en {rel}:{idx + 1}")
-                    continue
-                registry[req.id] = req
+                elif req.id in registry:
+                    first = registry[req.id]
+                    duplicates.append(f"{req.id} definido en {first.file}:{first.line} y en {req.file}:{req.line}")
+                else:
+                    registry[req.id] = req
         return registry, duplicates
 
 
