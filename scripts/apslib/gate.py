@@ -6,8 +6,9 @@ salte los hooks locales (p. ej. editando con un script), el cambio aparece aquí
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass
-from typing import List, Optional, Tuple
+from typing import List, Optional, Set, Tuple
 
 from . import gitutil
 from .approved import epic_changes, requirement_changes
@@ -134,10 +135,10 @@ def _product_findings(project: Project, old_ref: str, new_ref: str, code: str, p
 
 
 def _merged_status_finding(path: str, old: dict, new: dict) -> List[Finding]:
-    """Cambio de estado que solo existe al fusionar. Llegar a ready o done ya se ve en los commits de la rama."""
+    """Cambio de estado respecto a la base actual. `collect` descarta los que ya se ven en los commits de la rama."""
     before, after = old.get("status"), new.get("status")
     leaves_draft = before in DRAFT_STATUSES and after not in DRAFT_STATUSES and ready_approval(old) and old.get("approvals") == new.get("approvals")
-    if before != after and (before == "done" or leaves_draft):
+    if before != after and (before == "done" or after in HUMAN_GATED_TARGETS or leaves_draft):
         return [Finding("human_gate", "status", path, f"{before} → {after} al fusionar" + (" en una tarea ya aprobada, sin otra aprobación" if leaves_draft else ""))]
     return []
 
@@ -148,8 +149,9 @@ def _tests_are_not_the_approved_ones(root, old_ref: str, new_ref: str, old: dict
     if not approved or not is_approved(new) or old.get("status") == "done":
         return False
     now = tests_sha256(new, gitutil.tree(root, new_ref))
-    # Aprobada antes y con los mismos tests a los dos lados: si no son los aprobados, no los ha cambiado esta PR.
-    inherited = (ready_approval(old) or {}).get("tests_sha256") == approved and now == tests_sha256(new, gitutil.tree(root, old_ref))
+    # Ya se trabajaba en ella y con los mismos tests a los dos lados: si no son los aprobados, no los ha cambiado esta PR.
+    # Si vuelve de definición, sí hay que decirlo: allí los tests no están bloqueados y nadie los ha mirado.
+    inherited = is_approved(old) and (ready_approval(old) or {}).get("tests_sha256") == approved and now == tests_sha256(new, gitutil.tree(root, old_ref))
     return now != approved and not inherited
 
 
@@ -164,10 +166,19 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
     if gitutil.commit_id(root, base) != born:
         merged, conflicts = gitutil.merged_tree(root, base, head)
         if merged is None:
-            findings += [Finding("invalid", "merge", path, "conflicto con la rama base: fusiónala en esta y resuélvelo") for path in conflicts]
+            findings += [Finding("invalid", "merge", path, "conflicto con la rama principal: fusiónala en esta y resuélvelo") for path in conflicts]
         else:
-            findings += [f for f in _compare(project, base, merged, steps=False) if f not in findings]
+            seen = {step for f in findings for step in _status_step(f)}
+            findings += [f for f in _compare(project, base, merged, steps=False) if f not in findings and not _status_step(f) & seen]
     return findings
+
+
+def _status_step(finding: Finding) -> Set[Tuple[str, str, str]]:
+    """Para no repetir un aviso: sale del mismo estado («done → in_progress al fusionar») o llega al mismo ready o done."""
+    step = re.search(r"(\w+) → (\w+)", finding.detail) if finding.category == "status" else None
+    if not step:
+        return set()
+    return {(finding.path, "desde", step[1])} | ({(finding.path, "hasta", step[2])} if step[2] in HUMAN_GATED_TARGETS else set())
 
 
 def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[Finding]:

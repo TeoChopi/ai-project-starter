@@ -409,6 +409,15 @@ class GateScopeTest(ScopeTestCase):
         self.step(approved_task("in_progress"))
         self.assertEqual(self.found(), {("human_gate", "status", REL, "needs_definition → blocked en una tarea ya aprobada: desde ahí puede seguir sin otra aprobación")})
 
+    def test_tests_emptied_by_a_previous_pr_while_it_was_being_defined(self):
+        # En needs_definition los tests no están bloqueados. Al volver al trabajo, hay que decir que ya no son los aprobados.
+        data = self.approve("needs_definition")
+        self.p.write(TEST, "class CalendarTest\n")
+        self.p.write_task(data)
+        self.start()
+        self.step(dict(data, status="blocked"))
+        self.assertEqual({f[1] for f in self.found()}, {"status", "locked_tests"})
+
     def test_task_never_approved_can_be_blocked(self):
         self.p.write_task(task(status="needs_definition"))
         self.start()
@@ -489,6 +498,10 @@ class GateScopeTest(ScopeTestCase):
         self.start()
         self.step(dict(data, notes="Enlace a la versión"))
         self.assertEqual(self.found(), set())
+        # Si el test y la tarea cambian en la misma PR, avisa el candado del test, no la huella de la tarea.
+        self.p.write(TEST, "class CalendarTest { @Test fun c() {} }\n")
+        self.step(dict(data, notes="Otro enlace"))
+        self.assertEqual({f[1:3] for f in self.found()}, {("locked_tests", TEST)})
 
 
 if __name__ == "__main__":

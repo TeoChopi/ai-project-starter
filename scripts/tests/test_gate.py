@@ -648,8 +648,40 @@ class OldBranchTest(unittest.TestCase):
         self.on_main(lambda: self.write_task(status="done", approvals=self.READY))
         text = self.p.path(self.TASK).read_text(encoding="utf-8")
         self.p.write(self.TASK, text.replace('"risk":', '"status": "in_progress",\n  "risk":'))
-        details = [f.detail for f in self.collect() if f.category == "status"]
-        self.assertIn("done → in_progress al fusionar", details)
+        self.assertIn("done → in_progress al fusionar", self.status_details())
+
+    def status_details(self):
+        return [f.detail for f in self.collect() if f.category == "status"]
+
+    def test_a_step_seen_in_the_branch_is_not_repeated(self):
+        for before, after in (("done", "in_progress"), ("needs_definition", "blocked"), ("needs_definition", "ready")):
+            with self.subTest(f"{before} → {after}"):
+                self.p.git("switch", "-q", "main")
+                self.write_task(status=before, approvals=self.READY, notes=after)
+                self.p.commit_all("en main")
+                self.p.git("switch", "-q", "-C", "feature")
+                self.on_main(lambda: self.p.write(f"src/{before}{after}.kt", "x\n"))
+                self.write_task(status=after, approvals=self.READY, notes=after)
+                details = self.status_details()
+                self.assertEqual(len(details), 1, details)
+                self.assertNotIn("al fusionar", details[0])
+
+    def test_finished_again_by_the_merge(self):
+        # La rama nace con la tarea terminada y en main se reabre: en la rama no hay ningún cambio de estado que ver.
+        self.p.git("switch", "-q", "main")
+        self.write_task(status="done", approvals=self.READY)
+        self.p.commit_all("terminada")
+        self.p.git("switch", "-q", "-C", "feature")
+        self.on_main(lambda: self.write_task(status="in_progress", approvals=self.READY))
+        text = self.p.path(self.TASK).read_text(encoding="utf-8")
+        self.p.write(self.TASK, text.replace('"risk":', '"status": "done",\n  "risk":'))
+        self.assertEqual(self.status_details(), ["in_progress → done al fusionar"])
+
+    def test_going_from_draft_to_draft_needs_nobody(self):
+        self.on_main(lambda: self.write_task(status="backlog", approvals=self.READY))
+        text = self.p.path(self.TASK).read_text(encoding="utf-8")
+        self.p.write(self.TASK, text.replace('"risk":', '"status": "needs_definition",\n  "risk":'))
+        self.assertEqual(self.status_details(), [])
 
     def test_tests_changed_in_main_are_not_charged_to_the_task(self):
         def approve(tests):
