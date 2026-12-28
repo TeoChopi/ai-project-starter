@@ -11,7 +11,8 @@ from typing import List, Optional, Tuple
 
 from . import gitutil
 from .approved import epic_changes, requirement_changes
-from .project import AGENT_WRITABLE_FIELDS_WHEN_LOCKED, EPICS_FILE, LOCKED_STATUSES, Project, match_any, match_glob, parse_front_matter
+from .project import EPICS_FILE, Project, match_any, match_glob, parse_front_matter
+from .scope import changed_fields, is_approved, locked_patterns
 
 ALLOWED_TRANSITIONS = {
     "backlog": {"needs_definition", "ready", "blocked"},
@@ -81,17 +82,6 @@ def status_history(root, mb: str, head: str, path: str, prev_path: str, old: Opt
     return seq
 
 
-def _scope_is_approved(task: dict) -> bool:
-    """Una persona aprobó su alcance, y la tarea puede seguir adelante sin que lo vuelva a mirar.
-
-    Por eso cuenta también `blocked`: de ahí se vuelve a `in_progress` sin pasar otra vez por `ready`.
-    """
-    status, approvals = task.get("status"), task.get("approvals")
-    if status == "blocked":
-        return isinstance(approvals, list) and any(isinstance(a, dict) and a.get("gate") == "ready" for a in approvals)
-    return isinstance(status, str) and status in LOCKED_STATUSES
-
-
 def _locked_paths_at(project: Project, ref: str) -> List[Tuple[str, str, str]]:
     """(tarea, estado, patrón) de los locked_paths de las tareas aprobadas en ref.
 
@@ -101,10 +91,7 @@ def _locked_paths_at(project: Project, ref: str) -> List[Tuple[str, str, str]]:
     locks: List[Tuple[str, str, str]] = []
     for path, text in zip(tasks, gitutil.blobs(project.root, list(tasks.values()))):
         data = _load_json(text) or {}
-        execution = data.get("execution")
-        patterns = execution.get("locked_paths") if isinstance(execution, dict) else None
-        if _scope_is_approved(data) and isinstance(patterns, list):  # lo mal formado ya lo rechaza `aps validate`
-            locks.extend((str(data.get("id", path)), data["status"], p) for p in patterns if isinstance(p, str))
+        locks.extend((str(data.get("id", path)), data["status"], pattern) for pattern in locked_patterns(data))
     return locks
 
 
@@ -200,9 +187,8 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
             if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
                 findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones"))
-            if old and _scope_is_approved(old):
-                free = AGENT_WRITABLE_FIELDS_WHEN_LOCKED | {"approvals"}  # approvals ya tiene su propio hallazgo
-                changed = sorted(k for k in set(old) | set(new) if k not in free and old.get(k) != new.get(k))
+            if old and is_approved(old):
+                changed = changed_fields(old, new)
                 if changed:
                     findings.append(Finding("human_gate", "scope", path, f"cambia el alcance aprobado {changed} (estaba en '{old['status']}')"))
         elif project.is_task_path(prev_path):

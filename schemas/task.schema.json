@@ -348,6 +348,11 @@
           },
           "conditions": {
             "type": "string"
+          },
+          "scope_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "Huella del alcance aprobado (gate: ready). La escribe `aps approve`."
           }
         }
       }

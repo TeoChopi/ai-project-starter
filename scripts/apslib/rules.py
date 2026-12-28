@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,9 +14,13 @@ from .project import (
     EPICS_FILE,
     LOCKED_STATUSES,
     Project,
+    match_glob,
     parse_front_matter,
+    repeated_front_matter_keys,
+    repeated_json_keys,
     task_index,
 )
+from .scope import changed_since_approval, locked_patterns, ready_approval
 
 EVIDENCE_FOR_AC = {"ci_run", "test_report", "manual_check", "screenshot"}
 # Evidencias que son ficheros del repositorio: se comprueba que existen y, si hay sha256, que no han cambiado.
@@ -114,6 +119,14 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _project_files(root: Path) -> List[str]:
+    found: List[str] = []
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in {".git", "node_modules", "build"}]
+        found.extend((Path(folder) / name).relative_to(root).as_posix() for name in names)
+    return found
+
+
 def validate_project(project: Project, strict: bool = False) -> Report:
     rep = Report()
     if project.config_error:
@@ -186,6 +199,9 @@ def validate_project(project: Project, strict: bool = False) -> Report:
         if fm_schema:
             for e in schema_mod.validate(front, fm_schema):
                 rep.err(f"{rel} (front matter): {e}")
+        repeated = [k for k in repeated_front_matter_keys(text) if k in (fm_schema or {}).get("properties", {})]
+        if repeated:
+            rep.err(f"{rel} (front matter): claves repetidas {repeated}: quien lee el fichero ve un valor y el sistema usa otro")
         if front.get("status") == "approved":
             if not front.get("approved_by") or not front.get("approved_at"):
                 rep.err(f"{rel}: status approved exige approved_by y approved_at (los escribe una persona)")
@@ -198,6 +214,7 @@ def validate_project(project: Project, strict: bool = False) -> Report:
     risk_policy = project.cfg("risk_policy")
     index = task_index(tasks)
     seen_ids: Dict[str, str] = {}
+    files: Optional[List[str]] = None  # se listan solo si alguna tarea aprobada tiene locked_paths
 
     for t in tasks:
         if t.error:
@@ -208,6 +225,9 @@ def validate_project(project: Project, strict: bool = False) -> Report:
         if task_schema:
             for e in schema_mod.validate(d, task_schema):
                 rep.err(f"{name}: {e}")
+        repeated = repeated_json_keys(t.path.read_text(encoding="utf-8"))
+        if repeated:
+            rep.err(f"{name}: claves repetidas {repeated}: quien lee el fichero ve un valor y el sistema usa otro")
         tid = d.get("id") if isinstance(d.get("id"), str) else None
         if tid:
             if tid in seen_ids:
@@ -285,6 +305,18 @@ def validate_project(project: Project, strict: bool = False) -> Report:
                 req = registry.get(r)
                 if req and req.status is not None and not req.is_approved:
                     rep.err(f"{name}: el requisito {r} está '{req.status}', no aprobado")
+
+            if changed_since_approval(d):
+                rep.err(f"{name}: el alcance no es el que se aprobó el {ready_approval(d).get('at')}. Deshaz el cambio o, si es correcto, pásala a blocked y apruébala otra vez con `aps.py approve {tid}`")
+            elif "ready" in gates and status != "done" and not ready_approval(d).get("scope_sha256"):
+                rep.warn(f"{name}: la aprobación no guarda la huella del alcance (es de la v2.2.0 o anterior): no se puede comprobar si ha cambiado")
+        if status != "done":
+            for pattern in locked_patterns(d):
+                if files is None:
+                    files = _project_files(project.root)
+                if not any(match_glob(f, pattern) for f in files):
+                    hint = " (no se admiten {} ni [])" if re.search(r"[{}\[\]]", pattern) else ""
+                    rep.warn(f"{name}: locked_paths «{pattern}» no coincide con ningún fichero: no protege nada{hint}")
 
         if status == "ready":
             for dep in deps:

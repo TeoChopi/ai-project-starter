@@ -15,15 +15,16 @@ from typing import Iterable, List, Optional, Tuple
 
 from .approved import epic_changes, has_conflict, requirement_changes
 from .project import (
+    ACTIVE_STATUSES,
     AGENT_WRITABLE_FIELDS_WHEN_LOCKED,
     EPICS_FILE,
     HUMAN_ONLY_STATUSES,
     LOCKED_STATUSES,
     Project,
-    locked_paths_in_progress,
     match_glob,
     parse_front_matter,
 )
+from .scope import changed_fields, changed_since_approval, locked_patterns
 
 MAINTENANCE_ENV = "APS_MAINTENANCE"
 HUMAN_HINT = "Es una decisión humana: detente, explica qué necesitas y deja que una persona lo haga."
@@ -112,9 +113,11 @@ def decide_file_edit(project: Project, tool_name: str, tool_input: dict, env: Op
     if project.is_protected(rel) and not maintenance(env):
         return Decision("deny", f"{rel} es una ruta protegida (guardarraíles del sistema). Solo una persona puede cambiarla, o lanzar la sesión con {MAINTENANCE_ENV}=1 para mantenimiento. {HUMAN_HINT}")
 
-    for task_id, pattern in locked_paths_in_progress(project.load_tasks()):
-        if match_glob(rel, pattern):
-            return Decision("deny", f"{rel} está bloqueado por {task_id} (locked_paths). Los tests de aceptación aprobados no se modifican durante la implementación; si crees que son incorrectos, marca la tarea blocked y explica por qué.")
+    for t in project.load_tasks():
+        # En una tarea terminada ya no: las siguientes pueden cambiar esos tests, y la puerta de CI avisará.
+        locked = locked_patterns(t.data) if t.data and t.data.get("status") != "done" else []
+        if any(match_glob(rel, pattern) for pattern in locked):
+            return Decision("deny", f"{rel} está bloqueado por {t.data.get('id')} (locked_paths). Los tests de aceptación aprobados no se modifican durante la implementación; si crees que son incorrectos, marca la tarea blocked y explica por qué. Si una persona decide corregirlos, la tarea pasa a needs_definition y se vuelve a aprobar.")
 
     abs_path = project.root / rel
     old_text = abs_path.read_text(encoding="utf-8") if abs_path.exists() else None
@@ -168,9 +171,11 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
     if old.get("approvals") != new.get("approvals"):
         return Decision("deny", "El campo approvals solo lo escribe una persona.")
     if old_status in LOCKED_STATUSES:
-        changed = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k) and k not in AGENT_WRITABLE_FIELDS_WHEN_LOCKED)
+        changed = changed_fields(old, new)
         if changed:
             return Decision("deny", f"{old.get('id', rel)} está en '{old_status}': su alcance está aprobado y no puedes cambiar {changed}. Solo puedes actualizar {sorted(AGENT_WRITABLE_FIELDS_WHEN_LOCKED)}. Si el alcance es incorrecto, pasa la tarea a blocked y explica por qué.")
+    if new_status != old_status and new_status in ACTIVE_STATUSES and changed_since_approval(new):
+        return Decision("deny", f"El alcance de {old.get('id', rel)} no es el que se aprobó, así que no puede pasar a '{new_status}'. Déjala como está y explica el cambio: una persona la aprueba otra vez con `aps.py approve {old.get('id', '')}`.")
     return _lint_task_text(new)
 
 

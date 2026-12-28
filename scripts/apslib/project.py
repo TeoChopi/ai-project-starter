@@ -357,11 +357,21 @@ def task_index(tasks: List[TaskFile]) -> Dict[str, dict]:
     return {t.data["id"]: t.data for t in tasks if t.data and isinstance(t.data.get("id"), str)}
 
 
-def locked_paths_in_progress(tasks: List[TaskFile]) -> List[Tuple[str, str]]:
-    out = []
-    for t in tasks:
-        d = t.data or {}
-        if d.get("status") in ACTIVE_STATUSES:
-            for p in (d.get("execution") or {}).get("locked_paths", []) or []:
-                out.append((d.get("id", "?"), p))
-    return out
+def repeated_json_keys(text: str) -> List[str]:
+    """Claves repetidas en algún objeto. Python se queda con la última; quien lee el fichero puede fijarse en otra."""
+    repeated = set()
+
+    def check(pairs):
+        keys = [k for k, _ in pairs]
+        repeated.update(k for k in keys if keys.count(k) > 1)
+        return dict(pairs)
+
+    json.loads(text, object_pairs_hook=check)
+    return sorted(repeated)
+
+
+def repeated_front_matter_keys(text: str) -> List[str]:
+    m = FRONT_RE.match(text)
+    lines = m.group(1).splitlines() if m else []
+    keys = [l.split(":", 1)[0].strip() for l in lines if ":" in l and not l.lstrip().startswith("#")]
+    return sorted({k for k in keys if keys.count(k) > 1})

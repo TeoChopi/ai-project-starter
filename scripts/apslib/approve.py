@@ -17,6 +17,7 @@ from typing import Dict, List, Optional, Tuple
 from . import gitutil, rules
 from .gate import ALLOWED_TRANSITIONS
 from .project import EPICS_FILE, FRONT_RE, REQ_ID_RE, Project, parse_front_matter
+from .scope import ready_approval, scope_sha256
 
 READY_FROM = {"backlog", "needs_definition", "blocked"}
 PROTECTED_BRANCHES = {"main", "master"}
@@ -170,13 +171,15 @@ def approve_task(plan: Plan, project: Project, path: Path, by: str, today: str,
     data = json.loads(plan.text(path))
     tid, old = data.get("id"), data.get("status")
     entry = {"by": by, "at": today}
+    fingerprint = scope_sha256(data)
+    stale = old == "ready" and (ready_approval(data) or {}).get("scope_sha256") != fingerprint
     if risk:
         entry = {"gate": "risk_accepted", **entry, "conditions": risk}
         plan.lines.append(f"{tid}: riesgo aceptado ({old})")
-    elif old in READY_FROM:
+    elif old in READY_FROM or stale:
         data["status"] = "ready"
-        entry = {"gate": "ready", **entry}
-        plan.lines.append(f"{tid}: {old} → ready")
+        entry = {"gate": "ready", **entry, "scope_sha256": fingerprint}
+        plan.lines.append(f"{tid}: alcance aprobado de nuevo (ready)" if stale else f"{tid}: {old} → ready")
     elif old == "human_review":
         if not pr:
             plan.needs_pr.append(tid)
@@ -188,7 +191,7 @@ def approve_task(plan: Plan, project: Project, path: Path, by: str, today: str,
         raise ApproveError(f"{tid} ya está en '{old}'")
     else:
         raise ApproveError(f"{tid} está en '{old}': el agente aún no ha terminado (para cerrarla tiene que llegar a human_review)")
-    if entry["gate"] in ("ready", "done") and entry["gate"] not in ALLOWED_TRANSITIONS.get(old, set()):
+    if not stale and entry["gate"] in ("ready", "done") and entry["gate"] not in ALLOWED_TRANSITIONS.get(old, set()):
         raise ApproveError(f"{tid} está en '{old}': no puede pasar a '{entry['gate']}'")
     data.setdefault("approvals", []).append(entry)
     plan.set(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")

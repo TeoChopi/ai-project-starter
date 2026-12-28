@@ -134,3 +134,10 @@
 - Descartado: MIT y MIT-0 (permiten el uso comercial); Creative Commons NonCommercial (la propia organización desaconseja sus licencias para software).
 - Consecuencia: no se puede presentar como open source, y quien quiera darle un uso comercial necesita un permiso aparte.
 - Tipo: Confirmada por Teo (licencia y titular) / Propuesta (cómo viaja en los proyectos).
+
+### D-026 — Huella del alcance en la aprobación `ready` (2026-12-28)
+- Contexto: una tarea aprobada podía cambiar de alcance pasando por `blocked` y seguir adelante sin otra aprobación (AUD-002).
+- Elegido: `aps approve` guarda `scope_sha256`, el SHA-256 del JSON canónico de todos los campos que no son de seguimiento (`status`, `evidence`, `branch`, `pr`, `notes`, `owner`, `approvals`, `schema_version`). `aps validate` y el hook comparan.
+- Descartado: impedir editar en `blocked` (es donde se refina una tarea) y exigir siempre otra aprobación al salir de `blocked` (obliga a aprobar de nuevo aunque no haya cambiado nada).
+- Consecuencia: el formato de la huella no se puede cambiar sin invalidar las aprobaciones guardadas; un test lo fija. Las tareas aprobadas antes solo dan aviso.
+- Tipo: Propuesta.
