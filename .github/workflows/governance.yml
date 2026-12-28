@@ -91,10 +91,12 @@ jobs:
           python-version: "3.12"
       - name: Usar el código de la rama base (de confianza), no el de la PR
         env:
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_REF: ${{ github.event.repository.default_branch }}
         run: |
-          # La punta actual de la rama base. `pull_request.base.sha` es la de cuando se actualizó la PR:
-          # no incluye las aprobaciones, las reglas ni los aprobadores que se hayan fusionado después.
+          # Siempre la punta actual de la rama principal:
+          # - `pull_request.base.sha` es la de cuando se actualizó la PR. No incluye las aprobaciones, las reglas
+          #   ni los aprobadores que se hayan fusionado después.
+          # - `pull_request.base.ref` la elige quien abre la PR. En verde contra otra rama, podría cambiar de destino.
           BASE_SHA="$(git rev-parse --verify "refs/remotes/origin/$BASE_REF^{commit}")"
           echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"

@@ -133,6 +133,26 @@ def _product_findings(project: Project, old_ref: str, new_ref: str, code: str, p
     return findings
 
 
+def _merged_status_finding(path: str, old: dict, new: dict) -> List[Finding]:
+    """Cambio de estado que solo existe al fusionar. Llegar a ready o done ya se ve en los commits de la rama."""
+    before, after = old.get("status"), new.get("status")
+    leaves_draft = before in DRAFT_STATUSES and after not in DRAFT_STATUSES and ready_approval(old) and old.get("approvals") == new.get("approvals")
+    if before != after and (before == "done" or leaves_draft):
+        return [Finding("human_gate", "status", path, f"{before} → {after} al fusionar" + (" en una tarea ya aprobada, sin otra aprobación" if leaves_draft else ""))]
+    return []
+
+
+def _tests_are_not_the_approved_ones(root, old_ref: str, new_ref: str, old: dict, new: dict) -> bool:
+    """Los candados de la base no bastan: si la tarea se aprueba en esta misma PR, en la base aún no los hay."""
+    approved = (ready_approval(new) or {}).get("tests_sha256")
+    if not approved or not is_approved(new) or old.get("status") == "done":
+        return False
+    now = tests_sha256(new, gitutil.tree(root, new_ref))
+    # Aprobada antes y con los mismos tests a los dos lados: si no son los aprobados, no los ha cambiado esta PR.
+    inherited = (ready_approval(old) or {}).get("tests_sha256") == approved and now == tests_sha256(new, gitutil.tree(root, old_ref))
+    return now != approved and not inherited
+
+
 def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
     """Lo que la rama cambia desde que nació y, si la base ha avanzado, también lo que cambiaría en ella al fusionarse.
 
@@ -203,9 +223,9 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
                 elif os_ in DRAFT_STATUSES and ns == "blocked" and ready_approval(old or {}):
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns} en una tarea ya aprobada: desde ahí puede seguir sin otra aprobación"))
-            tests = (ready_approval(new) or {}).get("tests_sha256")
-            if tests and is_approved(new) and (old or {}).get("status") != "done" and tests != tests_sha256(new, gitutil.tree(root, new_ref)):
-                # Los candados de la base no bastan: si la tarea se aprueba en esta misma PR, en la base aún no los hay.
+            if old and not steps:
+                findings.extend(_merged_status_finding(path, old, new))
+            if _tests_are_not_the_approved_ones(root, old_ref, new_ref, old or {}, new):
                 findings.append(Finding("human_gate", "locked_tests", path, f"los tests de locked_paths no son los que había al aprobar {new.get('id')}"))
             if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
                 findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones"))

@@ -469,6 +469,19 @@ class GateScopeTest(ScopeTestCase):
         self.assertEqual({f[3] for f in self.found() if f[1] == "locked_tests"}, {"cambia un test bloqueado por TASK-001 (locked_paths)"},
                          "cambió respecto a la base, pero no después de aprobarse otra vez")
 
+    def test_going_back_to_the_tests_of_the_base_is_a_change_too(self):
+        # La persona aprobó unos tests más exigentes. Deshacerlos los deja como en main, pero no como se aprobaron.
+        self.p.write_task(dict(approved_task("backlog"), approvals=[]))
+        self.start()
+        original = self.p.path(TEST).read_text(encoding="utf-8")
+        self.p.write(TEST, "class CalendarTest { @Test fun a() { assertEquals(3, total()); assertTrue(orden()) } }\n")
+        self.step()
+        data = self.approve()
+        self.step(data)
+        self.p.write(TEST, original)
+        self.step(dict(data, status="in_progress"))
+        self.assertIn(self.CHANGED, self.found())
+
     def test_finished_task_does_not_follow_its_tests(self):
         data = self.approve("done")
         self.p.write_task(data)

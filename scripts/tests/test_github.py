@@ -5,10 +5,11 @@ import sys
 import unittest
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from apslib import github  # noqa: E402
+from apslib import github, gitutil  # noqa: E402
 from apslib.project import Project  # noqa: E402
 from helpers import TempProject  # noqa: E402
 
@@ -56,6 +57,11 @@ class GithubTest(unittest.TestCase):
             checks = github.evaluate_branch_rules(github.ruleset_payload(mode)["rules"], mode)
             self.assertTrue(all(c.level == "ok" for c in checks), [c.text for c in checks])
         self.assertEqual(github.evaluate_branch_rules([], "solo")[0].level, "fail")
+
+    def test_doctor_asks_for_a_git_that_can_run_the_gate(self):
+        for found, level in (((2, 34), "warn"), ((2, 38), "ok"), ((3, 0), "ok"), ((0, 0), "warn")):
+            with self.subTest(found), mock.patch.object(gitutil, "version", lambda: found):
+                self.assertEqual(github.git_check().level, level)
 
     def test_doctor_detects_private_free_repo(self):
         fake = FakeGh([

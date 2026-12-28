@@ -1,6 +1,7 @@
 """Utilidades mínimas de git (sin dependencias)."""
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -42,14 +43,26 @@ def commit_id(root: Path, ref: str) -> str:
     return git(root, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
 
 
-def merged_tree(root: Path, base: str, head: str) -> Tuple[Optional[str], List[str]]:
-    """(árbol que quedaría al fusionar head en base, []), o (None, ficheros en conflicto). No toca ninguna rama.
+MERGE_TREE_VERSION = (2, 38)  # la primera con `git merge-tree --write-tree`
 
-    Necesita git 2.38 o posterior.
-    """
+
+def version() -> Tuple[int, int]:
+    """Versión de git instalada; (0, 0) si no se puede saber."""
+    try:
+        out = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout
+    except FileNotFoundError:
+        return (0, 0)
+    m = re.search(r"(\d+)\.(\d+)", out)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def merged_tree(root: Path, base: str, head: str) -> Tuple[Optional[str], List[str]]:
+    """(árbol que quedaría al fusionar head en base, []), o (None, ficheros en conflicto). No toca ninguna rama."""
     args = ["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", base, head]
     proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
     if proc.returncode not in (0, 1):  # 1 = hay conflictos
+        if version() < MERGE_TREE_VERSION:
+            raise GitError("para analizar una rama que no está al día hace falta git 2.38 o posterior. Actualiza git, o fusiona la rama base en esta")
         raise GitError(f"git {' '.join(args)}: {_text(proc.stderr).strip()}")
     oid, *conflicts = [field for field in _text(proc.stdout).split("\0") if field]
     return (oid, []) if proc.returncode == 0 else (None, conflicts or ["(sin fichero concreto)"])

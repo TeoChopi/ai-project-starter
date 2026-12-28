@@ -33,7 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from apslib import __version__, gate as gate_mod, reports, rules  # noqa: E402
+from apslib import __version__, gate as gate_mod, gitutil, reports, rules  # noqa: E402
 from apslib.project import EPICS_FILE, Project, parse_front_matter, task_index  # noqa: E402
 from apslib.schema import HAVE_JSONSCHEMA  # noqa: E402
 
@@ -89,7 +89,11 @@ def cmd_trace(args) -> int:
 
 def cmd_gate(args) -> int:
     proj = _project(args)
-    findings = gate_mod.collect(proj, args.base, args.head)
+    try:
+        findings = gate_mod.collect(proj, args.base, args.head)
+    except gitutil.GitError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     payload = gate_mod.to_json(findings)
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)

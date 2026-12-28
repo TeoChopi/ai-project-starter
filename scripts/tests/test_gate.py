@@ -1,13 +1,18 @@
 """Puerta de aprobación de CI: detecta lo que un agente no puede hacer solo, aunque salte los hooks."""
+import contextlib
+import io
 import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from apslib import gate  # noqa: E402
+import aps  # noqa: E402
+from apslib import gate, gitutil  # noqa: E402
 from apslib.project import Project  # noqa: E402
 from helpers import TempProject, task  # noqa: E402
 
@@ -557,10 +562,13 @@ class OldBranchTest(unittest.TestCase):
     TASK = "docs/06-delivery/tasks/TASK-001.json"
     PRD = "docs/02-product/prd.md"
     TEST = "app/src/test/CalendarTest.kt"
+    READY = [{"gate": "ready", "by": "ana", "at": "2026-12-01"}]
     BODY = "# PRD\n\nPrimera línea.\n\nNO incluye pagos.\n" + "Detalle del producto.\n" * 5
     APPROVED = "---\nstatus: approved\napproved_by: ana\napproved_at: 2026-12-01\n---\n"
 
     def setUp(self):
+        if gitutil.version() < gitutil.MERGE_TREE_VERSION:
+            self.skipTest("git merge-tree --write-tree necesita git 2.38")
         self.p = TempProject(git=True)
         self.addCleanup(self.p.cleanup)
         self.p.write(self.TEST, "class CalendarTest { @Test fun a() { assertEquals(3, total()) } }\n" * 5)
@@ -583,12 +591,15 @@ class OldBranchTest(unittest.TestCase):
         self.p.git("switch", "-q", "feature")
 
     def approve_on_main(self):
-        self.write_task(status="ready", approvals=[{"gate": "ready", "by": "ana", "at": "2026-12-01"}])
+        self.write_task(status="ready", approvals=self.READY)
         self.p.write(self.PRD, self.APPROVED + self.BODY)
 
-    def found(self):
+    def collect(self):
         self.p.commit_all("cambio")
-        return [(f.kind, f.category, f.path) for f in gate.collect(Project.load(self.p.dir), "main")]
+        return gate.collect(Project.load(self.p.dir), "main")
+
+    def found(self):
+        return [(f.kind, f.category, f.path) for f in self.collect()]
 
     def test_scope_of_a_task_approved_meanwhile(self):
         self.on_main(self.approve_on_main)
@@ -604,6 +615,56 @@ class OldBranchTest(unittest.TestCase):
         self.on_main(self.approve_on_main)
         self.p.write(self.TEST, "class CalendarTest { @Test fun a() { } }\n" * 5)
         self.assertEqual(self.found(), [("human_gate", "locked_tests", self.TEST)])
+
+    def test_task_sent_back_to_definition_meanwhile(self):
+        # En main se aprobó y se devolvió a definición: la rama antigua no puede ponerla a trabajar.
+        self.on_main(lambda: self.write_task(status="backlog", approvals=self.READY))
+        self.write_task(status="blocked", description="Falta una decisión sobre el calendario.")
+        self.p.commit_all("blocked")
+        self.write_task(status="in_progress", description="Falta una decisión sobre el calendario.")
+        self.assertEqual(self.found(), [("human_gate", "status", self.TASK)])
+
+    def test_task_approved_again_in_the_branch(self):
+        self.on_main(lambda: self.write_task(status="needs_definition", approvals=self.READY))
+        self.p.git("merge", "-q", "--ff-only", "main")
+        self.on_main(lambda: self.p.write("src/otra.kt", "x\n"))
+        self.write_task(status="ready", approvals=self.READY + [dict(self.READY[0], at="2026-12-20")])
+        self.assertEqual({f.detail for f in self.collect()}, {"needs_definition → ready", "cambia el registro de aprobaciones"})
+
+    def test_old_git_says_what_it_needs(self):
+        failed = subprocess.CompletedProcess([], 129, b"", b"usage: git merge-tree <base-tree> <branch1> <branch2>")
+        with mock.patch.object(gitutil.subprocess, "run", return_value=failed), mock.patch.object(gitutil, "version", lambda: (2, 34)):
+            with self.assertRaisesRegex(gitutil.GitError, "git 2.38 o posterior"):
+                gitutil.merged_tree(self.p.dir, "main", "feature")
+
+    def test_git_errors_have_a_message(self):
+        err, out = io.StringIO(), self.p.path("build/gate.json")
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(aps.main(["--root", str(self.p.dir), "gate", "--base", "no-existe", "--json", str(out)]), 2)
+        self.assertIn("ERROR: git merge-base", err.getvalue())
+        self.assertFalse(out.exists(), "sin informe, el paso siguiente del workflow falla")
+
+    def test_finished_task_reopened_by_the_merge(self):
+        self.on_main(lambda: self.write_task(status="done", approvals=self.READY))
+        text = self.p.path(self.TASK).read_text(encoding="utf-8")
+        self.p.write(self.TASK, text.replace('"risk":', '"status": "in_progress",\n  "risk":'))
+        details = [f.detail for f in self.collect() if f.category == "status"]
+        self.assertIn("done → in_progress al fusionar", details)
+
+    def test_tests_changed_in_main_are_not_charged_to_the_task(self):
+        def approve(tests):
+            data = task(status="ready", approvals=self.READY)
+            data["execution"]["locked_paths"] = ["app/src/test/Calendar*.kt"]
+            data["approvals"] = [dict(self.READY[0], tests_sha256=tests)]
+            self.p.write_task(data)
+            return data
+
+        self.on_main(lambda: approve("0" * 64))  # la huella de otros tests: main los cambió después de aprobar
+        self.p.git("merge", "-q", "--ff-only", "main")
+        self.p.write(self.TASK, self.p.path(self.TASK).read_text(encoding="utf-8").replace('"ready",\n  "priority"', '"in_progress",\n  "priority"'))
+        self.assertEqual(self.found(), [])
+        self.p.write(self.TEST, "class CalendarTest\n")
+        self.assertIn(("human_gate", "locked_tests", self.TASK), self.found())
 
     def test_path_protected_meanwhile(self):
         def protect():

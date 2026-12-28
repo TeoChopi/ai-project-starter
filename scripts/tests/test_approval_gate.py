@@ -327,10 +327,12 @@ class MainTest(unittest.TestCase):
 
 
 class WorkflowTest(unittest.TestCase):
-    def test_uses_the_current_tip_of_the_base_branch(self):
+    def test_compares_with_the_current_tip_of_the_default_branch(self):
         # `pull_request.base.sha` es la base de cuando se actualizó la PR: no ve lo que se ha fusionado después.
         text = (REPO / ".github/workflows/governance.yml").read_text(encoding="utf-8")
-        self.assertNotIn("pull_request.base.sha }}", text)
+        # Y `pull_request.base.ref` la elige quien abre la PR: en verde contra otra rama, podría cambiar de destino a main.
+        self.assertNotIn("pull_request.base.", text.replace("`pull_request.base.", ""))
+        self.assertIn("BASE_REF: ${{ github.event.repository.default_branch }}", text)
         self.assertIn('git rev-parse --verify "refs/remotes/origin/$BASE_REF^{commit}"', text)
 
 

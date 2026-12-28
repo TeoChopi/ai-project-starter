@@ -48,7 +48,7 @@ $ claude --version
 2.x.x (Claude Code)
 ```
 
-Los números serán los de tu instalación; lo importante es que no salga un error. Python debe ser 3.9 o superior.
+Los números serán los de tu instalación; lo importante es que no salga un error. Python debe ser 3.9 o superior, y git, 2.38 o superior.
 
 | Si falla… | Instálalo así (Mac) |
 |---|---|
