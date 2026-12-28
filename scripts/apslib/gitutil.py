@@ -11,7 +11,7 @@ class GitError(RuntimeError):
 
 
 def git(root: Path, *args: str, check: bool = True) -> str:
-    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8")
     if check and proc.returncode != 0:
         raise GitError(f"git {' '.join(args)}: {proc.stderr.strip()}")
     return proc.stdout
@@ -29,19 +29,22 @@ def merge_base(root: Path, base: str, head: str = "HEAD") -> str:
 
 
 def changed_files(root: Path, base: str, head: str = "HEAD") -> List[Tuple[str, str, Optional[str]]]:
-    """Lista (estado, ruta, ruta_anterior) entre merge-base(base, head) y head."""
+    """Lista (estado, ruta, ruta_anterior) entre merge-base(base, head) y head.
+
+    Con -z las rutas llegan tal cual, separadas por NUL. Sin -z, git entrecomilla y codifica las
+    que tienen tildes, ñ, tabuladores o comillas, y ninguna regla de la puerta las reconocería.
+    """
     mb = merge_base(root, base, head)
-    out = git(root, "diff", "--name-status", "-M", mb, head)
+    fields = iter(git(root, "diff", "-z", "--name-status", "-M", mb, head).split("\0"))
     result = []
-    for line in out.splitlines():
-        parts = line.split("\t")
-        if not parts or not parts[0]:
-            continue
-        code = parts[0][0]
-        if code == "R" and len(parts) >= 3:
-            result.append(("R", parts[2], parts[1]))
-        elif len(parts) >= 2:
-            result.append((code, parts[1], None))
+    for status in fields:
+        if not status:
+            continue  # tras el último NUL
+        code, path = status[0], next(fields)
+        if code in "RC":  # renombrado o copia: ruta anterior y ruta nueva
+            result.append((code, next(fields), path))
+        else:
+            result.append((code, path, None))
     return result
 
 
