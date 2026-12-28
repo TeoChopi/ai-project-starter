@@ -60,7 +60,7 @@ def _glob_regex(pattern: str) -> "re.Pattern[str]":
     anchored = "/" in pat.rstrip("/")
     if pat.startswith("./"):
         pat = pat[2:]
-    pat = pat.lstrip("/")
+    pat = pat.strip("/")  # «e2e/» es la carpeta e2e, como en .gitignore
     out = []
     i = 0
     while i < len(pat):
@@ -87,7 +87,7 @@ def _glob_regex(pattern: str) -> "re.Pattern[str]":
         regex = f"^{body}(?:/.*)?$"
     else:
         regex = f"^(?:.*/)?{body}(?:/.*)?$"
-    return re.compile(regex)
+    return re.compile(regex, re.S)  # con re.S, un salto de línea en el nombre no saca la ruta del patrón
 
 
 def match_glob(rel_path: str, pattern: str) -> bool:

@@ -97,9 +97,9 @@ def cmd_gate(args) -> int:
     invalid = [f for f in findings if f.kind == "invalid"]
     gated = [f for f in findings if f.kind == "human_gate"]
     for f in invalid:
-        print(f"INVÁLIDO [{f.category}] {f.path}: {f.detail}", file=sys.stderr)
+        print(f"INVÁLIDO {f}", file=sys.stderr)
     for f in gated:
-        print(f"REQUIERE APROBACIÓN HUMANA [{f.category}] {f.path}: {f.detail}")
+        print(f"REQUIERE APROBACIÓN HUMANA {f}")
     if not findings:
         print("Sin cambios que requieran aprobación humana.")
     return 1 if invalid else 0

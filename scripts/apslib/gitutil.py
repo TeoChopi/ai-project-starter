@@ -3,18 +3,28 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
 class GitError(RuntimeError):
     pass
 
 
+def _text(raw: bytes) -> str:
+    """Decodifica sin fallar ni perder nada: un solo fichero en Latin-1 no puede tumbar la puerta."""
+    return raw.decode("utf-8", "surrogateescape")
+
+
+def _content(raw: bytes) -> str:
+    """Contenido de un fichero con los saltos de línea que ve el resto del sistema al leerlo del disco (`read_text`)."""
+    return _text(raw).replace("\r\n", "\n").replace("\r", "\n")
+
+
 def git(root: Path, *args: str, check: bool = True) -> str:
-    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8")
+    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
     if check and proc.returncode != 0:
-        raise GitError(f"git {' '.join(args)}: {proc.stderr.strip()}")
-    return proc.stdout
+        raise GitError(f"git {' '.join(args)}: {_text(proc.stderr).strip()}")
+    return _text(proc.stdout)
 
 
 def is_repo(root: Path) -> bool:
@@ -49,8 +59,30 @@ def changed_files(root: Path, base: str, head: str = "HEAD") -> List[Tuple[str, 
 
 
 def show(root: Path, ref: str, path: str) -> Optional[str]:
-    proc = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{path}"], capture_output=True, text=True)
-    return proc.stdout if proc.returncode == 0 else None
+    proc = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{path}"], capture_output=True)
+    return _content(proc.stdout) if proc.returncode == 0 else None
+
+
+def tree(root: Path, ref: str) -> Dict[str, str]:
+    """{ruta: id del objeto} de todos los ficheros de ref."""
+    entries = (e.split("\t", 1) for e in git(root, "ls-tree", "-r", "-z", ref).split("\0") if e)
+    return {path: meta.split()[2] for meta, path in entries}
+
+
+def blobs(root: Path, oids: List[str]) -> List[str]:
+    """Contenido de varios objetos con un solo proceso: un `git show` por tarea tarda demasiado con cientos."""
+    if not oids:
+        return []
+    proc = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="\n".join(oids).encode() + b"\n", capture_output=True)
+    if proc.returncode != 0:
+        raise GitError(f"git cat-file --batch: {_text(proc.stderr).strip()}")
+    out, pos = [], 0
+    for _ in oids:  # cada objeto: «id tipo tamaño», salto de línea, contenido y salto de línea
+        start = proc.stdout.index(b"\n", pos) + 1
+        end = start + int(proc.stdout[pos:start].split()[2])
+        out.append(_content(proc.stdout[start:end]))
+        pos = end + 1
+    return out
 
 
 def added_lines(root: Path, base: str, path: str, head: str = "HEAD") -> List[str]:

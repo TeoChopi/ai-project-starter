@@ -132,9 +132,327 @@ class NonAsciiPathsTest(unittest.TestCase):
         for rel in paths:
             self.assertIn(("human_gate", "protected", rel), found)
 
+    def test_line_breaks(self):
+        rel = ".github/workflows/con\n::error::salto.yml"
+        self.p.write(rel, "x\n")
+        self.assertIn(("human_gate", "protected", rel), self.found())
+
+    def test_report_cannot_forge_log_lines(self):
+        # GitHub Actions ejecuta como orden las líneas del log que empiezan por «::» y también «##[…]», en cualquier punto.
+        finding = gate.Finding("human_gate", "protected", "a\n::error::falso", "detalle\r\n::add-mask::x \udcf1 ñ")
+        self.assertEqual(str(finding), "[protected] a\\n::error::falso: detalle\\r\\n::add-mask::x \\udcf1 ñ")
+        data = json.loads(gate.to_json([finding]))[0]
+        self.assertEqual((data["path"], data["detail"]), ("a\\n::error::falso", "detalle\\r\\n::add-mask::x \\udcf1 ñ"))
+
+        self.assertNotIn("##[", str(gate.Finding("human_gate", "protected", "a##[add-mask]b", "")))
+
+    def test_files_that_are_not_utf8_do_not_break_the_gate(self):
+        fixture = self.p.path("app/src/test/datos.txt")
+        fixture.write_bytes("año\n".encode("latin-1"))
+        self.p.git("add", "-A")
+        blob = self.p.git("hash-object", "-w", str(fixture)).strip()
+        # Por el índice: macOS no deja crear en disco un nombre que no sea UTF-8.
+        self.p.git("update-index", "--add", "--cacheinfo", f"100644,{blob},scripts/a\udcf1o.py")
+        self.p.git("commit", "-qm", "ficheros en Latin-1")
+        self.p.git("branch", "-f", "base")
+        fixture.write_bytes("año\n@Ignore más\n".encode("latin-1"))
+        self.p.git("add", str(fixture))
+        self.p.git("update-index", "--force-remove", "scripts/a\udcf1o.py")
+        self.p.git("commit", "-qm", "cambia el fixture y borra el script")
+        findings = gate.collect(Project.load(self.p.dir), "base")
+        self.assertEqual({(f.category, f.path) for f in findings}, {("tests", "app/src/test/datos.txt"), ("protected", "scripts/a\udcf1o.py")})
+        gate.to_json(findings).encode("utf-8")  # el informe se tiene que poder escribir
+
     def test_unprotected_path_still_clean(self):
         self.p.write("src/año.kt", "val año = 2026\n")
         self.assertEqual(self.found(), set())
+
+
+class ApprovedContentTest(unittest.TestCase):
+    """Lo que una persona ya aprobó no cambia sin volver a pasar por ella, aunque se rodeen los hooks (AUD-003)."""
+
+    TEST = "app/src/test/CalendarTest.kt"
+    PRD = "docs/02-product/prd.md"
+    HEADER = "---\nstatus: approved\napproved_by: ana\napproved_at: 2026-12-01\n---\n"
+    BODY = "# PRD\n\nNO incluye pagos.\n" + "Detalle del producto.\n" * 20
+    LOCKED = ("ready", "in_progress", "automated_validation", "human_review", "done")
+
+    def setUp(self):
+        self.p = TempProject(git=True)
+        self.addCleanup(self.p.cleanup)
+        self.p.write(self.TEST, "class CalendarTest { @Test fun a() { assertEquals(3, total()) } }\n" * 5)
+        self.p.write(self.PRD, self.HEADER + self.BODY)
+        self.write_task()
+        self.start()
+
+    def write_task(self, status="in_progress", locked=("app/src/test/Calendar*.kt",), tid="TASK-001", **changes):
+        data = task(id=tid, status=status, approvals=[{"gate": "ready", "by": "ana", "at": "2026-12-01"}])
+        data["execution"]["locked_paths"] = list(locked)
+        data["execution"].update(changes.pop("execution", {}))
+        data.update(changes)
+        self.p.write_task(data)
+
+    def start(self):
+        """Lo que hay ahora pasa a ser la base; los cambios siguientes son la PR."""
+        self.p.git("add", "-A")
+        self.p.git("commit", "-qm", "base", "--allow-empty")
+        self.p.git("switch", "-q", "-C", "base")
+        self.p.git("switch", "-q", "-C", "feature")
+
+    def findings(self):
+        self.p.commit_all("cambio")
+        return gate.collect(Project.load(self.p.dir), "base")
+
+    def assertOnly(self, category, path, fragment):
+        """Un único hallazgo, para persona, de esa categoría y sobre esa ruta."""
+        found = self.findings()
+        self.assertEqual([(f.kind, f.category, f.path) for f in found], [("human_gate", category, path)], found)
+        self.assertIn(fragment, found[0].detail)
+
+    # -- 1. alcance de una tarea aprobada -----------------------------------
+    def test_scope_of_an_approved_task(self):
+        self.write_task(risk="critical", acceptance_criteria=[{"id": "AC-001", "given": "a", "when": "b", "then": "lo que sea"}],
+                        execution={"allowed_scope": ["src/**"]})
+        self.assertOnly("scope", "docs/06-delivery/tasks/TASK-001.json", "['acceptance_criteria', 'execution', 'risk']")
+
+    def test_scope_in_every_locked_status(self):
+        for status in self.LOCKED:
+            with self.subTest(status):
+                self.write_task(status)
+                self.start()
+                self.write_task(status, title="Otro título")
+                self.assertOnly("scope", "docs/06-delivery/tasks/TASK-001.json", f"['title'] (estaba en '{status}')")
+
+    def test_scope_change_hidden_behind_blocked(self):
+        self.write_task("blocked")
+        self.p.commit_all("blocked")
+        self.write_task("blocked", test_plan=["Nada"])
+        self.p.commit_all("cambia el plan de pruebas")
+        self.write_task("in_progress", test_plan=["Nada"])
+        self.assertOnly("scope", "docs/06-delivery/tasks/TASK-001.json", "test_plan")
+
+    def test_scope_change_that_ends_in_blocked(self):
+        self.write_task("blocked", risk="critical")
+        self.assertOnly("scope", "docs/06-delivery/tasks/TASK-001.json", "['risk'] (estaba en 'in_progress')")
+
+    def test_scope_change_after_a_pr_that_only_blocks_the_task(self):
+        # La PR anterior dejó la tarea en blocked; de ahí vuelve a in_progress sin que nadie la apruebe otra vez.
+        self.write_task("blocked")
+        self.start()
+        self.write_task("in_progress", risk="critical", locked=[])
+        self.p.write(self.TEST, "\n")
+        found = {(f.category, f.path) for f in self.findings()}
+        self.assertEqual(found, {("scope", "docs/06-delivery/tasks/TASK-001.json"), ("locked_tests", self.TEST)})
+
+    def test_blocked_task_that_was_never_approved(self):
+        self.write_task("blocked", approvals=[])
+        self.start()
+        self.write_task("blocked", approvals=[], risk="critical")
+        self.p.write(self.TEST, "\n")
+        self.assertEqual(self.findings(), [])
+
+    def test_scope_fields_added_or_removed(self):
+        for name, before, after in (("se añade", {}, {"spec_id": "SPEC-001"}), ("se quita", {"spec_id": "SPEC-001"}, {})):
+            with self.subTest(name):
+                self.write_task(**before)
+                self.start()
+                self.write_task(**after)
+                self.assertOnly("scope", "docs/06-delivery/tasks/TASK-001.json", "['spec_id']")
+
+    def test_scope_of_a_moved_task(self):
+        self.p.path("specs/001-calendario/tasks").mkdir(parents=True)
+        self.p.git("mv", "docs/06-delivery/tasks/TASK-001.json", "specs/001-calendario/tasks/TASK-001.json")
+        data = json.loads(self.p.path("specs/001-calendario/tasks/TASK-001.json").read_text(encoding="utf-8"))
+        self.p.write_task(dict(data, risk="critical"), folder="specs/001-calendario/tasks")
+        self.assertOnly("scope", "specs/001-calendario/tasks/TASK-001.json", "risk")
+
+    def test_task_moved_out_of_the_task_folders_counts_as_deleted(self):
+        self.p.path("notas").mkdir()
+        self.p.git("mv", "docs/06-delivery/tasks/TASK-001.json", "notas/TASK-001.json")
+        self.assertOnly("status", "docs/06-delivery/tasks/TASK-001.json", "tarea eliminada")
+
+    def test_erasing_the_approvals(self):
+        self.write_task("blocked", approvals=[])
+        self.assertOnly("approval", "docs/06-delivery/tasks/TASK-001.json", "registro de aprobaciones")
+
+    def test_fields_an_agent_may_update_are_not_scope(self):
+        self.write_task(branch="task/TASK-001", pr="https://github.com/ana/app/pull/2", notes="Avance", owner="ana",
+                        evidence=[{"type": "manual_check", "ref": "pasos", "summary": "ok", "ac_ids": ["AC-001"], "verdict": "PASS"}])
+        self.assertEqual(self.findings(), [])
+
+    def test_unapproved_task_can_be_refined(self):
+        self.write_task("needs_definition")
+        self.start()
+        self.write_task("backlog", risk="high", title="Otro título")
+        self.assertEqual(self.findings(), [])
+
+    # -- 2. tests de locked_paths -------------------------------------------
+    def test_weakened_locked_test(self):
+        self.p.write(self.TEST, "class CalendarTest { @Test fun a() { } }\n" * 5)
+        self.assertOnly("locked_tests", self.TEST, "TASK-001")
+
+    def test_locked_test_in_every_locked_status(self):
+        for n, status in enumerate(self.LOCKED):
+            with self.subTest(status):
+                self.write_task(status)
+                self.start()
+                self.p.write(self.TEST, f"// {n}\n")
+                self.assertOnly("locked_tests", self.TEST, "TASK-001")
+
+    def test_locked_folder_with_a_trailing_slash(self):
+        self.write_task(locked=["app/src/test/"])
+        self.start()
+        self.p.write(self.TEST, "\n")
+        self.assertOnly("locked_tests", self.TEST, "TASK-001")
+
+    def test_malformed_task_in_the_base_does_not_break_the_gate(self):
+        # `aps validate` ya la da por errónea. Si además tumbara la puerta, bloquearía la PR que la arregla.
+        good = json.loads(self.p.path("docs/06-delivery/tasks/TASK-001.json").read_text(encoding="utf-8"))
+        broken = [dict(good, execution=["x"]), dict(good, status=["ready"]), dict(good, status="blocked", approvals=7),
+                  dict(good, id=7, execution={"locked_paths": [1, self.TEST]}), dict(good, execution={"locked_paths": "**"})]
+        for n, data in enumerate(broken, start=2):
+            self.p.write_json(f"docs/06-delivery/tasks/TASK-00{n}.json", data)
+        self.start()
+        self.p.write(self.TEST, "\n")
+        self.assertOnly("locked_tests", self.TEST, "bloqueado por 7, TASK-001 ")
+
+    def test_deleted_locked_test(self):
+        self.p.git("rm", "-q", self.TEST)
+        found = {(f.category, f.path) for f in self.findings()}
+        self.assertEqual(found, {("tests", self.TEST), ("locked_tests", self.TEST)})
+
+    def test_renamed_locked_test(self):
+        self.p.git("mv", self.TEST, "app/src/test/OldTest.kt")
+        self.assertOnly("locked_tests", self.TEST, "TASK-001")
+
+    def test_locked_paths_are_read_from_the_base(self):
+        self.write_task(locked=[])
+        self.p.write(self.TEST, "class CalendarTest { @Test fun a() { } }\n" * 5)
+        found = {(f.category, f.path) for f in self.findings()}
+        self.assertEqual(found, {("scope", "docs/06-delivery/tasks/TASK-001.json"), ("locked_tests", self.TEST)})
+
+    def test_locks_of_several_tasks_are_read_together(self):
+        # Se leen con un solo proceso de git: tamaños distintos, tildes y una tarea sin aprobar en medio.
+        self.write_task("backlog", tid="TASK-002", notes="ñ" * 300)
+        self.write_task("ready", tid="TASK-003", locked=["app/src/test/Añ*.kt", "e2e/**"])
+        self.write_task("done", tid="TASK-004", locked=[self.TEST])
+        self.p.write("e2e/añadir.spec.ts", "test('añade')\n")
+        self.start()
+        self.p.write("e2e/añadir.spec.ts", "\n")
+        self.p.write(self.TEST, "\n")
+        found = {(f.path, f.detail) for f in self.findings() if f.category == "locked_tests"}
+        self.assertEqual(found, {("e2e/añadir.spec.ts", "cambia un test bloqueado por TASK-003 (locked_paths)"),
+                                 (self.TEST, "cambia un test bloqueado por TASK-001, TASK-004 (locked_paths)")})
+
+    def test_new_file_among_locked_tests(self):
+        # Un fichero nuevo junto a los tests bloqueados puede cambiar lo que prueban (conftest.py, fixtures…).
+        self.p.write("app/src/test/CalendarFixtures.kt", "fun total() = 3\n")
+        self.assertOnly("locked_tests", "app/src/test/CalendarFixtures.kt", "TASK-001")
+
+    def test_finished_task_does_not_block_new_tests(self):
+        self.write_task("done")
+        self.start()
+        self.p.write("app/src/test/CalendarFilterTest.kt", "class CalendarFilterTest { @Test fun b() {} }\n")
+        self.assertEqual(self.findings(), [])
+        self.p.write(self.TEST, "class CalendarTest { @Test fun a() { } }\n" * 5)
+        self.assertOnly("locked_tests", self.TEST, "TASK-001")
+
+    def test_task_that_writes_the_acceptance_tests(self):
+        # La tarea que los citará en locked_paths sigue en backlog: escribirlos es lo esperado.
+        self.p.git("rm", "-q", self.TEST)
+        self.write_task("ready", locked=[], type="test")
+        self.write_task("backlog", tid="TASK-002")
+        self.start()
+        self.p.write(self.TEST, "class CalendarTest { @Test fun a() { fail() } }\n")
+        self.write_task("in_progress", locked=[], type="test")
+        self.assertEqual(self.findings(), [])
+
+    # -- 3. documentos aprobados --------------------------------------------
+    def test_body_of_an_approved_document(self):
+        self.p.write(self.PRD, self.HEADER + self.BODY.replace("NO incluye", "Incluye"))
+        self.assertOnly("doc_approval", self.PRD, "cambia el contenido de un documento aprobado")
+
+    def test_deleted_approved_document(self):
+        self.p.git("rm", "-q", self.PRD)
+        self.assertOnly("doc_approval", self.PRD, "eliminado")
+
+    def test_approved_document_moved_out_of_docs(self):
+        self.p.path("notas").mkdir()
+        self.p.git("mv", self.PRD, "notas/prd.md")
+        self.assertOnly("doc_approval", self.PRD, "eliminado")
+
+    def test_approved_document_renamed_and_changed(self):
+        self.p.git("mv", self.PRD, "docs/02-product/producto.md")
+        self.p.write("docs/02-product/producto.md", self.HEADER + self.BODY.replace("NO incluye", "Incluye"))
+        self.assertOnly("doc_approval", "docs/02-product/producto.md", "cambia el contenido de un documento aprobado")
+
+    def test_approved_document_moved_without_changes(self):
+        # En docs/_archivo dejaría de existir para `aps`, que ignora esas carpetas, y otro podría ocupar su sitio.
+        for target in ("docs/_archivo/prd.md", "docs/02-product/producto.md"):
+            with self.subTest(target):
+                self.p.path(target).parent.mkdir(exist_ok=True)
+                self.p.git("mv", self.PRD, target)
+                self.assertOnly("doc_approval", target, f"movido desde {self.PRD}")
+                self.p.git("mv", target, self.PRD)
+
+    def test_document_that_becomes_governed_already_approved(self):
+        self.p.write("notas/plan.md", self.HEADER + self.BODY)
+        self.start()
+        self.p.git("mv", "notas/plan.md", "docs/02-product/plan.md")
+        found = {(f.category, f.path, f.detail) for f in self.findings()}
+        self.assertIn(("doc_approval", "docs/02-product/plan.md", "documento marcado como aprobado"), found)
+
+    def test_carriage_returns_do_not_hide_the_header(self):
+        # El resto del sistema lee «\r» como salto de línea: la puerta tiene que ver la misma cabecera.
+        new = self.p.path("docs/02-product/nuevo.md")
+        new.write_bytes((self.HEADER + self.BODY).replace("\n", "\r").encode())
+        fake_end = self.HEADER[:-len("\n---\n")] + "\r---\r\rstatus: in_review\n---\n"
+        self.p.path(self.PRD).write_bytes((fake_end + self.BODY).encode())
+        found = {f.path for f in self.findings() if f.category == "doc_approval"}
+        self.assertEqual(found, {"docs/02-product/nuevo.md", self.PRD})
+
+    def test_approved_document_marked_as_superseded(self):
+        self.p.write(self.PRD, self.HEADER.replace("approved\n", "superseded\n", 1) + self.BODY)
+        self.assertOnly("doc_approval", self.PRD, "pasa a 'superseded'")
+
+    def test_change_and_new_approval_in_the_same_pr(self):
+        # Flujo de la guía 4.6. Pedir la etiqueta es correcto; acusar de saltarse in_review, no.
+        self.p.write(self.PRD, "---\nstatus: in_review\n---\n" + self.BODY)
+        self.p.commit_all("in_review")
+        self.p.write(self.PRD, self.HEADER + self.BODY.replace("NO incluye", "Incluye"))
+        self.assertOnly("doc_approval", self.PRD, "comprueba que apruebas lo que dice ahora")
+
+    def test_approved_document_that_loses_its_header(self):
+        # `aps validate` no mira los documentos sin cabecera: sin este hallazgo, nadie avisaría.
+        self.p.write(self.PRD, self.BODY.replace("NO incluye", "Incluye"))
+        self.assertOnly("doc_approval", self.PRD, "pierde su estado")
+
+    def test_back_to_review_is_allowed(self):
+        self.p.write(self.PRD, "---\nstatus: in_review\napproved_by:\napproved_at:\n---\n" + self.BODY.replace("NO incluye", "Incluye"))
+        self.assertEqual(self.findings(), [])
+
+    def test_unapproved_document_can_change_or_disappear(self):
+        self.p.write("docs/02-product/ideas.md", "---\nstatus: draft\n---\n# Ideas\n")
+        self.p.write("docs/02-product/notas.md", "# Notas\n")
+        self.start()
+        self.p.write("docs/02-product/ideas.md", "---\nstatus: draft\n---\n# Otras ideas\n")
+        self.p.git("rm", "-q", "docs/02-product/notas.md")
+        self.assertEqual(self.findings(), [])
+
+    # -- 4. tests que dejan de serlo ----------------------------------------
+    def test_test_moved_out_of_the_test_folders(self):
+        self.p.write("app/src/test/Otros.kt", "class Otros { @Test fun a() {} }\n" * 5)
+        self.start()
+        self.p.path("notas").mkdir()
+        self.p.git("mv", "app/src/test/Otros.kt", "notas/Otros.kt")
+        self.assertOnly("tests", "app/src/test/Otros.kt", "deja de estar en una ruta de test")
+
+    def test_test_moved_between_test_folders(self):
+        self.p.write("app/src/test/Otros.kt", "class Otros { @Test fun a() {} }\n" * 5)
+        self.start()
+        self.p.path("lib/src/test").mkdir(parents=True)
+        self.p.git("mv", "app/src/test/Otros.kt", "lib/src/test/Otros.kt")
+        self.assertEqual(self.findings(), [])
 
 
 if __name__ == "__main__":

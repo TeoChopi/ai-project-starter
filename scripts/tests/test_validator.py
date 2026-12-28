@@ -425,6 +425,7 @@ class EndToEndFlowTest(unittest.TestCase):
             spec_findings = gate.collect(Project.load(tp.dir), "main")
             self.assertFalse([f for f in spec_findings if f.kind == "invalid"], spec_findings)
             self.assertTrue(any(f.category == "doc_approval" for f in spec_findings))
+            self.assertEqual({f.category for f in spec_findings}, {"status", "approval", "doc_approval"}, spec_findings)
             tp.git("switch", "-q", "main")
             tp.git("merge", "-q", "--no-ff", "-m", "spec", "spec/001-calendario")
             # PR de la tarea: el agente avanza estados; la persona aprueba done en la rama
@@ -444,5 +445,6 @@ class EndToEndFlowTest(unittest.TestCase):
             task_findings = gate.collect(Project.load(tp.dir), "main")
             self.assertFalse([f for f in task_findings if f.kind == "invalid"], task_findings)
             self.assertTrue(any("human_review → done" in f.detail for f in task_findings), task_findings)
+            self.assertEqual({f.category for f in task_findings}, {"status", "approval"}, task_findings)
         finally:
             tp.cleanup()
