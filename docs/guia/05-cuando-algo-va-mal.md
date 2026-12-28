@@ -129,6 +129,9 @@ En la PR, baja hasta la lista de checks y pulsa **Details** en el que esté en r
 | `Modo solo sin approval.approvers en ai-project.json: no se puede verificar quién aprueba.` | Nadie figura como aprobador | Añade tu usuario de GitHub a `approval.approvers` |
 | `Faltan aprobaciones: 0/1 sobre el commit abc1234 (…)` | Modo equipo: falta la revisión de otra persona | Que alguien del equipo pulse **Approve** sobre el último commit |
 | `INVÁLIDO [status] …: transición no permitida in_progress → human_review` | Una tarea ha saltado un estado | Que pase antes por `automated_validation`. No se puede aprobar hasta corregirlo |
+| `Requiere aprobación humana [scope] …: cambia el alcance aprobado ['acceptance_criteria'] (estaba en 'in_progress')` | La PR cambia una tarea que ya habías aprobado: criterios, riesgo, `allowed_scope`… | Compara con lo que aprobaste. Si no lo pediste, no pongas la etiqueta y pregúntale al agente |
+| `Requiere aprobación humana [locked_tests] …: cambia un test bloqueado por TASK-002 (locked_paths)` | La PR toca los tests de aceptación de esa tarea | Mira si el test exige ahora menos que antes. Si es así, no la fusiones |
+| `Requiere aprobación humana [doc_approval] …: cambia un documento ya aprobado sin pasarlo a in_review` | Un documento cambió conservando tu aprobación anterior. También avisa si se borra o pierde su cabecera | Lee el cambio. Si te vale, pasa el documento a `in_review` y apruébalo otra vez con `aps.py approve`, para que conste lo que aprobaste |
 
 💡 **Por qué una transición inválida no se puede aprobar ni con etiqueta**: la etiqueta dice «he revisado esto». Un salto de estado indica que algo se ha hecho fuera del flujo, y eso hay que corregirlo, no aprobarlo.
 

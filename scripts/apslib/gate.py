@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from . import gitutil
-from .project import Project, match_any, parse_front_matter
+from .project import AGENT_WRITABLE_FIELDS_WHEN_LOCKED, LOCKED_STATUSES, Project, match_any, match_glob, parse_front_matter
 
 ALLOWED_TRANSITIONS = {
     "backlog": {"needs_definition", "ready", "blocked"},
@@ -29,9 +29,17 @@ INITIAL_STATUSES = {"backlog", "needs_definition"}
 @dataclass
 class Finding:
     kind: str          # human_gate | invalid | info
-    category: str      # status | approval | doc_approval | protected | tests | secret
+    category: str      # status | approval | scope | doc_approval | protected | design | tests | locked_tests | secret
     path: str
     detail: str
+
+    def __str__(self) -> str:
+        return printable(f"[{self.category}] {self.path}: {self.detail}")
+
+
+def printable(text: str) -> str:
+    """Escapa lo que no se puede imprimir: un nombre de fichero no debe escribir sus propias líneas en el log de CI."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in text)
 
 
 def _load_json(text: Optional[str]) -> Optional[dict]:
@@ -70,10 +78,39 @@ def status_history(root, mb: str, head: str, path: str, prev_path: str, old: Opt
     return seq
 
 
+def _locked_paths_at(project: Project, ref: str) -> List[Tuple[str, str, str]]:
+    """(tarea, estado, patrón) de los locked_paths de las tareas aprobadas en ref.
+
+    Se leen de la base y no del árbol de trabajo: una PR no puede vaciarlos para cambiar los tests.
+    """
+    tasks = {path: oid for path, oid in gitutil.tree(project.root, ref).items() if project.is_task_path(path)}
+    locks: List[Tuple[str, str, str]] = []
+    for path, text in zip(tasks, gitutil.blobs(project.root, list(tasks.values()))):
+        data = _load_json(text) or {}
+        if data.get("status") in LOCKED_STATUSES:
+            patterns = (data.get("execution") or {}).get("locked_paths") or []
+            locks.extend((data.get("id", path), data["status"], pattern) for pattern in patterns)
+    return locks
+
+
+def _locked_test_finding(locks: List[Tuple[str, str, str]], code: str, path: str, prev_path: str) -> Optional[Finding]:
+    # El fichero ya existía entre los tests bloqueados: cambiarlo, borrarlo o moverlo cambia lo aprobado.
+    owners = {task for task, _, pattern in locks if match_glob(prev_path, pattern)} if code != "A" else set()
+    if owners:
+        return Finding("human_gate", "locked_tests", prev_path, f"cambia un test bloqueado por {', '.join(sorted(owners))} (locked_paths)")
+    # Un fichero nuevo junto a ellos puede alterar lo que prueban (conftest.py, fixtures). En una tarea
+    # terminada no cuenta: las tareas siguientes añaden sus tests en las mismas carpetas.
+    owners = {task for task, status, pattern in locks if status != "done" and match_glob(path, pattern)}
+    if owners:
+        return Finding("human_gate", "locked_tests", path, f"añade un fichero a los tests bloqueados por {', '.join(sorted(owners))} (locked_paths)")
+    return None
+
+
 def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
     root = project.root
     mb = gitutil.merge_base(root, base, head)
     project = _project_at(project, mb)
+    locks = _locked_paths_at(project, mb)
     findings: List[Finding] = []
     for code, path, old_path in gitutil.changed_files(root, base, head):
         prev_path = old_path or path
@@ -89,11 +126,17 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
 
         if project.is_test_path(prev_path) and code == "D":
             findings.append(Finding("human_gate", "tests", prev_path, "test eliminado"))
+        elif project.is_test_path(prev_path) and not project.is_test_path(path):
+            findings.append(Finding("human_gate", "tests", prev_path, f"deja de estar en una ruta de test (ahora en {path})"))
         if project.is_test_path(path) and code in {"M", "A", "R"}:
             added = gitutil.added_lines(root, base, path, head)
             markers = [m for m in project.cfg("skip_markers") if any(m in line for line in added)]
             if markers:
                 findings.append(Finding("human_gate", "tests", path, f"añade marcadores de test desactivado: {markers}"))
+
+        locked_test = _locked_test_finding(locks, code, path, prev_path)
+        if locked_test:
+            findings.append(locked_test)
 
         if project.is_task_path(path) and code != "D":
             new = _load_json(gitutil.show(root, head, path))
@@ -114,14 +157,28 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
                     findings.append(Finding("invalid", "status", path, f"transición no permitida {os_} → {ns}"))
                 elif ns in HUMAN_GATED_TARGETS or os_ == "done":
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
-            if (old or {}).get("approvals") != new.get("approvals") and new.get("approvals"):
+            if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
                 findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones"))
-        elif project.is_task_path(prev_path) and code == "D":
-            findings.append(Finding("human_gate", "status", prev_path, "tarea eliminada"))
+            if old and old.get("status") in LOCKED_STATUSES:
+                free = AGENT_WRITABLE_FIELDS_WHEN_LOCKED | {"approvals"}  # approvals ya tiene su propio hallazgo
+                changed = sorted(k for k in set(old) | set(new) if k not in free and old.get(k) != new.get(k))
+                if changed:
+                    findings.append(Finding("human_gate", "scope", path, f"cambia el alcance aprobado {changed} (estaba en '{old['status']}')"))
+        elif project.is_task_path(prev_path):
+            findings.append(Finding("human_gate", "status", prev_path, "tarea eliminada o movida fuera de las carpetas de tareas"))
 
-        if project.is_governed_doc(path) and code != "D":
-            new_f = parse_front_matter(gitutil.show(root, head, path) or "") or {}
-            old_f = {} if code == "A" else (parse_front_matter(gitutil.show(root, mb, prev_path) or "") or {})
+        old_doc = gitutil.show(root, mb, prev_path) if code != "A" and project.is_governed_doc(prev_path) else None
+        new_doc = gitutil.show(root, head, path) if code != "D" and project.is_governed_doc(path) else None
+        old_f = parse_front_matter(old_doc or "") or {}
+        new_f = parse_front_matter(new_doc or "") or {}
+        if old_f.get("status") == "approved":
+            if new_doc is None:
+                findings.append(Finding("human_gate", "doc_approval", prev_path, "documento aprobado eliminado o movido fuera de la documentación"))
+            elif not new_f.get("status"):
+                findings.append(Finding("human_gate", "doc_approval", path, "documento aprobado que pierde su estado (cabecera sin status)"))
+            elif new_f["status"] == "approved" and new_doc != old_doc:
+                findings.append(Finding("human_gate", "doc_approval", path, "cambia un documento ya aprobado sin pasarlo a in_review"))
+        if new_doc is not None:
             if new_f.get("status") == "approved" and old_f.get("status") != "approved":
                 findings.append(Finding("human_gate", "doc_approval", path, "documento marcado como aprobado"))
             for key in ("approved_by", "approved_at", "approval_ref"):
@@ -132,4 +189,5 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
 
 
 def to_json(findings: List[Finding]) -> str:
-    return json.dumps([asdict(f) for f in findings], ensure_ascii=False, indent=2)
+    data = [{key: printable(value) for key, value in asdict(f).items()} for f in findings]
+    return json.dumps(data, ensure_ascii=False, indent=2)
