@@ -12,7 +12,7 @@ from typing import List, Optional, Tuple
 from . import gitutil
 from .approved import epic_changes, requirement_changes
 from .project import EPICS_FILE, Project, match_any, match_glob, parse_front_matter
-from .scope import changed_fields, is_approved, locked_patterns
+from .scope import DRAFT_STATUSES, changed_fields, is_approved, locked_patterns, ready_approval, ready_approvals
 
 ALLOWED_TRANSITIONS = {
     "backlog": {"needs_definition", "ready", "blocked"},
@@ -25,7 +25,6 @@ ALLOWED_TRANSITIONS = {
     "done": {"in_progress"},
 }
 HUMAN_GATED_TARGETS = {"ready", "done"}
-INITIAL_STATUSES = {"backlog", "needs_definition"}
 REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aquí sin aviso: necesitará otra aprobación
 
 
@@ -108,6 +107,23 @@ def _locked_test_finding(locks: List[Tuple[str, str, str]], code: str, path: str
     return None
 
 
+def _tests_changed_after_approval(project: Project, mb: str, head: str, path: str, prev_path: str, old: Optional[dict]) -> List[Finding]:
+    """Tests bloqueados que cambian después de aprobar la tarea en la propia PR: en la base aún no estaban bloqueados."""
+    root, approvals = project.root, len(ready_approvals(old or {}))
+    commit, approved = None, {}
+    for c in gitutil.commits_touching(root, mb, head, sorted({path, prev_path})):
+        data = _load_json(gitutil.show(root, c, path)) or _load_json(gitutil.show(root, c, prev_path)) or {}
+        if len(ready_approvals(data)) > approvals:
+            approvals, commit, approved = len(ready_approvals(data)), c, data
+    patterns = locked_patterns(approved)
+    if not commit or not patterns:
+        return []
+    detail = f"cambia después de aprobarse {approved.get('id', path)}, que lo bloquea (locked_paths)"
+    return [Finding("human_gate", "locked_tests", old_name or name, detail)
+            for _, name, old_name in gitutil.changed_files(root, commit, head)
+            if any(match_glob(n, p) for n in {name, old_name or name} for p in patterns)]
+
+
 REQUIREMENT_DETAILS = {
     "approved": "requisitos que pasan a aprobados",
     "unmarked": "requisitos sin columna Estado, que contarían como aprobados",
@@ -140,6 +156,7 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
     project = _project_at(project, mb)
     locks = _locked_paths_at(project, mb)
     findings: List[Finding] = []
+    after_approval: List[Finding] = []
     for code, path, old_path in gitutil.changed_files(root, base, head):
         prev_path = old_path or path
 
@@ -175,7 +192,7 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
             # Una PR suele llevar varios pasos (ready → in_progress → … → done): se valida
             # cada cambio de estado commit a commit, no solo el principio y el final.
             history = status_history(root, mb, head, path, prev_path, old)
-            if old is None and history and history[0] not in INITIAL_STATUSES:
+            if old is None and history and history[0] not in DRAFT_STATUSES:
                 if history[0] in HUMAN_GATED_TARGETS:
                     findings.append(Finding("human_gate", "status", path, f"tarea nueva creada directamente en '{history[0]}'"))
                 else:
@@ -185,6 +202,9 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
                     findings.append(Finding("invalid", "status", path, f"transición no permitida {os_} → {ns}"))
                 elif ns in HUMAN_GATED_TARGETS or os_ == "done":
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
+                elif os_ in DRAFT_STATUSES and ns == "blocked" and ready_approval(old or {}):
+                    findings.append(Finding("human_gate", "status", path, f"{os_} → {ns} en una tarea ya aprobada: desde ahí puede seguir sin otra aprobación"))
+            after_approval.extend(_tests_changed_after_approval(project, mb, head, path, prev_path, old))
             if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
                 findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones"))
             if old and is_approved(old):
@@ -218,7 +238,8 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
                     findings.append(Finding("human_gate", "doc_approval", path, f"cambia {key}"))
                     break
         findings.extend(_product_findings(project, mb, head, code, path, prev_path))
-    return findings
+    known = {f.path for f in findings if f.category == "locked_tests"}
+    return findings + [f for f in after_approval if f.path not in known]
 
 
 def to_json(findings: List[Finding]) -> str:

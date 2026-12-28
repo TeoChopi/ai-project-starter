@@ -307,7 +307,10 @@ def validate_project(project: Project, strict: bool = False) -> Report:
                     rep.err(f"{name}: el requisito {r} está '{req.status}', no aprobado")
 
             if changed_since_approval(d):
-                rep.err(f"{name}: el alcance no es el que se aprobó el {ready_approval(d).get('at')}. Deshaz el cambio o, si es correcto, pásala a blocked y apruébala otra vez con `aps.py approve {tid}`")
+                again = f"apruébala otra vez con `aps.py approve {tid}`"
+                fix = {"ready": f" o, si es correcto, {again}", "done": ": si hace falta otro alcance, crea una tarea nueva"}
+                rep.err(f"{name}: el alcance no es el que se aprobó el {ready_approval(d).get('at')}. "
+                        f"Deshaz el cambio{fix.get(status, f' o, si es correcto, pásala a blocked, haz commit y {again}')}")
             elif "ready" in gates and status != "done" and not ready_approval(d).get("scope_sha256"):
                 rep.warn(f"{name}: la aprobación no guarda la huella del alcance (es de la v2.2.0 o anterior): no se puede comprobar si ha cambiado")
         if status != "done":

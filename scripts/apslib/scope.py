@@ -11,27 +11,36 @@ from typing import List, Optional
 
 from .project import AGENT_WRITABLE_FIELDS_WHEN_LOCKED, LOCKED_STATUSES
 
+DRAFT_STATUSES = {"backlog", "needs_definition"}  # se está definiendo: para trabajar en ella falta aprobarla
 NOT_SCOPE = AGENT_WRITABLE_FIELDS_WHEN_LOCKED | {"approvals"}
-# La versión del esquema no es alcance: migrar una tarea no debe invalidar su aprobación.
-NOT_IN_FINGERPRINT = NOT_SCOPE | {"schema_version"}
+# El esquema y su versión no son alcance: migrar una tarea no debe invalidar su aprobación.
+NOT_IN_FINGERPRINT = NOT_SCOPE | {"$schema", "schema_version"}
+
+
+def _canonical(value) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def changed_fields(old: dict, new: dict) -> List[str]:
-    return sorted(k for k in set(old) | set(new) if k not in NOT_SCOPE and old.get(k) != new.get(k))
+    # Se compara el texto, como hace la huella: para Python, 1, 1.0 y True son iguales.
+    return sorted(k for k in set(old) | set(new) if k not in NOT_SCOPE and _canonical(old.get(k)) != _canonical(new.get(k)))
 
 
 def scope_sha256(task: dict) -> str:
     """SHA-256 del JSON canónico del alcance. No cambies el formato: invalidaría las aprobaciones guardadas."""
     fields = {k: v for k, v in task.items() if k not in NOT_IN_FINGERPRINT and v is not None}  # null y ausente es lo mismo
-    canonical = json.dumps(fields, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8", "surrogatepass")).hexdigest()
+    return hashlib.sha256(_canonical(fields).encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def ready_approvals(task: dict) -> List[dict]:
+    """Las veces que una persona aprobó su alcance (`gate: ready`), de la primera a la última."""
+    approvals = task.get("approvals")
+    return [a for a in approvals if isinstance(a, dict) and a.get("gate") == "ready"] if isinstance(approvals, list) else []
 
 
 def ready_approval(task: dict) -> Optional[dict]:
-    """La última aprobación del alcance (`gate: ready`), si la hay."""
-    approvals = task.get("approvals")
-    entries = [a for a in approvals if isinstance(a, dict) and a.get("gate") == "ready"] if isinstance(approvals, list) else []
-    return entries[-1] if entries else None
+    """La que vale: la última."""
+    return (ready_approvals(task) or [None])[-1]
 
 
 def changed_since_approval(task: dict) -> bool:
@@ -51,8 +60,13 @@ def is_approved(task: dict) -> bool:
     return isinstance(status, str) and status in LOCKED_STATUSES
 
 
+def locked_paths(task: dict):
+    """El valor tal como está escrito, válido o no."""
+    execution = task.get("execution")
+    return execution.get("locked_paths") if isinstance(execution, dict) else None
+
+
 def locked_patterns(task: dict) -> List[str]:
     """Los locked_paths vigentes: los de una tarea aprobada. Lo mal formado ya lo rechaza `aps validate`."""
-    execution = task.get("execution")
-    patterns = execution.get("locked_paths") if isinstance(execution, dict) else None
+    patterns = locked_paths(task)
     return [p for p in patterns if isinstance(p, str)] if isinstance(patterns, list) and is_approved(task) else []

@@ -137,7 +137,8 @@
 
 ### D-026 — Huella del alcance en la aprobación `ready` (2026-12-28)
 - Contexto: una tarea aprobada podía cambiar de alcance pasando por `blocked` y seguir adelante sin otra aprobación (AUD-002).
-- Elegido: `aps approve` guarda `scope_sha256`, el SHA-256 del JSON canónico de todos los campos que no son de seguimiento (`status`, `evidence`, `branch`, `pr`, `notes`, `owner`, `approvals`, `schema_version`). `aps validate` y el hook comparan.
-- Descartado: impedir editar en `blocked` (es donde se refina una tarea) y exigir siempre otra aprobación al salir de `blocked` (obliga a aprobar de nuevo aunque no haya cambiado nada).
+- Elegido: `aps approve` guarda `scope_sha256`, el SHA-256 del JSON canónico de la tarea sin los campos de seguimiento (`status`, `evidence`, `branch`, `pr`, `notes`, `owner`, `approvals`) ni los del esquema (`$schema`, `schema_version`). `aps validate` y el hook la comparan.
+- Los tests de `locked_paths` se protegen por el camino de estados, no por huella: una tarea aprobada que vuelve a `backlog` o `needs_definition` necesita otra aprobación para salir de ahí, y en `blocked` no se cambia `locked_paths`. La puerta de CI avisa si esos tests cambian después de aprobarse la tarea, también cuando se aprueba en la misma PR.
+- Descartado: impedir editar en `blocked` (es donde se refina una tarea); exigir siempre otra aprobación al salir de `blocked` (obliga a aprobar aunque no haya cambiado nada); guardar también una huella del contenido de los tests (con patrones amplios, cualquier test nuevo de otra tarea obligaría a aprobar esta otra vez).
 - Consecuencia: el formato de la huella no se puede cambiar sin invalidar las aprobaciones guardadas; un test lo fija. Las tareas aprobadas antes solo dan aviso.
 - Tipo: Propuesta.
