@@ -273,14 +273,16 @@ Commit hecho en spec/001-calendario.
 Subido. Siguiente: pon la etiqueta human-approved en la PR: https://github.com/mi-usuario/rafal-running/pull/2
 ```
 
-`approve` sabe qué toca por el estado de la tarea: si está en `backlog`, la pasa a `ready`; si está en `human_review`, a `done` (paso 9). En el JSON deja constancia de quién y cuándo:
+`approve` sabe qué toca por el estado de la tarea: si está en `backlog`, la pasa a `ready`; si está en `human_review`, a `done` (paso 9). En el JSON deja constancia de quién, cuándo y qué:
 
 ```json
 "status": "ready",
 "approvals": [
-  {"gate": "ready", "by": "mi-usuario", "at": "2026-12-16"}
+  {"gate": "ready", "by": "mi-usuario", "at": "2026-12-16", "scope_sha256": "b1f0f29a…"}
 ],
 ```
+
+`scope_sha256` es la huella de lo que apruebas: criterios, plan de pruebas, `allowed_scope`… Si alguien lo cambia después, la tarea no avanza hasta que la apruebes otra vez.
 
 TASK-002 la dejamos en `backlog`: depende de TASK-001, que aún no está terminada (la pasarás a `ready` en el paso 10).
 
@@ -421,7 +423,8 @@ Tu aprobación viajará en la misma PR que el código. Después, en Claude Code:
 ```text
 shared/src/commonTest/kotlin/calendar/CalendarListTest.kt está bloqueado por TASK-002 (locked_paths).
 Los tests de aceptación aprobados no se modifican durante la implementación; si crees que son
-incorrectos, marca la tarea blocked y explica por qué.
+incorrectos, marca la tarea blocked y explica por qué. Si una persona decide corregirlos, la tarea
+pasa a needs_definition y se vuelve a aprobar.
 ```
 
 Y si intentara subir el código directamente a `main`:

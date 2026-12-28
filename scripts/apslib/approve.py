@@ -16,7 +16,8 @@ from typing import Dict, List, Optional, Tuple
 
 from . import gitutil, rules
 from .gate import ALLOWED_TRANSITIONS
-from .project import EPICS_FILE, FRONT_RE, REQ_ID_RE, Project, parse_front_matter
+from .project import EPICS_FILE, FRONT_RE, REQ_ID_RE, Project, parse_front_matter, repeated_json_keys
+from .scope import ready_approval, scope_sha256, tests_sha256
 
 READY_FROM = {"backlog", "needs_definition", "blocked"}
 PROTECTED_BRANCHES = {"main", "master"}
@@ -32,6 +33,7 @@ class Plan:
     originals: Dict[Path, str] = field(default_factory=dict)  # contenido original por fichero
     lines: List[str] = field(default_factory=list)             # lo que se ha hecho, para la persona
     needs_pr: List[str] = field(default_factory=list)          # objetivos que necesitan --pr
+    warnings: List[str] = field(default_factory=list)          # avisos de las tareas aprobadas
 
     def text(self, path: Path) -> str:
         if path not in self.texts:
@@ -164,19 +166,44 @@ def approve_requirements(plan: Plan, project: Project, path: Path, ids: Optional
     return done
 
 
+def _committed_files(project: Project) -> Dict[str, str]:
+    try:
+        return gitutil.tree(project.root, "HEAD")
+    except gitutil.GitError:
+        return {}  # sin repositorio o sin ningún commit
+
+
+def _committed_status(project: Project, rel: str) -> Optional[str]:
+    try:
+        return json.loads(gitutil.show(project.root, "HEAD", rel) or "{}").get("status")
+    except (ValueError, AttributeError):
+        return None
+
+
 def approve_task(plan: Plan, project: Project, path: Path, by: str, today: str,
                  pr: Optional[str], risk: Optional[str]) -> None:
     rel = project.rel(path)
+    repeated = repeated_json_keys(plan.text(path))
+    if repeated:  # al reescribir el JSON desaparecería una de las dos, y no se sabe cuál has leído
+        raise ApproveError(f"{rel}: claves repetidas {repeated}. Deja solo la buena y repite.")
     data = json.loads(plan.text(path))
     tid, old = data.get("id"), data.get("status")
     entry = {"by": by, "at": today}
+    fingerprint = scope_sha256(data)
+    stale = old == "ready" and (ready_approval(data) or {}).get("scope_sha256") != fingerprint
     if risk:
         entry = {"gate": "risk_accepted", **entry, "conditions": risk}
         plan.lines.append(f"{tid}: riesgo aceptado ({old})")
-    elif old in READY_FROM:
+    elif old in READY_FROM or stale:
         data["status"] = "ready"
-        entry = {"gate": "ready", **entry}
-        plan.lines.append(f"{tid}: {old} → ready")
+        entry = {"gate": "ready", **entry, "scope_sha256": fingerprint}
+        tests = tests_sha256(data, _committed_files(project))
+        if tests:
+            before = (ready_approval(data) or {}).get("tests_sha256")
+            if before and before != tests:
+                plan.warnings.append(f"{tid}: los tests bloqueados no son los de la aprobación anterior. Revísalos en la PR")
+            entry["tests_sha256"] = tests
+        plan.lines.append(f"{tid}: alcance aprobado de nuevo (ready)" if stale else f"{tid}: {old} → ready")
     elif old == "human_review":
         if not pr:
             plan.needs_pr.append(tid)
@@ -188,8 +215,12 @@ def approve_task(plan: Plan, project: Project, path: Path, by: str, today: str,
         raise ApproveError(f"{tid} ya está en '{old}'")
     else:
         raise ApproveError(f"{tid} está en '{old}': el agente aún no ha terminado (para cerrarla tiene que llegar a human_review)")
-    if entry["gate"] in ("ready", "done") and entry["gate"] not in ALLOWED_TRANSITIONS.get(old, set()):
+    if not stale and entry["gate"] in ("ready", "done") and entry["gate"] not in ALLOWED_TRANSITIONS.get(old, set()):
         raise ApproveError(f"{tid} está en '{old}': no puede pasar a '{entry['gate']}'")
+    committed = _committed_status(project, rel)
+    if not risk and committed not in (None, old) and entry["gate"] not in ALLOWED_TRANSITIONS.get(committed, set()):
+        # La puerta valida los estados commit a commit: un salto no se puede arreglar con más commits.
+        raise ApproveError(f"En el último commit, {tid} está en '{committed}'. Haz commit del paso a '{old}' y repite.")
     data.setdefault("approvals", []).append(entry)
     plan.set(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
@@ -214,7 +245,12 @@ def approve_epic(plan: Plan, project: Project, epic_id: str) -> None:
 def build_plan(project: Project, targets: List[str], by: str, today: str,
                pr: Optional[str], risk: Optional[str]) -> Plan:
     plan = Plan()
-    tasks = {t.data.get("id"): t for t in project.load_tasks() if t.data}
+    tasks = {}
+    for t in (t for t in project.load_tasks() if t.data):
+        tid = t.data.get("id")
+        if tid in targets and tid in tasks:
+            raise ApproveError(f"{tid} está en {tasks[tid].rel} y en {t.rel}. Deja solo una y repite.")
+        tasks[tid] = t
     specs = {(s.front or {}).get("id"): s for s in project.specs() if s.front}
     registry, _ = project.requirements()
     for target in targets:
@@ -257,6 +293,7 @@ def apply(project: Project, plan: Plan) -> List[str]:
     rep = rules.validate_project(Project.load(project.root))
     touched = [project.rel(p) for p in plan.texts]
     errors = [e for e in rep.errors if any(e.startswith(t) for t in touched)]
+    plan.warnings += [w for w in rep.warnings if any(w.startswith(t) for t in touched if project.is_task_path(t))]
     if errors:
         for path, text in plan.originals.items():
             path.write_text(text, encoding="utf-8")

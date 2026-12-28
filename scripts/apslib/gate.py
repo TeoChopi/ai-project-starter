@@ -11,7 +11,8 @@ from typing import List, Optional, Tuple
 
 from . import gitutil
 from .approved import epic_changes, requirement_changes
-from .project import AGENT_WRITABLE_FIELDS_WHEN_LOCKED, EPICS_FILE, LOCKED_STATUSES, Project, match_any, match_glob, parse_front_matter
+from .project import EPICS_FILE, Project, match_any, match_glob, parse_front_matter
+from .scope import DRAFT_STATUSES, changed_fields, is_approved, locked_patterns, ready_approval, tests_sha256
 
 ALLOWED_TRANSITIONS = {
     "backlog": {"needs_definition", "ready", "blocked"},
@@ -24,7 +25,6 @@ ALLOWED_TRANSITIONS = {
     "done": {"in_progress"},
 }
 HUMAN_GATED_TARGETS = {"ready", "done"}
-INITIAL_STATUSES = {"backlog", "needs_definition"}
 REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aquí sin aviso: necesitará otra aprobación
 
 
@@ -81,17 +81,6 @@ def status_history(root, mb: str, head: str, path: str, prev_path: str, old: Opt
     return seq
 
 
-def _scope_is_approved(task: dict) -> bool:
-    """Una persona aprobó su alcance, y la tarea puede seguir adelante sin que lo vuelva a mirar.
-
-    Por eso cuenta también `blocked`: de ahí se vuelve a `in_progress` sin pasar otra vez por `ready`.
-    """
-    status, approvals = task.get("status"), task.get("approvals")
-    if status == "blocked":
-        return isinstance(approvals, list) and any(isinstance(a, dict) and a.get("gate") == "ready" for a in approvals)
-    return isinstance(status, str) and status in LOCKED_STATUSES
-
-
 def _locked_paths_at(project: Project, ref: str) -> List[Tuple[str, str, str]]:
     """(tarea, estado, patrón) de los locked_paths de las tareas aprobadas en ref.
 
@@ -101,10 +90,7 @@ def _locked_paths_at(project: Project, ref: str) -> List[Tuple[str, str, str]]:
     locks: List[Tuple[str, str, str]] = []
     for path, text in zip(tasks, gitutil.blobs(project.root, list(tasks.values()))):
         data = _load_json(text) or {}
-        execution = data.get("execution")
-        patterns = execution.get("locked_paths") if isinstance(execution, dict) else None
-        if _scope_is_approved(data) and isinstance(patterns, list):  # lo mal formado ya lo rechaza `aps validate`
-            locks.extend((str(data.get("id", path)), data["status"], p) for p in patterns if isinstance(p, str))
+        locks.extend((str(data.get("id", path)), data["status"], pattern) for pattern in locked_patterns(data))
     return locks
 
 
@@ -188,7 +174,7 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
             # Una PR suele llevar varios pasos (ready → in_progress → … → done): se valida
             # cada cambio de estado commit a commit, no solo el principio y el final.
             history = status_history(root, mb, head, path, prev_path, old)
-            if old is None and history and history[0] not in INITIAL_STATUSES:
+            if old is None and history and history[0] not in DRAFT_STATUSES:
                 if history[0] in HUMAN_GATED_TARGETS:
                     findings.append(Finding("human_gate", "status", path, f"tarea nueva creada directamente en '{history[0]}'"))
                 else:
@@ -198,11 +184,16 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
                     findings.append(Finding("invalid", "status", path, f"transición no permitida {os_} → {ns}"))
                 elif ns in HUMAN_GATED_TARGETS or os_ == "done":
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
+                elif os_ in DRAFT_STATUSES and ns == "blocked" and ready_approval(old or {}):
+                    findings.append(Finding("human_gate", "status", path, f"{os_} → {ns} en una tarea ya aprobada: desde ahí puede seguir sin otra aprobación"))
+            tests = (ready_approval(new) or {}).get("tests_sha256")
+            if tests and is_approved(new) and (old or {}).get("status") != "done" and tests != tests_sha256(new, gitutil.tree(root, head)):
+                # Los candados de la base no bastan: si la tarea se aprueba en esta misma PR, en la base aún no los hay.
+                findings.append(Finding("human_gate", "locked_tests", path, f"los tests de locked_paths no son los que había al aprobar {new.get('id')}"))
             if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
                 findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones"))
-            if old and _scope_is_approved(old):
-                free = AGENT_WRITABLE_FIELDS_WHEN_LOCKED | {"approvals"}  # approvals ya tiene su propio hallazgo
-                changed = sorted(k for k in set(old) | set(new) if k not in free and old.get(k) != new.get(k))
+            if old and is_approved(old):
+                changed = changed_fields(old, new)
                 if changed:
                     findings.append(Finding("human_gate", "scope", path, f"cambia el alcance aprobado {changed} (estaba en '{old['status']}')"))
         elif project.is_task_path(prev_path):

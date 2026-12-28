@@ -15,15 +15,18 @@ from typing import Iterable, List, Optional, Tuple
 
 from .approved import epic_changes, has_conflict, requirement_changes
 from .project import (
+    ACTIVE_STATUSES,
     AGENT_WRITABLE_FIELDS_WHEN_LOCKED,
     EPICS_FILE,
     HUMAN_ONLY_STATUSES,
     LOCKED_STATUSES,
+    STATUSES,
     Project,
-    locked_paths_in_progress,
     match_glob,
     parse_front_matter,
+    repeated_json_keys,
 )
+from .scope import DRAFT_STATUSES, changed_fields, changed_since_approval, is_approved, locked_paths, locked_patterns, ready_approval
 
 MAINTENANCE_ENV = "APS_MAINTENANCE"
 HUMAN_HINT = "Es una decisión humana: detente, explica qué necesitas y deja que una persona lo haga."
@@ -100,6 +103,22 @@ def _json_or_none(text: Optional[str]):
         return "__invalid__"
 
 
+def _locks(project: Project) -> List[Tuple[str, str]]:
+    """(tarea, patrón) de los tests que ahora no se pueden tocar.
+
+    Los de una tarea terminada ya no cuentan: las siguientes pueden cambiarlos, y la puerta de CI avisará.
+    """
+    tasks = [t.data for t in project.load_tasks() if t.data and t.data.get("status") != "done"]
+    return [(str(d.get("id")), pattern) for d in tasks for pattern in locked_patterns(d)]
+
+
+def _locked_test(rel: str, locks: List[Tuple[str, str]]) -> Optional[Decision]:
+    for task_id, pattern in locks:
+        if match_glob(rel, pattern):
+            return Decision("deny", f"{rel} está bloqueado por {task_id} (locked_paths). Los tests de aceptación aprobados no se modifican durante la implementación; si crees que son incorrectos, marca la tarea blocked y explica por qué. Si una persona decide corregirlos, la tarea pasa a needs_definition y se vuelve a aprobar.")
+    return None
+
+
 def decide_file_edit(project: Project, tool_name: str, tool_input: dict, env: Optional[dict] = None) -> Optional[Decision]:
     file_path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
     rel = _rel(project, file_path)
@@ -112,9 +131,9 @@ def decide_file_edit(project: Project, tool_name: str, tool_input: dict, env: Op
     if project.is_protected(rel) and not maintenance(env):
         return Decision("deny", f"{rel} es una ruta protegida (guardarraíles del sistema). Solo una persona puede cambiarla, o lanzar la sesión con {MAINTENANCE_ENV}=1 para mantenimiento. {HUMAN_HINT}")
 
-    for task_id, pattern in locked_paths_in_progress(project.load_tasks()):
-        if match_glob(rel, pattern):
-            return Decision("deny", f"{rel} está bloqueado por {task_id} (locked_paths). Los tests de aceptación aprobados no se modifican durante la implementación; si crees que son incorrectos, marca la tarea blocked y explica por qué.")
+    locked = _locked_test(rel, _locks(project))
+    if locked:
+        return locked
 
     abs_path = project.root / rel
     old_text = abs_path.read_text(encoding="utf-8") if abs_path.exists() else None
@@ -153,6 +172,9 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
     old = _json_or_none(old_text)
     if new == "__invalid__" or not isinstance(new, dict):
         return Decision("deny", f"El cambio dejaría {rel} con JSON inválido. Las tareas deben seguir siendo JSON válido en cada edición.")
+    repeated = repeated_json_keys(new_text)
+    if repeated:
+        return Decision("deny", f"El cambio dejaría en {rel} claves repetidas {repeated}: quien lee el fichero vería un valor y el sistema usaría otro. Deja solo una.")
     new_status = new.get("status")
     if not isinstance(old, dict):
         if new_status not in {"backlog", "needs_definition"}:
@@ -160,7 +182,10 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
         if new.get("approvals"):
             return Decision("deny", "El campo approvals solo lo escribe una persona.")
         return _lint_task_text(new)
-    old_status = old.get("status")
+    old_status, approval = old.get("status"), ready_approval(old)
+    tid = old.get("id", rel)
+    if new_status not in STATUSES:
+        return Decision("deny", f"{new_status!r} no es un estado de tarea. Los válidos son: {', '.join(STATUSES)}.")
     if new_status != old_status and new_status in HUMAN_ONLY_STATUSES:
         return Decision("deny", f"Cambiar {old.get('id', rel)} a '{new_status}' es una aprobación humana. Propón el cambio en tu informe (estado propuesto) y detente.")
     if old_status == "done" and new_status != "done":
@@ -168,9 +193,25 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
     if old.get("approvals") != new.get("approvals"):
         return Decision("deny", "El campo approvals solo lo escribe una persona.")
     if old_status in LOCKED_STATUSES:
-        changed = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k) and k not in AGENT_WRITABLE_FIELDS_WHEN_LOCKED)
+        changed = changed_fields(old, new)
         if changed:
             return Decision("deny", f"{old.get('id', rel)} está en '{old_status}': su alcance está aprobado y no puedes cambiar {changed}. Solo puedes actualizar {sorted(AGENT_WRITABLE_FIELDS_WHEN_LOCKED)}. Si el alcance es incorrecto, pasa la tarea a blocked y explica por qué.")
+    if approval and old_status in DRAFT_STATUSES and new_status not in DRAFT_STATUSES:
+        # Mientras estuvo en definición se pudieron cambiar los tests, y eso la huella del alcance no lo ve.
+        return Decision("deny", f"{tid} volvió a '{old_status}' después de aprobarse, así que no puede pasar a '{new_status}' sin otra aprobación. Déjala en '{old_status}' y explica qué falta: una persona la aprueba otra vez con `aps.py approve {tid}`.")
+    if old_status == "blocked" and is_approved(old) and new_status not in DRAFT_STATUSES:
+        # Aquí se puede refinar porque la huella obliga a aprobar otra vez. Pero vaciar locked_paths, cambiar los tests y
+        # volver a ponerlo dejaría la misma huella; y sin huella (v2.2.0 o anterior) no se vería ningún cambio.
+        if approval.get("scope_sha256"):
+            frozen = ["execution.locked_paths"] if locked_paths(old) != locked_paths(new) else []
+        else:
+            frozen = changed_fields(old, new)
+        if frozen:
+            return Decision("deny", f"{tid} está aprobada: en 'blocked' no puedes cambiar {frozen}. Si una persona decide cambiarlo, pasa la tarea a needs_definition; volverá a necesitar `aps.py approve {tid}`.")
+    if new_status != old_status and new_status in ACTIVE_STATUSES and not approval:
+        return Decision("deny", f"{tid} no puede pasar a '{new_status}': nadie ha aprobado su alcance. Una persona lo aprueba con `aps.py approve {tid}`.")
+    if new_status != old_status and new_status in ACTIVE_STATUSES and changed_since_approval(new):
+        return Decision("deny", f"El alcance de {tid} no es el que se aprobó, así que no puede pasar a '{new_status}'. Déjala como está y explica el cambio: una persona la aprueba otra vez con `aps.py approve {tid}`.")
     return _lint_task_text(new)
 
 
@@ -386,6 +427,7 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> O
 
     segs = _segments(cmd)
     maint = maintenance(env)
+    locks: Optional[List[Tuple[str, str]]] = None  # solo se leen las tareas si el comando escribe algo
 
     # 1) acceso a secretos desde la shell (también dentro de scripts en línea y globs)
     for toks in segs:
@@ -415,6 +457,10 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> O
             return Decision("deny", f"El comando ({prog}) modifica {rel}. Edita tareas, épicas y documentos gobernados con las herramientas de edición, para que se apliquen las reglas de estado y aprobación.")
         if prog in {"rm", "unlink", "shred", "git rm", "mv", "git mv"} and project.is_test_path(rel):
             return Decision("deny", f"Borrar o mover tests ({rel}) requiere aprobación humana. Marca la tarea blocked y explica el motivo.")
+        locks = _locks(project) if locks is None else locks
+        locked = _locked_test(rel, locks)
+        if locked:
+            return locked
 
     # 3) scripts en línea que escriben en ficheros gobernados (python -c, node -e...)
     if re.search(r"\b(python3?|node|ruby|perl|deno|bun)\b[^;&|\n]*\s-(c|e|p)\b", cmd) and re.search(r"(open\(|write|writeFile|unlink|remove|rename|copy|replace)", cmd):

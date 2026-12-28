@@ -348,6 +348,16 @@
           },
           "conditions": {
             "type": "string"
+          },
+          "scope_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "Huella del alcance aprobado (gate: ready). La escribe `aps approve`."
+          },
+          "tests_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "Huella de los tests de locked_paths al aprobar (gate: ready). La escribe `aps approve`."
           }
         }
       }

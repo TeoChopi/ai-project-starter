@@ -34,7 +34,10 @@ Verás que el agente se detiene y te explica que no puede hacer algo, citando un
 | `Cambiar TASK-### a 'done' es una aprobación humana` | Marcar su propia tarea como terminada | Nada: revisa la PR y márcala tú (capítulo 4, apartado 4.5) |
 | `` `aps.py approve` registra una aprobación humana: solo lo ejecuta una persona.`` | Aprobar en tu nombre | Nada: ese comando es tu firma |
 | `` `aps.py approvers` cambia quién aprueba`` o `` `aps.py github` cambia la configuración del repositorio`` | Cambiar aprobadores o la protección de GitHub | Nada: son tuyos (capítulo 6) |
-| `TASK-### está en 'in_progress': su alcance está aprobado y no puedes cambiar ['execution']` | Ampliar el alcance de su tarea | Si de verdad hace falta más alcance, divide la tarea o cámbiala tú |
+| `TASK-### está en 'in_progress': su alcance está aprobado y no puedes cambiar ['execution']` | Ampliar el alcance de su tarea | Si de verdad hace falta más alcance, divide la tarea o que pase a `blocked`, y apruébala otra vez cuando esté corregida (5.4) |
+| `El alcance de TASK-### no es el que se aprobó, así que no puede pasar a 'in_progress'` | Seguir con una tarea que cambió mientras estaba en `blocked` | Lee qué ha cambiado. Si te vale, `aps.py approve TASK-###`; si no, que lo deshaga |
+| `TASK-### volvió a 'needs_definition' después de aprobarse` | Seguir con una tarea que se devolvió a definición | Lee qué ha cambiado, también en los tests, y apruébala otra vez con `aps.py approve TASK-###` |
+| `TASK-### está aprobada: en 'blocked' no puedes cambiar ['execution.locked_paths']` | Cambiar qué tests están bloqueados | Si el cambio es correcto, que la pase a `needs_definition`; después la apruebas otra vez |
 | `… está aprobado. Para cambiarlo, primero edita solo el front matter a status: in_review` | Editar una spec o documento aprobado | Deja que siga los pasos del mensaje y vuelve a aprobar (capítulo 4, apartado 4.6) |
 | `Push directo a una rama protegida no permitido: abre una PR.` | Subir a `main` | Nada: que abra una PR |
 | `Estás en una rama protegida: crea la rama de la fase antes de hacer commit` | Hacer commit en `main` | Nada: el agente creará la rama de la fase (`docs/…`, `spec/…`, `task/…`) |
@@ -53,7 +56,8 @@ Así se ve un mensaje completo (salida real):
 ```text
 shared/src/commonTest/kotlin/calendar/CalendarListTest.kt está bloqueado por TASK-002 (locked_paths).
 Los tests de aceptación aprobados no se modifican durante la implementación; si crees que son
-incorrectos, marca la tarea blocked y explica por qué.
+incorrectos, marca la tarea blocked y explica por qué. Si una persona decide corregirlos, la tarea
+pasa a needs_definition y se vuelve a aprobar.
 ```
 
 ⚠️ **No le pidas al agente que «lo rodee».** Las reglas de `AGENTS.md` le dicen que no lo haga, y si lo intentara por otro camino, CI lo detectaría en la PR. Si el bloqueo te parece un error, es una conversación contigo, no con el hook.
@@ -100,12 +104,21 @@ Cada línea dice **qué fichero** y **qué falta**:
 | `done sin evidencia PASS para [...]` | Hay criterios sin una prueba que pase | Que el agente aporte la evidencia que falta |
 | `riesgo medium exige revisión 'qa' con veredicto APPROVE/PASS en evidence` | Falta un revisor obligatorio para ese riesgo | `/revisar TASK-###` |
 | `el sha256 de … no coincide (evidencia alterada)` | El fichero de evidencia cambió después de registrarlo | Repite la prueba y registra la evidencia nueva |
+| `el alcance no es el que se aprobó el …` | Alguien cambió los criterios, el plan de pruebas o el alcance después de tu aprobación | Deshaz el cambio. Si es correcto, pasa la tarea a `blocked`, haz commit y apruébala otra vez con `aps.py approve TASK-###`. Si está en `ready`, basta con aprobarla otra vez |
+| `claves repetidas ['risk']` | La tarea o la cabecera dice dos veces lo mismo, con valores que pueden ser distintos | Deja solo la buena |
 
 Los **avisos** (`AVISO:`) no rompen la validación, pero conviene limpiarlos. El más habitual al empezar es este:
 
 ```text
 AVISO: docs/02-product/functional-requirements.md:25: FR-001 es una fila de ejemplo de la plantilla: sustitúyela o bórrala (no ocupa el ID)
 ```
+
+Otros dos que merece la pena mirar:
+
+| Aviso | Qué significa | Qué haces |
+|---|---|---|
+| `locked_paths «…» no coincide con ningún fichero: no protege nada` | La tarea dice que bloquea unos tests, pero el patrón no encuentra ninguno | Corrige el patrón y vuelve a aprobar la tarea. Si ya está en curso, pásala antes a `blocked` y haz commit |
+| `la aprobación no guarda la huella del alcance` | Aprobaste la tarea con la v2.2.0 o anterior | Si está en `ready`, ejecuta otra vez `aps.py approve TASK-###`. Si ya está en curso, el aviso desaparece al terminarla. Hasta entonces, `/preparar-release` lo cuenta como error |
 
 ---
 
@@ -134,6 +147,8 @@ En la PR, baja hasta la lista de checks y pulsa **Details** en el que esté en r
 | `INVÁLIDO [status] …: transición no permitida in_progress → human_review` | Una tarea ha saltado un estado | Que pase antes por `automated_validation`. No se puede aprobar hasta corregirlo |
 | `Requiere aprobación humana [scope] …: cambia el alcance aprobado ['acceptance_criteria'] (estaba en 'in_progress')` | La PR cambia una tarea que ya habías aprobado: criterios, riesgo, `allowed_scope`… | Compara con lo que aprobaste. Si no lo pediste, no pongas la etiqueta y pregúntale al agente |
 | `Requiere aprobación humana [locked_tests] …: cambia un test bloqueado por TASK-002 (locked_paths)` | La PR toca los tests de aceptación de esa tarea. También avisa si añade un fichero junto a ellos | Mira si los tests exigen ahora menos que antes. Si es así, no la fusiones |
+| `Requiere aprobación humana [locked_tests] …: los tests de locked_paths no son los que había al aprobar TASK-002` | Esos tests han cambiado desde que aprobaste la tarea, en esta PR o porque han llegado cambios de `main` | Lee el cambio. Si te vale, pon la etiqueta |
+| `Requiere aprobación humana [status] …: needs_definition → blocked en una tarea ya aprobada` | Una tarea que se devolvió a definición vuelve a poder trabajarse sin que la hayas aprobado otra vez | Lo normal es que pase antes por `aps.py approve`. Pregunta por qué no lo ha hecho |
 | `Requiere aprobación humana [tests] …: deja de estar en una ruta de test (ahora en …)` | Un test se ha movido a una carpeta donde ya no se ejecuta como test | Pregunta por qué. Si no hay un motivo claro, no la fusiones |
 | `Requiere aprobación humana [doc_approval] …: cambia el contenido de un documento aprobado: comprueba que apruebas lo que dice ahora` | El texto no es el que aprobaste. También avisa si el documento se borra, se mueve o pierde su cabecera | Si lo acabas de volver a aprobar (capítulo 4, apartado 4.6), es normal: lee el cambio y pon la etiqueta. Si no, pide al agente que lo pase a `in_review` y apruébalo otra vez |
 | `Requiere aprobación humana [requirement] …: requisitos que pasan a aprobados: FR-002` o `[epic] …: épicas que pasan a aprobadas: EP-001` | La PR aprueba requisitos o épicas. También avisa si cambia o quita un requisito aprobado | Si los aprobaste tú con `aps.py approve`, es normal: pon la etiqueta. Si no los reconoces, no la pongas |
@@ -175,6 +190,10 @@ Si aceptas el riesgo, deja constancia en la tarea de quién lo acepta y en qué 
 ```text
 $ python3 scripts/aps.py approve TASK-002 --riesgo "Sin modo offline en la v1; se revisa antes de la v2"
 ```
+
+Si lo que está mal es un **test de aceptación**, dile al agente que pase la tarea a `needs_definition`: en `blocked` los tests siguen bloqueados. Cuando lo haya corregido, lee el cambio y aprueba la tarea otra vez.
+
+Si la decisión no cambia nada de la tarea, el agente puede volver a `in_progress` sin otra aprobación.
 
 💡 **Por qué no deja que el agente decida**: un agente que «resuelve» una duda de producto por su cuenta acaba construyendo algo que nadie ha pedido. `blocked` es el agente diciéndote «esto lo decides tú».
 

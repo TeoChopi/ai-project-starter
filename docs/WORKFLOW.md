@@ -61,7 +61,7 @@ Para despejar una incógnita técnica o de producto. Tiempo acotado, en una rama
 
 ### Cuando la implementación descubre algo
 
-El agente pasa la tarea a `blocked` y explica el hallazgo. La persona decide: corregir la spec (vuelve a `in_review`, se re-aprueba y se refinan las tareas afectadas) o aceptar el riesgo (`aps.py approve TASK-### --riesgo "condiciones"`). La spec nunca se queda desactualizada en silencio.
+El agente pasa la tarea a `blocked` y explica el hallazgo. La persona decide: corregir la spec (vuelve a `in_review`, se re-aprueba y se refinan las tareas afectadas) o aceptar el riesgo (`aps.py approve TASK-### --riesgo "condiciones"`). Si el alcance no cambia, la tarea vuelve a `in_progress`; si cambia, necesita otra aprobación. La spec nunca se queda desactualizada en silencio.
 
 ## Estados de una tarea
 
@@ -105,4 +105,4 @@ git worktree add ../$(basename "$PWD")-TASK-012 -b task/TASK-012
 
 ## Qué significa aprobar
 
-Front matter de documentos: `status: approved`, `approved_by`, `approved_at` y, si existe, `approval_ref` (URL de la PR). Tareas: entrada en `approvals` con `gate`, `by`, `at` y `ref`, que escribe `python3 scripts/aps.py approve` (solo personas; comprueba la tarea antes de guardar). La prueba definitiva es la PR aprobada que contiene ese cambio (job `approval-gate`).
+Front matter de documentos: `status: approved`, `approved_by`, `approved_at` y, si existe, `approval_ref` (URL de la PR). Tareas: entrada en `approvals` con `gate`, `by`, `at` y `ref`, que escribe `python3 scripts/aps.py approve` (solo personas; comprueba la tarea antes de guardar). Al pasar a `ready` guarda también `scope_sha256`, la huella del alcance aprobado: si después cambia algo que no sea `status`, `evidence`, `branch`, `pr`, `notes` u `owner`, la tarea no avanza hasta que se aprueba otra vez. Si tiene `locked_paths`, guarda además `tests_sha256`: `approval-gate` avisa si esos tests no son los que había al aprobar. La prueba definitiva es la PR aprobada que contiene ese cambio (job `approval-gate`).

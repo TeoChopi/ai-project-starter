@@ -270,6 +270,8 @@ def cmd_approve(args) -> int:
         return 1
     for line in plan.lines:
         print(line)
+    for w in plan.warnings:
+        print(f"AVISO: {w}")
     print(f"Aprobado por {by}" + (f" · PR {pr}" if pr else "") + ".")
     if args.no_commit or branch is None:
         print("Revisa los cambios y haz commit.")

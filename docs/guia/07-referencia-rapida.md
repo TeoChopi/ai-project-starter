@@ -123,7 +123,7 @@ Todo se aprueba con `python3 scripts/aps.py approve`, en tu terminal y **en la r
 | Una spec y sus requisitos | `aps.py approve SPEC-001` | La cabecera de `spec.md` y los requisitos `Propuesto` → `Aprobado` |
 | Un requisito suelto | `aps.py approve FR-003` | Su fila: Estado → `Aprobado` |
 | Una épica | `aps.py approve EP-001` | `epics.json`: `"status": "approved"` |
-| Una tarea lista | `aps.py approve TASK-001` (en `backlog`) | `ready` + `approvals` con `gate: ready` |
+| Una tarea lista | `aps.py approve TASK-001` (en `backlog`, `needs_definition` o `blocked`) | `ready` + `approvals` con `gate: ready` y la huella del alcance (`scope_sha256`) |
 | Una tarea terminada | `aps.py approve TASK-001` (en `human_review`) | `done` + `approvals` con `gate: done` y la PR |
 | Un riesgo aceptado | `aps.py approve TASK-001 --riesgo "condiciones"` | `approvals` con `gate: risk_accepted` |
 | La PR (modo solo) | Etiqueta `human-approved` en GitHub | Después del último commit |
