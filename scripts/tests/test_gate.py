@@ -788,6 +788,14 @@ class HiddenByGitTest(unittest.TestCase):
                 self.link(rel, "/dev/null")
                 self.assertIn(("human_gate", "link", rel), self.found())
 
+    def test_link_to_a_document_governed_by_its_name(self):
+        cfg = json.loads(self.p.path("ai-project.json").read_text(encoding="utf-8"))
+        self.p.write_json("ai-project.json", dict(cfg, governed_docs=["manual.md"]))
+        self.start()
+        self.link("lib/manual.md", "../notas/x/spec.md")
+        self.link("lib/otro.md", "../notas/x/spec.md")
+        self.assertEqual(self.found(), [("human_gate", "link", "lib/manual.md")])
+
     def test_link_in_place_of_a_whole_folder(self):
         self.p.git("rm", "-rq", "--cached", "docs")
         shutil.move(str(self.p.path("docs")), str(self.p.path("notas/docs")))
