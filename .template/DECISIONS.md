@@ -156,10 +156,10 @@
 - Descartado: seguir el destino de los enlaces (un segundo camino que mantener, para algo que casi nunca hace falta) y avisar también de los enlaces en el código (ruido sin beneficio).
 - Tipo: Propuesta.
 
-### D-029 — Un fichero sin proteger no puede poner en verde un check (2026-12-28)
+### D-029 — Cerrar las vías conocidas para poner en verde un check con un fichero sin proteger (2026-12-28)
 - Contexto: un `unittest.py` en la raíz de la PR sustituía a los tests del sistema y dejaba `validate` en verde. Un comentario `gitleaks:allow`, un `.gitleaksignore`, un byte nulo o el propio commit de fusión escondían un secreto a `secrets`. Con «Rebase and merge», `main` puede no quedar como la analizó la puerta.
 - Elegido: `PYTHONSAFEPATH` en `validate`; `--ignore-gitleaks-allow` en CI y en pre-commit; en CI, gitleaks mira también las fusiones y los ficheros que git cree binarios; `.gitleaksignore` y `.claude/` a cualquier profundidad son rutas protegidas; el ruleset solo permite merge y squash; los checks se repiten si la PR cambia de rama de destino.
 - Coste: una falsa alarma de secretos ya no se resuelve con un comentario; hay que añadir la excepción en `.gitleaks.toml`, que pide aprobación. Un proyecto que ya tenga esos comentarios verá `secrets` en rojo al actualizar.
 - Descartado: ejecutar los tests del sistema con el código de la rama base (dejaría de probar los cambios que haces en el propio sistema); `PYTHONSAFEPATH` en todo el workflow (rompería un job con `python -m pytest` que añada el proyecto); reconocer los tests por llevar «test» en el nombre (avisaba al migrar a TypeScript y no veía `test_a.py` → `latest_a.py`).
-- Límite: el workflow y `scripts/` salen de la PR. Los protege la aprobación, no el check.
+- Límite: el workflow y `scripts/` salen de la PR; los protege la aprobación, no el check. Y `secrets` no ve lo que gitleaks excluye por defecto (`package-lock.json`, `node_modules/`…) ni ficheros UTF-16.
 - Tipo: Propuesta.

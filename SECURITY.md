@@ -54,7 +54,7 @@ Activa el sandbox de Bash de Claude Code (`/sandbox`): limita escrituras de la s
 }
 ```
 
-El sandbox no es una frontera de seguridad absoluta; para trabajo no supervisado usa un contenedor o VM. El token de GitHub que use el agente **no** debe poder aprobar PR, poner etiquetas ni administrar el repositorio.
+El sandbox no es una frontera de seguridad absoluta; para trabajo no supervisado usa un contenedor o VM. El token de GitHub que use el agente **no** debe poder administrar el repositorio ni cambiar workflows. Si puede abrir PR, también podrá poner etiquetas (ver limitaciones).
 
 ## Modo mantenimiento
 
@@ -63,7 +63,7 @@ Para que Claude Code te ayude a cambiar los guardarraíles, lanza la sesión tú
 ## Limitaciones conocidas
 
 - Los hooks son heurísticas: un programa que escribe ficheros por su cuenta puede evitarlos. CI lo detecta.
-- En modo `solo`, quien aprueba es la misma persona que pide el trabajo; la etiqueta solo prueba que alguien con acceso la puso. Si el agente usa tus credenciales de GitHub con permisos de escritura, GitHub no distingue entre tú y él: dale un token sin esos permisos.
+- En modo `solo`, quien aprueba es la misma persona que pide el trabajo; la etiqueta solo prueba que alguien con acceso la puso. Si el agente usa tus credenciales de GitHub con permisos de escritura, GitHub no distingue entre tú y él. Un token que pueda abrir PR también puede poner etiquetas: los hooks bloquean los comandos habituales, pero no todos.
 - Una PR que modifica `.github/workflows/` puede alterar los propios checks: por eso `.github/` está en CODEOWNERS y exige revisión humana atenta. Tampoco basta con mirar esa PR: GitHub asocia los checks al commit, y un workflow cambiado en otra rama podría publicar un check con el mismo nombre. Lo que lo impide es que el token del agente no tenga permiso para cambiar workflows.
 - `secrets` no ve lo que gitleaks excluye por defecto (`package-lock.json`, `go.sum`, `node_modules/`, `vendor/github.com/`, `.svg`, `.pdf`, `.bin`…) ni un secreto en un fichero UTF-16.
 - En un repositorio privado con GitHub Free no hay rulesets ni protección de ramas: las comprobaciones avisan, pero no impiden fusionar. `aps.py doctor` lo detecta.
@@ -71,7 +71,7 @@ Para que Claude Code te ayude a cambiar los guardarraíles, lanza la sesión tú
 - `approval-gate` compara siempre con la rama principal de GitHub (*default branch*), aunque la PR vaya a otra. Si trabajas con una rama de integración como `develop`, ponla como rama principal: si no, volverá a pedirte aprobación de lo que ya aprobaste en ella.
 - `approval-gate` analiza cómo quedaría la rama principal al fusionar la PR, pero solo cuando se ejecuta. Si apruebas algo en `main` y después vas a fusionar una PR que ya estaba en verde, fusiona antes `main` en ella y súbela: la etiqueta se retira y la puerta vuelve a comprobarlo todo. Volver a lanzar los checks no basta si la PR ya tiene la etiqueta, porque sigue contando como aprobada.
 - `approval-gate` avisa cuando se añade o cambia un submódulo, o un enlace simbólico donde el sistema lee documentos, tareas, tests o rutas protegidas, pero no sigue lo que hay detrás. Si apruebas un enlace, los cambios en su destino ya no avisarán.
-- `approval-gate` avisa si, al cambiar de nombre, un test deja de cumplir los patrones de `test_globs` (como `**/*Test.kt` o `**/test_*.py`) o cambia de extensión. Si tus tests se llaman de otra forma, añade su patrón en `ai-project.json`: si no, un cambio de nombre que los deje sin ejecutar no avisará.
+- `approval-gate` avisa si, al cambiar de nombre, un test deja de cumplir los patrones de `test_globs` (como `**/*Test.kt` o `**/test_*.py`) o, si los cumplía, cambia de extensión (salvo entre JavaScript y TypeScript). Si tus tests se llaman de otra forma, añade su patrón en `ai-project.json`: si no, un cambio de nombre que los deje sin ejecutar no avisará.
 - Con **Rebase and merge**, `main` puede no quedar como la analizó `approval-gate`. El ruleset de `aps.py github --apply` solo permite **merge** y **squash**, y `aps.py doctor` avisa si el tuyo permite más.
 - De un requisito aprobado se vigila su fila de la tabla. El detalle que se escriba aparte solo está protegido si el documento también está aprobado.
 - En la primera PR que adopta este sistema, la rama base no tiene `aps` y la puerta usa los scripts de la PR (se avisa en el log).
