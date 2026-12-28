@@ -668,6 +668,21 @@ class OldBranchTest(unittest.TestCase):
                 self.assertEqual(len(details), 1, details)
                 self.assertNotIn("al fusionar", details[0])
 
+    def test_finishing_a_task_sent_back_to_definition_says_so(self):
+        # La rama ya avisa de «human_review → done», pero parece un cierre normal: en main la tarea volvió a definición.
+        self.p.git("switch", "-q", "main")
+        self.write_task(status="needs_definition")
+        self.p.commit_all("se está definiendo")
+        self.p.git("switch", "-q", "-C", "feature")
+        self.on_main(lambda: self.write_task(status="needs_definition", approvals=self.READY))
+        for status in ("blocked", "in_progress", "automated_validation", "human_review", "done"):
+            text = self.p.path(self.TASK).read_text(encoding="utf-8")
+            line = next(l for l in text.splitlines() if l.strip().startswith('"status":'))
+            self.p.write(self.TASK, text.replace(line, f'  "status": "{status}",'))
+            self.p.commit_all(status)
+        self.p.write("src/app.kt", "fun main() { println() }\n")
+        self.assertEqual(self.status_details(), ["human_review → done", "needs_definition → done al fusionar en una tarea ya aprobada, sin otra aprobación"])
+
     def test_finished_again_by_the_merge(self):
         # La rama nace con la tarea terminada y en main se reabre: en la rama no hay ningún cambio de estado que ver.
         self.p.git("switch", "-q", "main")

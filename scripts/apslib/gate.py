@@ -189,7 +189,9 @@ def _status_step(finding: Finding) -> Set[Tuple[str, str, str]]:
     step = re.search(r"(\w+) → (\w+)", finding.detail) if finding.category == "status" else None
     if not step:
         return set()
-    return {(finding.path, "desde", step[1])} | ({(finding.path, "hasta", step[2])} if step[2] in HUMAN_GATED_TARGETS else set())
+    # Con «sin otra aprobación» no basta con llegar al mismo sitio: la rama lo enseña como un cierre normal.
+    same_end = step[2] in HUMAN_GATED_TARGETS and "sin otra aprobación" not in finding.detail
+    return {(finding.path, "desde", step[1])} | ({(finding.path, "hasta", step[2])} if same_end else set())
 
 
 def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[Finding]:
