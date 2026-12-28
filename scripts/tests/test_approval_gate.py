@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import approval_gate  # noqa: E402
 from approval_gate import evaluate  # noqa: E402
 from apslib.project import CORE_PROTECTED, Project  # noqa: E402
-from helpers import TempProject  # noqa: E402
+from helpers import REPO, TempProject  # noqa: E402
 
 GATED = [{"kind": "human_gate", "category": "status", "path": "t.json", "detail": "in_progress → done"}]
 SOLO = {"approval": {"mode": "solo", "approvers": ["teo"], "label": "human-approved"}}
@@ -324,6 +324,14 @@ class MainTest(unittest.TestCase):
         with mock.patch.object(sys, "argv", ["approval_gate.py", str(self.dir / "no-existe.json"), self._json("cfg.json", SOLO)]):
             with self.assertRaises(FileNotFoundError):
                 approval_gate.main()
+
+
+class WorkflowTest(unittest.TestCase):
+    def test_uses_the_current_tip_of_the_base_branch(self):
+        # `pull_request.base.sha` es la base de cuando se actualizó la PR: no ve lo que se ha fusionado después.
+        text = (REPO / ".github/workflows/governance.yml").read_text(encoding="utf-8")
+        self.assertNotIn("pull_request.base.sha }}", text)
+        self.assertIn('git rev-parse --verify "refs/remotes/origin/$BASE_REF^{commit}"', text)
 
 
 class ApiTest(unittest.TestCase):

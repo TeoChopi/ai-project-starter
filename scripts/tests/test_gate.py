@@ -551,5 +551,104 @@ class ProductApprovalTest(unittest.TestCase):
         self.assertEqual(self.found(), set())
 
 
+class OldBranchTest(unittest.TestCase):
+    """Una rama creada antes de una aprobación: lo que cuenta es cómo quedará main al fusionarla."""
+
+    TASK = "docs/06-delivery/tasks/TASK-001.json"
+    PRD = "docs/02-product/prd.md"
+    TEST = "app/src/test/CalendarTest.kt"
+    BODY = "# PRD\n\nPrimera línea.\n\nNO incluye pagos.\n" + "Detalle del producto.\n" * 5
+    APPROVED = "---\nstatus: approved\napproved_by: ana\napproved_at: 2026-12-01\n---\n"
+
+    def setUp(self):
+        self.p = TempProject(git=True)
+        self.addCleanup(self.p.cleanup)
+        self.p.write(self.TEST, "class CalendarTest { @Test fun a() { assertEquals(3, total()) } }\n" * 5)
+        self.p.write(self.PRD, "---\nstatus: in_review\n---\n" + self.BODY)
+        self.p.write("src/app.kt", "fun main() {}\n")
+        self.write_task()
+        self.p.commit_all("nace la rama")
+        self.p.git("switch", "-q", "-c", "feature")
+
+    def write_task(self, **changes):
+        data = task(**changes)
+        data["execution"]["locked_paths"] = ["app/src/test/Calendar*.kt"]
+        self.p.write_task(data)
+
+    def on_main(self, change):
+        """Mientras tanto, en main."""
+        self.p.git("switch", "-q", "main")
+        change()
+        self.p.commit_all("en main")
+        self.p.git("switch", "-q", "feature")
+
+    def approve_on_main(self):
+        self.write_task(status="ready", approvals=[{"gate": "ready", "by": "ana", "at": "2026-12-01"}])
+        self.p.write(self.PRD, self.APPROVED + self.BODY)
+
+    def found(self):
+        self.p.commit_all("cambio")
+        return [(f.kind, f.category, f.path) for f in gate.collect(Project.load(self.p.dir), "main")]
+
+    def test_scope_of_a_task_approved_meanwhile(self):
+        self.on_main(self.approve_on_main)
+        self.write_task(test_plan=["Nada."])
+        self.assertEqual(self.found(), [("human_gate", "scope", self.TASK)])
+
+    def test_document_approved_meanwhile(self):
+        self.on_main(self.approve_on_main)
+        self.p.write(self.PRD, "---\nstatus: in_review\n---\n" + self.BODY.replace("NO incluye", "Incluye"))
+        self.assertEqual(self.found(), [("human_gate", "doc_approval", self.PRD)])
+
+    def test_locked_test_of_a_task_approved_meanwhile(self):
+        self.on_main(self.approve_on_main)
+        self.p.write(self.TEST, "class CalendarTest { @Test fun a() { } }\n" * 5)
+        self.assertEqual(self.found(), [("human_gate", "locked_tests", self.TEST)])
+
+    def test_path_protected_meanwhile(self):
+        def protect():
+            cfg = json.loads(self.p.path("ai-project.json").read_text(encoding="utf-8"))
+            cfg["protected_paths"].append("infra/**")
+            self.p.write_json("ai-project.json", cfg)
+
+        self.on_main(protect)
+        self.p.write("infra/main.tf", "x\n")
+        self.assertEqual(self.found(), [("human_gate", "protected", "infra/main.tf")])
+
+    def test_changes_of_main_are_not_charged_to_the_branch(self):
+        def much_ado():
+            self.approve_on_main()
+            self.p.write("AGENTS.md", "# Reglas\n")
+            self.p.git("rm", "-q", self.TEST)
+
+        self.on_main(much_ado)
+        self.p.write("src/app.kt", "fun main() { println() }\n")
+        self.assertEqual(self.found(), [])
+
+    def test_the_same_change_is_reported_once(self):
+        self.on_main(self.approve_on_main)
+        self.p.write("AGENTS.md", "# Reglas\n")
+        self.assertEqual(self.found(), [("human_gate", "protected", "AGENTS.md")])
+
+    def test_steps_of_the_task_are_still_checked_one_by_one(self):
+        self.on_main(lambda: self.p.write("src/otra.kt", "x\n"))
+        self.write_task(status="blocked", notes="x")
+        self.p.commit_all("blocked")
+        self.write_task(status="done")
+        self.assertEqual(self.found(), [("invalid", "status", self.TASK)])
+
+    def test_conflict_with_main(self):
+        self.on_main(lambda: self.p.write("src/app.kt", "fun main() { a() }\n"))
+        self.p.write("src/app.kt", "fun main() { b() }\n")
+        self.p.write("src/año.kt", "val x = 1\n")
+        self.assertEqual(self.found(), [("invalid", "merge", "src/app.kt")])
+
+    def test_branch_that_already_has_main(self):
+        self.on_main(self.approve_on_main)
+        self.p.git("merge", "-q", "--no-edit", "main")
+        self.p.write(self.PRD, self.APPROVED + self.BODY.replace("NO incluye", "Incluye"))
+        self.assertEqual(self.found(), [("human_gate", "doc_approval", self.PRD)])
+
+
 if __name__ == "__main__":
     unittest.main()
