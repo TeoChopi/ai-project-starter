@@ -256,6 +256,17 @@ class ProductApprovalPolicyTest(unittest.TestCase):
         moved = self.HEAD + self.APPROVED_ROW + "\n| ID | Requisito |\n|---|---|\n| FR-102 | Cobrar |\n"
         self.assertDeny(self.write(self.REQS, moved), "FR-102 se queda sin Estado")
 
+    def test_conflict_marks_do_not_hide_an_approved_requirement(self):
+        # Dejarlo solo entre «|||||||» y «=======» y borrar después el conflicto sería una forma de quitarlo.
+        other = "| FR-103 | La app deberá avisar | Must | Aprobado |\n"
+        self.p.write(self.REQS, self.HEAD + self.APPROVED_ROW + "\n" + self.HEAD + other)
+        hidden = self.HEAD + self.APPROVED_ROW + self.CONFLICT.format(ours="||||||| base\n\n" + self.HEAD + other, theirs="")
+        decision = self.write(self.REQS, hidden)
+        if decision is None:
+            self.p.write(self.REQS, hidden)
+            decision = self.write(self.REQS, self.HEAD + self.APPROVED_ROW)
+        self.assertDeny(decision, "FR-103")
+
     def test_conflict_with_the_common_ancestor(self):
         # Estilo diff3 de git: incluye también el texto de partida, que no cuenta como ninguno de los dos lados.
         base = "||||||| base\n| FR-105 | Antiguo | Must | Aprobado |\n"

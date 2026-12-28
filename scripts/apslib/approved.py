@@ -69,7 +69,9 @@ def requirement_changes(old_text: str, new_text: str) -> Dict[str, List[str]]:
     approved_rows = {(r.id, r.header, r.text) for r in old if r.is_approved}
     unmarked = {r.id for r in old if r.status is None}
 
-    changes: Dict[str, Set[str]] = {"approved": set(), "unmarked": set(), "edited": set(), "withdrawn": set(approved)}
+    changes: Dict[str, Set[str]] = {"approved": set(), "unmarked": set(), "edited": set()}
+    # Lo que se lee en el texto tal cual también cuenta: si no, unas marcas de conflicto esconderían lo que se quita.
+    changes["withdrawn"] = approved | {r.id for r in _requirements([old_text]) if r.is_approved}
     for r in new:
         if r.is_approved or r.status is None or r.status.strip().lower() in PENDING_REQUIREMENT:
             changes["withdrawn"].discard(r.id)
