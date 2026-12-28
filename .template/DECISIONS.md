@@ -127,3 +127,10 @@
 - Descartado: un token propio del sistema (otro secreto que gestionar) y una GitHub Action que se configure a sí misma (necesitaría permisos de administración en CI).
 - Límite: el grafo de dependencias se sigue activando a mano.
 - Tipo: Propuesta.
+
+### D-025 — Licencia no comercial: PolyForm Noncommercial 1.0.0 (2026-12-28)
+- Contexto: el repositorio era público y no tenía licencia. Es un proyecto personal de Teo. Quiere que se use para fines personales y educativos, y no para desarrollar apps que se vendan ni para revender la plantilla.
+- Elegido: PolyForm Noncommercial 1.0.0, a nombre de Teofilo Gonzalez Sanchez. Los proyectos generados reciben `LICENSE.ai-project-starter`, porque la licencia exige que los términos y el aviso acompañen a cada copia, y el nombre `LICENSE` queda libre para la licencia del proyecto.
+- Descartado: MIT y MIT-0 (permiten el uso comercial); Creative Commons NonCommercial (la propia organización desaconseja sus licencias para software).
+- Consecuencia: no se puede presentar como open source, y quien quiera darle un uso comercial necesita un permiso aparte.
+- Tipo: Confirmada por Teo (licencia y titular) / Propuesta (cómo viaja en los proyectos).
