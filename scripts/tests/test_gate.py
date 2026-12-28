@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aps  # noqa: E402
 from apslib import gate, gitutil  # noqa: E402
 from apslib.project import Project  # noqa: E402
-from helpers import TempProject, task  # noqa: E402
+from helpers import REPO, TempProject, task  # noqa: E402
 
 
 class GateTest(unittest.TestCase):
@@ -751,30 +751,36 @@ class RenamedTestTest(unittest.TestCase):
     def setUp(self):
         self.p = TempProject(git=True)
         self.addCleanup(self.p.cleanup)
+        self.p.write("ai-project.json", (REPO / "ai-project.json").read_text(encoding="utf-8"))  # los patrones con los que nace un proyecto
 
-    def renamed(self, old, new):
-        self.p.write(old, "\n".join(f"comprobación {i} de {old}" for i in range(20)))
+    def warned(self, folder, renames):
+        """Nombres antiguos de los que avisa la puerta."""
+        for old, _ in renames:
+            self.p.write(f"{folder}/{old}", "\n".join(f"comprobación {i} de {old}" for i in range(20)))
         self.p.commit_all("base")
         self.p.git("branch", "-f", "base")
-        self.p.path(new).parent.mkdir(parents=True, exist_ok=True)
-        self.p.git("mv", old, new)
+        for old, new in renames:
+            self.p.path(f"{folder}/{new}").parent.mkdir(parents=True, exist_ok=True)
+            self.p.git("mv", f"{folder}/{old}", f"{folder}/{new}")
         self.p.git("commit", "-qm", "renombra")
-        return [(f.kind, f.category, f.path) for f in gate.collect(Project.load(self.p.dir), "base")]
+        found = gate.collect(Project.load(self.p.dir), "base")
+        self.assertTrue(all((f.kind, f.category) == ("human_gate", "tests") for f in found), found)
+        return [f.path[len(folder) + 1:] for f in found]
 
-    def test_no_longer_looks_like_a_test(self):
-        for old, new in (("app/src/test/PagosTest.kt", "app/src/test/PagosTest.kt.txt"),
-                         ("web/src/test/a.test.js", "web/src/test/a.test.js.bak"),
-                         ("api/tests/test_pagos.py", "api/tests/pagos.py"),
-                         ("app/src/test/CobrosTest.kt", "app/src/test/Cobros.kt")):
-            with self.subTest(new):
-                self.assertEqual(self.renamed(old, new), [("human_gate", "tests", old)])
+    def test_no_longer_found_as_a_test(self):
+        renames = [("PagosTest.kt", "PagosTest.kt.txt"), ("CobrosTest.kt", "Cobros.kt"), ("RecibosTest.kt", "LatestRecibos.kt"),
+                   ("AbonosTest.java", "AbonosTestHelper.java"),
+                   ("test_a.py", "a.py"), ("test_b.py", "tests_b.py"), ("test_c.py", "latest_c.py"), ("test_d.py", "testd.py"),
+                   ("a.test.js", "a.test.js.bak"), ("b.test.js", "b.test.txt"), ("c.test.js", "c-test.js"), ("d.spec.ts", "special.ts"),
+                   ("sin_patron.js", "sin_patron.js.bak")]
+        self.assertEqual(sorted(self.warned("app/src/test", renames)), sorted(old for old, _ in renames))
 
-    def test_still_a_test(self):
-        for old, new in (("app/src/test/PagosTest.kt", "app/src/test/CobrosTest.kt"),
-                         ("app/src/test/a/FacturaTest.kt", "app/src/test/b/FacturaTest.kt"),
-                         ("app/src/test/Datos.kt", "app/src/test/DatosDePrueba.kt")):
-            with self.subTest(new):
-                self.assertEqual(self.renamed(old, new), [])
+    def test_ordinary_renames(self):
+        self.assertEqual(self.warned("app/src/test", [
+            ("PagosTest.kt", "CobrosTest.kt"), ("a/FacturaTest.kt", "b/FacturaTest.kt"), ("Datos.kt", "DatosDePrueba.kt"),
+            ("TestData.kt", "SampleData.kt"), ("test_a.py", "a_test.py"),
+            ("login.test.js", "login.test.ts"), ("Button.test.jsx", "Button.test.tsx"), ("menu.spec.js", "menu.spec.mts"),
+            ("users.json", "users.yaml"), ("logo.png", "logo.webp"), ("README", "README.md")]), [])
 
 
 class HiddenByGitTest(unittest.TestCase):

@@ -73,4 +73,4 @@ Si los tres resultados coinciden, el repositorio está protegido.
 
 ## Si un agente abre PR por ti
 
-Usa un token de GitHub *fine-grained* limitado a este repositorio, con permisos de escritura sobre el contenido y las pull requests, y **sin** permisos de administración. Así el agente puede proponer cambios, pero no aprobarlos ni tocar la protección de `main`. Nunca le des un token con acceso a producción ni a otros repositorios.
+Usa un token de GitHub *fine-grained* limitado a este repositorio, con permisos de escritura sobre el contenido y las pull requests, y **sin** permisos de administración ni de **Workflows** (con ese permiso podría falsear los checks desde otra rama). Así el agente puede proponer cambios, pero no aprobarlos ni tocar la protección de `main`. Nunca le des un token con acceso a producción ni a otros repositorios.

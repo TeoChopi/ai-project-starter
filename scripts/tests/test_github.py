@@ -74,6 +74,16 @@ class GithubTest(unittest.TestCase):
                 self.assertEqual(len(warnings(allowed)), 1)
                 self.assertIn("Rebase and merge", warnings(allowed)[0])
 
+    def test_doctor_reads_whether_the_repository_allows_rebase(self):
+        rules = github.ruleset_payload("solo")["rules"]
+        next(r for r in rules if r["type"] == "pull_request")["parameters"].pop("allowed_merge_methods")
+        for repo, expected in (({"allow_rebase_merge": False}, 0), ({"allow_rebase_merge": True}, 1), ({}, 1)):  # sin permisos, GitHub no manda el campo
+            with self.subTest(repo):
+                fake = FakeGh([("api repos/ana/mi-app/rules/branches/main", (0, json.dumps(rules), "")),
+                               ("api repos/ana/mi-app/labels/", (0, "{}", "")),
+                               ("api repos/ana/mi-app", (0, json.dumps({"default_branch": "main", **repo}), ""))])
+                self.assertEqual(sum("Rebase and merge" in c.text for c in github.github_checks(self.proj, fake)), expected)
+
     def test_doctor_asks_for_a_git_that_can_run_the_gate(self):
         for found, level in (((2, 34), "warn"), ((2, 38), "ok"), ((3, 0), "ok"), ((0, 0), "warn")):
             with self.subTest(found), mock.patch.object(gitutil, "version", lambda: found):

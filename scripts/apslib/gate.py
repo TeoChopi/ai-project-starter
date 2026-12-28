@@ -27,7 +27,7 @@ ALLOWED_TRANSITIONS = {
     "done": {"in_progress"},
 }
 HUMAN_GATED_TARGETS = {"ready", "done"}
-TEST_NAME_RE = re.compile(r"test|spec", re.I)
+WEB_CODE = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}  # pasar un test de una a otra es lo normal al migrar a TypeScript
 REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aquí sin aviso: necesitará otra aprobación
 
 
@@ -175,10 +175,13 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
     return findings
 
 
-def _may_stop_running(old_path: str, new_path: str) -> bool:
-    """Cambia de extensión o pierde la marca (Test, spec…) por la que muchas herramientas encuentran los tests."""
+def _may_stop_running(project: Project, old_path: str, new_path: str) -> bool:
+    """Muchas herramientas encuentran los tests por el nombre: el nuevo ya no cumple ningún patrón, o tiene otra extensión."""
+    by_name = [g for g in project.cfg("test_globs") if not g.rstrip("/").endswith("**")]  # **/*Test.kt sí; **/test/** no
     old, new = PurePosixPath(old_path), PurePosixPath(new_path)
-    return old.suffix != new.suffix or bool(TEST_NAME_RE.search(old.name) and not TEST_NAME_RE.search(new.name))
+    if match_any(old_path, by_name) and not (match_any(new_path, by_name) and (old.suffix == new.suffix or {old.suffix, new.suffix} <= WEB_CODE)):
+        return True
+    return bool(old.suffix) and new.name.startswith(old.name + ".")  # a.js → a.js.bak, aunque su nombre no diga que es un test
 
 
 def _status_step(finding: Finding) -> Set[Tuple[str, str, str]]:
@@ -218,7 +221,7 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
             findings.append(Finding("human_gate", "tests", prev_path, "test eliminado"))
         elif project.is_test_path(prev_path) and not project.is_test_path(path):
             findings.append(Finding("human_gate", "tests", prev_path, f"deja de estar en una ruta de test (ahora en {path})"))
-        elif project.is_test_path(prev_path) and _may_stop_running(prev_path, path):
+        elif project.is_test_path(prev_path) and _may_stop_running(project, prev_path, path):
             findings.append(Finding("human_gate", "tests", prev_path, f"con su nuevo nombre puede dejar de ejecutarse (ahora {path})"))
         if project.is_test_path(path) and code != "D":
             added = gitutil.added_lines(root, old_ref, path, new_ref)
