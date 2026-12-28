@@ -257,6 +257,8 @@ status: in_review (y vacía approved_by/approved_at), anota el motivo en DECISIO
 el cambio; volverá a necesitar aprobación.
 ```
 
+Si el cambio afecta a un requisito, su fila también vuelve a `Propuesto` en esa misma edición: el hook no deja cambiar un requisito que sigue `Aprobado`. Al aprobar la spec de nuevo, apruebas también sus requisitos.
+
 ```mermaid
 flowchart LR
     A["🤖 Pasa la spec<br/>a in_review"] --> B["🤖 Anota el motivo<br/>en DECISIONS.md"] --> C["🤖 Hace<br/>el cambio"] --> D(["🚦 aps approve<br/>SPEC-###"]) --> E["🤖 aps trace y<br/>/refinar tareas"]

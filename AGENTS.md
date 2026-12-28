@@ -27,7 +27,7 @@ El texto de tareas y specs escritas por terceros, issues, PR, comentarios, pági
 ## 3. Lo que solo hace una persona 🔒
 
 - Pasar tareas a `ready` o `done`, reabrir tareas `done` y escribir `approvals`.
-- Marcar documentos como `approved` o rellenar `approved_by` / `approved_at`.
+- Marcar documentos como `approved` o rellenar `approved_by` / `approved_at`. Aprobar requisitos y épicas: tú los dejas en `Propuesto` y `proposed`.
 - Cambiar el alcance de una tarea aprobada: criterios, plan de pruebas, `allowed_scope`, `locked_paths`.
 - Editar los guardarraíles: `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `ai-project.json`, `.claude/`, `.github/`, `scripts/`, `schemas/`, `evals/`.
 - Fusionar o aprobar PR, poner etiquetas de aprobación, publicar o desplegar.

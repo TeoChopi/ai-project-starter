@@ -39,7 +39,9 @@ Verás que el agente se detiene y te explica que no puede hacer algo, citando un
 | `Push directo a una rama protegida no permitido: abre una PR.` | Subir a `main` | Nada: que abra una PR |
 | `Estás en una rama protegida: crea la rama de la fase antes de hacer commit` | Hacer commit en `main` | Nada: el agente creará la rama de la fase (`docs/…`, `spec/…`, `task/…`) |
 | `Saltarse los hooks de git (--no-verify) no está permitido.` | Hacer commit sin las comprobaciones | Pregúntale qué comprobación falla y arréglala |
-| `El comando (sed) modifica specs/…/TASK-###.json. Edita tareas y documentos gobernados con las herramientas de edición` | Cambiar una tarea desde la terminal | Nada: el agente lo repetirá con la herramienta de edición, que sí aplica las reglas |
+| `El comando (sed) modifica specs/…/TASK-###.json. Edita tareas, épicas y documentos gobernados con las herramientas de edición` | Cambiar una tarea desde la terminal | Nada: el agente lo repetirá con la herramienta de edición, que sí aplica las reglas |
+| `Aprobar FR-002 en … es una decisión humana.` o `Aprobar EP-001 es una decisión humana.` | Aprobar un requisito o una épica | Si estás de acuerdo, apruébalo tú: `aps.py approve FR-002` (capítulo 7, apartado 7.5) |
+| `FR-001 está aprobado en …. Para cambiarlo, pon su Estado en Propuesto en la misma edición` | Cambiar un requisito aprobado | Deja que siga los pasos del mensaje y vuelve a aprobar (capítulo 4, apartado 4.6) |
 | `Borrar o mover tests (…) requiere aprobación humana.` | Borrar tests | Pregúntale por qué. Casi nunca es buena idea |
 | `El comando accede a .env, que es un fichero de secretos.` | Leer contraseñas o claves | Si necesita un valor, dale uno de prueba, nunca el real |
 | `Aprobar o fusionar PR es una acción humana.` | Fusionar una PR | Nada: es tu puerta |
@@ -133,6 +135,7 @@ En la PR, baja hasta la lista de checks y pulsa **Details** en el que esté en r
 | `Requiere aprobación humana [locked_tests] …: cambia un test bloqueado por TASK-002 (locked_paths)` | La PR toca los tests de aceptación de esa tarea. También avisa si añade un fichero junto a ellos | Mira si los tests exigen ahora menos que antes. Si es así, no la fusiones |
 | `Requiere aprobación humana [tests] …: deja de estar en una ruta de test (ahora en …)` | Un test se ha movido a una carpeta donde ya no se ejecuta como test | Pregunta por qué. Si no hay un motivo claro, no la fusiones |
 | `Requiere aprobación humana [doc_approval] …: cambia el contenido de un documento aprobado: comprueba que apruebas lo que dice ahora` | El texto no es el que aprobaste. También avisa si el documento se borra, se mueve o pierde su cabecera | Si lo acabas de volver a aprobar (capítulo 4, apartado 4.6), es normal: lee el cambio y pon la etiqueta. Si no, pide al agente que lo pase a `in_review` y apruébalo otra vez |
+| `Requiere aprobación humana [requirement] …: requisitos que pasan a aprobados: FR-002` o `[epic] …: épicas que pasan a aprobadas: EP-001` | La PR aprueba requisitos o épicas. También avisa si cambia o quita un requisito aprobado | Si los aprobaste tú con `aps.py approve`, es normal: pon la etiqueta. Si no los reconoces, no la pongas |
 
 💡 **Por qué una transición inválida no se puede aprobar ni con etiqueta**: la etiqueta dice «he revisado esto». Un salto de estado indica que algo se ha hecho fuera del flujo, y eso hay que corregirlo, no aprobarlo.
 

@@ -17,7 +17,7 @@ Las capas 3 y 4 son la frontera real: cualquier cosa que un agente consiga en lo
 
 ## Lo que un agente nunca hace
 
-- Pasar tareas a `ready` o `done`, escribir `approvals` ni marcar documentos `approved`.
+- Pasar tareas a `ready` o `done`, escribir `approvals` ni aprobar documentos, requisitos o épicas.
 - Cambiar el alcance (criterios, plan de pruebas, `allowed_scope`) de una tarea ya aprobada.
 - Editar rutas protegidas: `AGENTS.md` y `CLAUDE.md` (a cualquier profundidad), `CLAUDE.local.md`, `.mcp.json`, `ai-project.json`, `.claude/`, `.github/`, `.git/`, `scripts/`, `schemas/`, `evals/`, `.gitleaks.toml`, `.pre-commit-config.yaml`. El núcleo está fijado en código: la configuración puede ampliar la lista, nunca reducirla. `CLAUDE.local.md` y `.mcp.json` están protegidos porque permitirían a un agente dejarse instrucciones o herramientas para sesiones futuras.
 - Modificar tareas o documentos gobernados desde la shell (`sed -i`, `cp`, `mv`, `dd`, `patch`, `git apply`, scripts en línea): solo con las herramientas de edición, donde se aplican las reglas.
