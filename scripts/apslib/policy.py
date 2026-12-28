@@ -208,6 +208,8 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
             frozen = changed_fields(old, new)
         if frozen:
             return Decision("deny", f"{tid} está aprobada: en 'blocked' no puedes cambiar {frozen}. Si una persona decide cambiarlo, pasa la tarea a needs_definition; volverá a necesitar `aps.py approve {tid}`.")
+    if new_status != old_status and new_status in ACTIVE_STATUSES and not approval:
+        return Decision("deny", f"{tid} no puede pasar a '{new_status}': nadie ha aprobado su alcance. Una persona lo aprueba con `aps.py approve {tid}`.")
     if new_status != old_status and new_status in ACTIVE_STATUSES and changed_since_approval(new):
         return Decision("deny", f"El alcance de {tid} no es el que se aprobó, así que no puede pasar a '{new_status}'. Déjala como está y explica el cambio: una persona la aprueba otra vez con `aps.py approve {tid}`.")
     return _lint_task_text(new)

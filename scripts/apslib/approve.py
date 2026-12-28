@@ -17,7 +17,7 @@ from typing import Dict, List, Optional, Tuple
 from . import gitutil, rules
 from .gate import ALLOWED_TRANSITIONS
 from .project import EPICS_FILE, FRONT_RE, REQ_ID_RE, Project, parse_front_matter, repeated_json_keys
-from .scope import ready_approval, scope_sha256
+from .scope import ready_approval, scope_sha256, tests_sha256
 
 READY_FROM = {"backlog", "needs_definition", "blocked"}
 PROTECTED_BRANCHES = {"main", "master"}
@@ -166,6 +166,13 @@ def approve_requirements(plan: Plan, project: Project, path: Path, ids: Optional
     return done
 
 
+def _committed_files(project: Project) -> Dict[str, str]:
+    try:
+        return gitutil.tree(project.root, "HEAD")
+    except gitutil.GitError:
+        return {}  # sin repositorio o sin ningún commit
+
+
 def _committed_status(project: Project, rel: str) -> Optional[str]:
     try:
         return json.loads(gitutil.show(project.root, "HEAD", rel) or "{}").get("status")
@@ -190,6 +197,12 @@ def approve_task(plan: Plan, project: Project, path: Path, by: str, today: str,
     elif old in READY_FROM or stale:
         data["status"] = "ready"
         entry = {"gate": "ready", **entry, "scope_sha256": fingerprint}
+        tests = tests_sha256(data, _committed_files(project))
+        if tests:
+            before = (ready_approval(data) or {}).get("tests_sha256")
+            if before and before != tests:
+                plan.warnings.append(f"{tid}: los tests bloqueados no son los de la aprobación anterior. Revísalos en la PR")
+            entry["tests_sha256"] = tests
         plan.lines.append(f"{tid}: alcance aprobado de nuevo (ready)" if stale else f"{tid}: {old} → ready")
     elif old == "human_review":
         if not pr:
@@ -232,7 +245,12 @@ def approve_epic(plan: Plan, project: Project, epic_id: str) -> None:
 def build_plan(project: Project, targets: List[str], by: str, today: str,
                pr: Optional[str], risk: Optional[str]) -> Plan:
     plan = Plan()
-    tasks = {t.data.get("id"): t for t in project.load_tasks() if t.data}
+    tasks = {}
+    for t in (t for t in project.load_tasks() if t.data):
+        tid = t.data.get("id")
+        if tid in targets and tid in tasks:
+            raise ApproveError(f"{tid} está en {tasks[tid].rel} y en {t.rel}. Deja solo una y repite.")
+        tasks[tid] = t
     specs = {(s.front or {}).get("id"): s for s in project.specs() if s.front}
     registry, _ = project.requirements()
     for target in targets:
@@ -275,7 +293,7 @@ def apply(project: Project, plan: Plan) -> List[str]:
     rep = rules.validate_project(Project.load(project.root))
     touched = [project.rel(p) for p in plan.texts]
     errors = [e for e in rep.errors if any(e.startswith(t) for t in touched)]
-    plan.warnings = [w for w in rep.warnings if any(w.startswith(t) for t in touched if project.is_task_path(t))]
+    plan.warnings += [w for w in rep.warnings if any(w.startswith(t) for t in touched if project.is_task_path(t))]
     if errors:
         for path, text in plan.originals.items():
             path.write_text(text, encoding="utf-8")

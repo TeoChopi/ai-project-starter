@@ -12,7 +12,7 @@ from typing import List, Optional, Tuple
 from . import gitutil
 from .approved import epic_changes, requirement_changes
 from .project import EPICS_FILE, Project, match_any, match_glob, parse_front_matter
-from .scope import DRAFT_STATUSES, changed_fields, is_approved, locked_patterns, ready_approval, ready_approvals
+from .scope import DRAFT_STATUSES, changed_fields, is_approved, locked_patterns, ready_approval, tests_sha256
 
 ALLOWED_TRANSITIONS = {
     "backlog": {"needs_definition", "ready", "blocked"},
@@ -107,23 +107,6 @@ def _locked_test_finding(locks: List[Tuple[str, str, str]], code: str, path: str
     return None
 
 
-def _tests_changed_after_approval(project: Project, mb: str, head: str, path: str, prev_path: str, old: Optional[dict]) -> List[Finding]:
-    """Tests bloqueados que cambian después de aprobar la tarea en la propia PR: en la base aún no estaban bloqueados."""
-    root, approvals = project.root, len(ready_approvals(old or {}))
-    commit, approved = None, {}
-    for c in gitutil.commits_touching(root, mb, head, sorted({path, prev_path})):
-        data = _load_json(gitutil.show(root, c, path)) or _load_json(gitutil.show(root, c, prev_path)) or {}
-        if len(ready_approvals(data)) > approvals:
-            approvals, commit, approved = len(ready_approvals(data)), c, data
-    patterns = locked_patterns(approved)
-    if not commit or not patterns:
-        return []
-    detail = f"cambia después de aprobarse {approved.get('id', path)}, que lo bloquea (locked_paths)"
-    return [Finding("human_gate", "locked_tests", old_name or name, detail)
-            for _, name, old_name in gitutil.changed_files(root, commit, head)
-            if any(match_glob(n, p) for n in {name, old_name or name} for p in patterns)]
-
-
 REQUIREMENT_DETAILS = {
     "approved": "requisitos que pasan a aprobados",
     "unmarked": "requisitos sin columna Estado, que contarían como aprobados",
@@ -156,7 +139,6 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
     project = _project_at(project, mb)
     locks = _locked_paths_at(project, mb)
     findings: List[Finding] = []
-    after_approval: List[Finding] = []
     for code, path, old_path in gitutil.changed_files(root, base, head):
         prev_path = old_path or path
 
@@ -204,7 +186,10 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
                 elif os_ in DRAFT_STATUSES and ns == "blocked" and ready_approval(old or {}):
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns} en una tarea ya aprobada: desde ahí puede seguir sin otra aprobación"))
-            after_approval.extend(_tests_changed_after_approval(project, mb, head, path, prev_path, old))
+            tests = (ready_approval(new) or {}).get("tests_sha256")
+            if tests and is_approved(new) and (old or {}).get("status") != "done" and tests != tests_sha256(new, gitutil.tree(root, head)):
+                # Los candados de la base no bastan: si la tarea se aprueba en esta misma PR, en la base aún no los hay.
+                findings.append(Finding("human_gate", "locked_tests", path, f"los tests de locked_paths no son los que había al aprobar {new.get('id')}"))
             if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
                 findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones"))
             if old and is_approved(old):
@@ -238,8 +223,7 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
                     findings.append(Finding("human_gate", "doc_approval", path, f"cambia {key}"))
                     break
         findings.extend(_product_findings(project, mb, head, code, path, prev_path))
-    known = {f.path for f in findings if f.category == "locked_tests"}
-    return findings + [f for f in after_approval if f.path not in known]
+    return findings
 
 
 def to_json(findings: List[Finding]) -> str:

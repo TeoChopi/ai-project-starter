@@ -1,15 +1,16 @@
 """Alcance aprobado de una tarea: qué campos lo forman, cuándo está vigente y cuál es su huella.
 
-La huella la escribe `aps approve` y la comprueban `aps validate` y el hook. Así, cambiar el
-alcance obliga a volver a aprobar sea cual sea el camino de estados que siga la tarea.
+Las huellas las escribe `aps approve`. La del alcance la comprueban `aps validate` y el hook: cambiarlo
+obliga a volver a aprobar sea cual sea el camino de estados. La de los tests bloqueados la compara la
+puerta de CI, que avisa a la persona.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from .project import AGENT_WRITABLE_FIELDS_WHEN_LOCKED, LOCKED_STATUSES
+from .project import AGENT_WRITABLE_FIELDS_WHEN_LOCKED, LOCKED_STATUSES, match_glob
 
 DRAFT_STATUSES = {"backlog", "needs_definition"}  # se está definiendo: para trabajar en ella falta aprobarla
 NOT_SCOPE = AGENT_WRITABLE_FIELDS_WHEN_LOCKED | {"approvals"}
@@ -32,15 +33,11 @@ def scope_sha256(task: dict) -> str:
     return hashlib.sha256(_canonical(fields).encode("utf-8", "surrogatepass")).hexdigest()
 
 
-def ready_approvals(task: dict) -> List[dict]:
-    """Las veces que una persona aprobó su alcance (`gate: ready`), de la primera a la última."""
-    approvals = task.get("approvals")
-    return [a for a in approvals if isinstance(a, dict) and a.get("gate") == "ready"] if isinstance(approvals, list) else []
-
-
 def ready_approval(task: dict) -> Optional[dict]:
-    """La que vale: la última."""
-    return (ready_approvals(task) or [None])[-1]
+    """La última aprobación del alcance (`gate: ready`), si la hay."""
+    approvals = task.get("approvals")
+    entries = [a for a in approvals if isinstance(a, dict) and a.get("gate") == "ready"] if isinstance(approvals, list) else []
+    return entries[-1] if entries else None
 
 
 def changed_since_approval(task: dict) -> bool:
@@ -66,7 +63,20 @@ def locked_paths(task: dict):
     return execution.get("locked_paths") if isinstance(execution, dict) else None
 
 
+def _patterns(task: dict) -> List[str]:
+    patterns = locked_paths(task)
+    return [p for p in patterns if isinstance(p, str)] if isinstance(patterns, list) else []
+
+
 def locked_patterns(task: dict) -> List[str]:
     """Los locked_paths vigentes: los de una tarea aprobada. Lo mal formado ya lo rechaza `aps validate`."""
-    patterns = locked_paths(task)
-    return [p for p in patterns if isinstance(p, str)] if isinstance(patterns, list) and is_approved(task) else []
+    return _patterns(task) if is_approved(task) else []
+
+
+def tests_sha256(task: dict, tree: Dict[str, str]) -> Optional[str]:
+    """Huella de los tests de locked_paths en un árbol de git ({ruta: id del objeto}). None si no bloquea ninguno."""
+    patterns = _patterns(task)
+    if not patterns:
+        return None
+    files = sorted(f"{oid} {path}" for path, oid in tree.items() if any(match_glob(path, p) for p in patterns))
+    return hashlib.sha256("\n".join(files).encode("utf-8", "surrogateescape")).hexdigest()

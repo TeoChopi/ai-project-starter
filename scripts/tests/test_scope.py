@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from apslib import gate, rules, scope  # noqa: E402
+from apslib import gate, gitutil, rules, scope  # noqa: E402
 from apslib.policy import decide_bash, decide_file_edit  # noqa: E402
 from apslib.project import Project  # noqa: E402
 from helpers import REPO, TempProject, task  # noqa: E402
@@ -119,6 +119,12 @@ class BypassTest(ScopeTestCase):
     def test_task_never_approved_moves_freely(self):
         self.p.write_task(task(status="needs_definition"))
         self.assertIsNone(self.try_write(REL, dict(self.data(), status="blocked", notes="Falta una decisión")))
+
+    def test_nobody_works_on_a_task_that_was_never_approved(self):
+        for old in ("backlog", "needs_definition", "blocked"):
+            with self.subTest(old):
+                self.p.write_task(task(status=old, notes="x"))
+                self.assertDeny(self.try_write(REL, dict(self.data(), status="in_progress")), "nadie ha aprobado", "aps.py approve TASK-001")
 
     def test_unknown_status_does_not_unlock_the_tests(self):
         self.p.write_task(approved_task())
@@ -309,6 +315,35 @@ class ApproveScopeTest(ScopeTestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("está en 'in_progress'", r.stderr)
 
+    def test_writes_the_fingerprint_of_the_tests(self):
+        data = task()
+        data["execution"]["locked_paths"] = ["src/calendar/test/**"]
+        self.p.write_task(data)
+        self.assertEqual(self.approve().returncode, 0)
+        entry = self.data()["approvals"][-1]
+        self.assertEqual(entry["tests_sha256"], scope.tests_sha256(data, gitutil.tree(self.p.dir, "HEAD")))
+        self.assertEqual(self.errors(), [])
+        self.assertEqual({f.category for f in gate.collect(Project.load(self.p.dir), "main") if f.path == REL}, {"status", "approval"})
+
+    def test_says_that_the_tests_are_not_the_ones_approved_before(self):
+        data = task()
+        data["execution"]["locked_paths"] = ["src/calendar/test/**"]
+        self.p.write_task(data)
+        self.assertNotIn("los tests bloqueados", self.approve().stdout)
+        self.p.write_task(dict(self.data(), status="needs_definition"))
+        self.p.write(TEST, "class CalendarTest\n")
+        self.assertIn("AVISO: TASK-001: los tests bloqueados no son los de la aprobación anterior", self.approve().stdout)
+        self.p.write_task(dict(self.data(), status="needs_definition", priority="high"))
+        self.assertNotIn("los tests bloqueados", self.approve().stdout)
+
+    def test_two_files_with_the_same_id(self):
+        self.p.write_task(task())
+        self.p.write_task(task(risk="critical"), folder="specs/001-calendario/tasks")
+        r = self.approve()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("TASK-001 está en docs/06-delivery/tasks/TASK-001.json y en specs/001-calendario/tasks/TASK-001.json", r.stderr)
+        self.assertEqual(self.data()["status"], "backlog")
+
     def test_repeated_keys_are_not_signed(self):
         # Al reescribir el JSON desaparecería la clave que la persona pudo leer.
         text = json.dumps(task(), ensure_ascii=False, indent=2).replace('"risk": "low"', '"risk": "low",\n  "risk": "critical"')
@@ -380,33 +415,67 @@ class GateScopeTest(ScopeTestCase):
         self.step(task(status="blocked", notes="Falta una decisión"))
         self.assertEqual(self.found(), set())
 
+    def approve(self, status="ready", **changes):
+        """Como `aps approve` y, después, el trabajo del agente: la huella de los tests es la del último commit."""
+        data = approved_task(status, **changes)
+        data["approvals"][-1]["tests_sha256"] = scope.tests_sha256(data, gitutil.tree(self.p.dir, "HEAD"))
+        return data
+
+    CHANGED = ("human_gate", "locked_tests", REL, "los tests de locked_paths no son los que había al aprobar TASK-001")
+
     def test_locked_test_changed_after_the_approval_in_the_same_pr(self):
         # Guía 3, paso 10: la tarea se aprueba en su propia rama, así que en la base aún no bloquea nada.
         self.p.write_task(dict(approved_task("backlog"), approvals=[]))
         self.start()
         self.p.write(TEST, "class CalendarTest { @Test fun a() { assertEquals(4, total()) } }\n")
         self.step()
-        self.step(approved_task("ready"))
+        data = self.approve()
+        self.step(data)
+        self.step(dict(data, status="in_progress"))
         self.assertEqual({f[1] for f in self.found()}, {"status", "approval"}, "antes de aprobar, cambiar los tests es lo esperado")
         self.p.write(TEST, "class CalendarTest\n")
-        self.step(approved_task("in_progress"))
-        self.assertIn(("human_gate", "locked_tests", TEST, "cambia después de aprobarse TASK-001, que lo bloquea (locked_paths)"), self.found())
+        self.step()
+        self.assertIn(self.CHANGED, self.found())
+
+    def test_the_order_of_the_commits_does_not_hide_it(self):
+        self.p.write_task(dict(approved_task("backlog"), approvals=[]))
+        self.start()
+        data = self.approve()
+        self.p.write(TEST, "class CalendarTest\n")
+        self.step(data)  # como tras `git commit --amend`: aprobación y test cambiado en el mismo commit
+        self.step(dict(data, status="in_progress"))
+        self.assertIn(self.CHANGED, self.found())
+
+    def test_new_file_among_the_tests_of_a_task_approved_here(self):
+        self.p.write_task(dict(approved_task("backlog"), approvals=[]))
+        self.start()
+        data = self.approve()
+        self.step(data)
+        self.p.write("src/calendar/test/conftest.py", "x = 1\n")
+        self.p.write("src/calendar/Calendar.kt", "class Calendar\n")
+        self.step(dict(data, status="in_progress"))
+        self.assertIn(self.CHANGED, self.found())
 
     def test_approving_again_starts_from_zero(self):
-        first, second = approved_task("ready"), approved_task("ready")
+        first = self.approve()
         self.p.write_task(first)
         self.start()
         self.step(dict(first, status="needs_definition"))
         self.p.write(TEST, "class CalendarTest { @Test fun b() {} }\n")
         self.step()
+        self.assertNotIn(self.CHANGED, self.found(), "se está refinando")
+        second = self.approve()
         self.step(dict(second, approvals=first["approvals"] + second["approvals"]))
-        details = {f[3] for f in self.found() if f[1] == "locked_tests"}
-        self.assertEqual(details, {"cambia un test bloqueado por TASK-001 (locked_paths)"}, "cambió respecto a la base, pero no después de aprobarse otra vez")
-        self.p.write(TEST, "class CalendarTest\n")
-        self.p.write("src/calendar/test/conftest.py", "x = 1\n")
-        self.step()
-        found = [(f.path, f.detail) for f in gate.collect(Project.load(self.p.dir), "base") if f.category == "locked_tests"]
-        self.assertEqual(len(found), 2, f"un aviso por fichero: {found}")
+        self.assertEqual({f[3] for f in self.found() if f[1] == "locked_tests"}, {"cambia un test bloqueado por TASK-001 (locked_paths)"},
+                         "cambió respecto a la base, pero no después de aprobarse otra vez")
+
+    def test_finished_task_does_not_follow_its_tests(self):
+        data = self.approve("done")
+        self.p.write_task(data)
+        self.p.write(TEST, "class CalendarTest { @Test fun b() {} }\n")
+        self.start()
+        self.step(dict(data, notes="Enlace a la versión"))
+        self.assertEqual(self.found(), set())
 
 
 if __name__ == "__main__":
