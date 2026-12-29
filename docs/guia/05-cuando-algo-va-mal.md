@@ -155,6 +155,7 @@ En la PR, baja hasta la lista de checks y pulsa **Details** en el que esté en r
 | `Requiere aprobación humana [status] …: needs_definition → blocked en una tarea ya aprobada` | Una tarea que se devolvió a definición vuelve a poder trabajarse sin que la hayas aprobado otra vez | Lo normal es que pase antes por `aps.py approve`. Pregunta por qué no lo ha hecho |
 | `Requiere aprobación humana [status] …: done → in_progress al fusionar` | La rama es antigua: en ella la tarea no estaba así, pero en `main` ya ha cambiado de estado, y al fusionar volvería atrás o quedaría terminada | Que el agente fusione `main` en la rama y deje la tarea como está en `main` |
 | `Requiere aprobación humana [tests] …: deja de estar en una ruta de test (ahora en …)` | Un test se ha movido a una carpeta donde ya no se ejecuta como test | Pregunta por qué. Si no hay un motivo claro, no la fusiones |
+| `Requiere aprobación humana [tests] …: con su nuevo nombre puede dejar de ejecutarse (ahora …)` | Un test ha cambiado de extensión, o su nombre ya no cumple los patrones de `test_globs` (`ai-project.json`) | Comprueba en el log de los tests que se sigue ejecutando. Si no, no la fusiones |
 | `Requiere aprobación humana [doc_approval] …: cambia el contenido de un documento aprobado: comprueba que apruebas lo que dice ahora` | El texto no es el que aprobaste. También avisa si el documento se borra, se mueve o pierde su cabecera | Si lo acabas de volver a aprobar (capítulo 4, apartado 4.6), es normal: lee el cambio y pon la etiqueta. Si no, pide al agente que lo pase a `in_review` y apruébalo otra vez |
 | `Requiere aprobación humana [requirement] …: requisitos que pasan a aprobados: FR-002` o `[epic] …: épicas que pasan a aprobadas: EP-001` | La PR aprueba requisitos o épicas. También avisa si cambia o quita un requisito aprobado | Si los aprobaste tú con `aps.py approve`, es normal: pon la etiqueta. Si no los reconoces, no la pongas |
 
@@ -276,6 +277,8 @@ Si `secrets` sale en rojo, o te das cuenta de que has subido una contraseña, un
 ⚠️ **Borrarlo en un commit nuevo no basta**: el secreto sigue en el historial de git, y cualquiera con acceso al repositorio puede verlo. Por eso el paso 1 va primero.
 
 💡 El pre-commit del capítulo 2 (paso 7) busca secretos **antes** de que hagas commit. Si no lo tienes instalado, instálalo.
+
+**¿Es una falsa alarma?** Si lo que ha encontrado es un dato inventado, añade tú la excepción en `.gitleaks.toml` (es un fichero protegido). Un comentario `gitleaks:allow` en el código no sirve: así un agente podría eximir un secreto de verdad sin que lo vieras. Si al actualizar la plantilla `secrets` se pone en rojo por un comentario de esos que ya tenías, pasa la excepción a `.gitleaks.toml`.
 
 ---
 

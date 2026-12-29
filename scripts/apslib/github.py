@@ -19,10 +19,11 @@ from . import gitutil, rules
 from .project import Project
 
 RULESET_NAME = "proteger-main"
+MERGE_METHODS = ["merge", "squash"]  # con «rebase», main no tiene por qué quedar como la analizó approval-gate
 REQUIRED_CHECKS = ["validate", "secrets", "approval-gate", "dependency-review"]
 PRO_MESSAGE = "Upgrade to GitHub Pro"
-# App de GitHub Actions en github.com: así solo cuentan los checks que publica Actions,
-# no un estado con el mismo nombre creado por otra app o por la API.
+# App de GitHub Actions en github.com: así solo cuentan los checks que publica Actions, no un estado con el
+# mismo nombre creado por otra app o con un token personal. Otro workflow del repositorio sí podría publicarlo.
 ACTIONS_APP_ID = 15368
 
 
@@ -68,6 +69,7 @@ def ruleset_payload(mode: str, min_approvals: int = 1) -> dict:
             {"type": "deletion"},
             {"type": "non_fast_forward"},
             {"type": "pull_request", "parameters": {
+                "allowed_merge_methods": MERGE_METHODS,
                 "required_approving_review_count": max(1, min_approvals) if team else 0,
                 "dismiss_stale_reviews_on_push": True,
                 "require_code_owner_review": team,
@@ -82,7 +84,7 @@ def ruleset_payload(mode: str, min_approvals: int = 1) -> dict:
     }
 
 
-def evaluate_branch_rules(active: List[dict], mode: str) -> List[Check]:
+def evaluate_branch_rules(active: List[dict], mode: str, repo_allows_rebase: bool = True) -> List[Check]:
     """Compara las reglas activas de la rama principal con lo que necesita el sistema."""
     by_type = {}
     for r in active:
@@ -103,6 +105,9 @@ def evaluate_branch_rules(active: List[dict], mode: str) -> List[Check]:
                    else Check("fail", "Modo equipo: la PR no exige revisión ≥ 1 de code owners", fix))
     else:
         out.append(Check("ok", "Rama principal: exige PR"))
+    # Sin el campo, GitHub los permite todos. Con varios rulesets, solo lo que permiten todos.
+    if prs and repo_allows_rebase and all("rebase" in (p.get("allowed_merge_methods") or ["rebase"]) for p in prs):
+        out.append(Check("warn", "Rama principal: permite «Rebase and merge», que puede dejar main distinta de como la analizó approval-gate", fix))
     contexts = {c.get("context") for p in by_type.get("required_status_checks", []) for c in p.get("required_status_checks", [])}
     missing = [c for c in REQUIRED_CHECKS if c not in contexts]
     out.append(Check("ok", "Rama principal: exige los checks del sistema") if not missing
@@ -200,7 +205,7 @@ def github_checks(project: Project, runner: Runner = None) -> List[Check]:
     if code != 0:
         out.append(Check("warn", f"No puedo leer las reglas de {default} ({err.strip()[:120]})"))
         return out
-    out.extend(evaluate_branch_rules(json.loads(out_s or "[]"), mode))
+    out.extend(evaluate_branch_rules(json.loads(out_s or "[]"), mode, repo.get("allow_rebase_merge", True)))
     return out
 
 

@@ -43,6 +43,7 @@ Lo necesita la comprobación `dependency-review`, que avisa si una PR añade lib
    - **Restrict deletions** (nadie puede borrar `main`).
    - **Block force pushes** (nadie puede reescribir el historial de `main`).
    - **Require a pull request before merging**.
+     - **Allowed merge methods:** deja **Merge** y **Squash**, y quita **Rebase**. Con él, `main` puede no quedar como la analizó `approval-gate`.
      - Modo **solo**: deja **Required approvals** en `0`. Tu aprobación es la etiqueta.
      - Modo **team**: pon **Required approvals** en `1` o más, y marca **Require review from Code Owners** y **Dismiss stale pull request approvals when new commits are pushed**.
    - **Require status checks to pass**. Pulsa **Add checks** y añade, uno a uno: `validate`, `secrets`, `approval-gate` y `dependency-review`. Si alguno no aparece al escribirlo, es que todavía no se ha ejecutado nunca: vuelve cuando haya pasado una PR.
@@ -72,4 +73,6 @@ Si los tres resultados coinciden, el repositorio está protegido.
 
 ## Si un agente abre PR por ti
 
-Usa un token de GitHub *fine-grained* limitado a este repositorio, con permisos de escritura sobre el contenido y las pull requests, y **sin** permisos de administración. Así el agente puede proponer cambios, pero no aprobarlos ni tocar la protección de `main`. Nunca le des un token con acceso a producción ni a otros repositorios.
+Usa un token de GitHub *fine-grained* limitado a este repositorio, con permisos de escritura sobre el contenido y las pull requests, y **sin** permisos de administración ni de **Workflows** (con ese permiso podría falsear los checks desde otra rama). Así el agente puede proponer cambios, pero no tocar la protección de `main`. Que suba con ese token, no con tu clave SSH. Nunca le des un token con acceso a producción ni a otros repositorios.
+
+⚠️ **En modo solo, ese token también puede poner la etiqueta.** GitHub da ese permiso junto con el de las pull requests, y con un token tuyo la etiqueta saldría a tu nombre. Los hooks bloquean los comandos habituales para ponerla, pero no todos. Si ves en una PR una etiqueta que no has puesto tú, quítala.

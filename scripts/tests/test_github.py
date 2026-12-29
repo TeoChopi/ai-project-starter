@@ -58,6 +58,32 @@ class GithubTest(unittest.TestCase):
             self.assertTrue(all(c.level == "ok" for c in checks), [c.text for c in checks])
         self.assertEqual(github.evaluate_branch_rules([], "solo")[0].level, "fail")
 
+    def test_rebase_merge_is_not_what_the_gate_analyses(self):
+        def warnings(*methods):
+            rules = github.ruleset_payload("solo")["rules"]
+            base = next(r for r in rules if r["type"] == "pull_request")
+            rules.remove(base)
+            for m in methods:  # una regla por ruleset activo; GitHub solo permite lo que permiten todas
+                params = {k: v for k, v in base["parameters"].items() if k != "allowed_merge_methods"}
+                rules.append({"type": "pull_request", "parameters": {**params, **({"allowed_merge_methods": m} if m else {})}})
+            return [c.text for c in github.evaluate_branch_rules(rules, "solo") if c.level == "warn"]
+        self.assertEqual(warnings(["merge", "squash"]), [])
+        self.assertEqual(warnings(["merge", "squash", "rebase"], ["merge"]), [])
+        for allowed in (["merge", "squash", "rebase"], ["rebase"], None):  # sin el campo, GitHub los permite todos
+            with self.subTest(allowed):
+                self.assertEqual(len(warnings(allowed)), 1)
+                self.assertIn("Rebase and merge", warnings(allowed)[0])
+
+    def test_doctor_reads_whether_the_repository_allows_rebase(self):
+        rules = github.ruleset_payload("solo")["rules"]
+        next(r for r in rules if r["type"] == "pull_request")["parameters"].pop("allowed_merge_methods")
+        for repo, expected in (({"allow_rebase_merge": False}, 0), ({"allow_rebase_merge": True}, 1), ({}, 1)):  # sin permisos, GitHub no manda el campo
+            with self.subTest(repo):
+                fake = FakeGh([("api repos/ana/mi-app/rules/branches/main", (0, json.dumps(rules), "")),
+                               ("api repos/ana/mi-app/labels/", (0, "{}", "")),
+                               ("api repos/ana/mi-app", (0, json.dumps({"default_branch": "main", **repo}), ""))])
+                self.assertEqual(sum("Rebase and merge" in c.text for c in github.github_checks(self.proj, fake)), expected)
+
     def test_doctor_asks_for_a_git_that_can_run_the_gate(self):
         for found, level in (((2, 34), "warn"), ((2, 38), "ok"), ((3, 0), "ok"), ((0, 0), "warn")):
             with self.subTest(found), mock.patch.object(gitutil, "version", lambda: found):

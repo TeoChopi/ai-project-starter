@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aps  # noqa: E402
 from apslib import gate, gitutil  # noqa: E402
 from apslib.project import Project  # noqa: E402
-from helpers import TempProject, task  # noqa: E402
+from helpers import REPO, TempProject, task  # noqa: E402
 
 
 class GateTest(unittest.TestCase):
@@ -760,6 +760,44 @@ class OldBranchTest(unittest.TestCase):
         self.assertEqual(self.found(), [("human_gate", "doc_approval", self.PRD)])
 
 
+class RenamedTestTest(unittest.TestCase):
+    """Un test que cambia de nombre puede dejar de ejecutarse sin que se borre ni una línea."""
+
+    def setUp(self):
+        self.p = TempProject(git=True)
+        self.addCleanup(self.p.cleanup)
+        self.p.write("ai-project.json", (REPO / "ai-project.json").read_text(encoding="utf-8"))  # los patrones con los que nace un proyecto
+
+    def warned(self, folder, renames):
+        """Nombres antiguos de los que avisa la puerta."""
+        for old, _ in renames:
+            self.p.write(f"{folder}/{old}", "\n".join(f"comprobación {i} de {old}" for i in range(20)))
+        self.p.commit_all("base")
+        self.p.git("branch", "-f", "base")
+        for old, new in renames:
+            self.p.path(f"{folder}/{new}").parent.mkdir(parents=True, exist_ok=True)
+            self.p.git("mv", f"{folder}/{old}", f"{folder}/{new}")
+        self.p.git("commit", "-qm", "renombra")
+        found = gate.collect(Project.load(self.p.dir), "base")
+        self.assertTrue(all((f.kind, f.category) == ("human_gate", "tests") for f in found), found)
+        return [f.path[len(folder) + 1:] for f in found]
+
+    def test_no_longer_found_as_a_test(self):
+        renames = [("PagosTest.kt", "PagosTest.kt.txt"), ("CobrosTest.kt", "Cobros.kt"), ("RecibosTest.kt", "LatestRecibos.kt"),
+                   ("AbonosTest.java", "AbonosTestHelper.java"),
+                   ("test_a.py", "a.py"), ("test_b.py", "tests_b.py"), ("test_c.py", "latest_c.py"), ("test_d.py", "testd.py"),
+                   ("a.test.js", "a.test.js.bak"), ("b.test.js", "b.test.txt"), ("c.test.js", "c-test.js"), ("d.spec.ts", "special.ts"),
+                   ("sin_patron.js", "sin_patron.js.bak")]
+        self.assertEqual(sorted(self.warned("app/src/test", renames)), sorted(old for old, _ in renames))
+
+    def test_ordinary_renames(self):
+        self.assertEqual(self.warned("app/src/test", [
+            ("PagosTest.kt", "CobrosTest.kt"), ("a/FacturaTest.kt", "b/FacturaTest.kt"), ("Datos.kt", "DatosDePrueba.kt"),
+            ("TestData.kt", "SampleData.kt"), ("test_a.py", "a_test.py"),
+            ("login.test.js", "login.test.ts"), ("Button.test.jsx", "Button.test.tsx"), ("menu.spec.js", "menu.spec.mts"),
+            ("users.json", "users.yaml"), ("logo.png", "logo.webp"), ("README", "README.md")]), [])
+
+
 class HiddenByGitTest(unittest.TestCase):
     """Enlaces, submódulos y atributos de git no pueden esconder a la puerta lo que cambia."""
 
@@ -802,6 +840,10 @@ class HiddenByGitTest(unittest.TestCase):
             with self.subTest(rel):
                 self.link(rel, "/dev/null")
                 self.assertIn(("human_gate", "link", rel), self.found())
+
+    def test_link_to_instructions_in_a_subfolder(self):
+        self.link("app/.claude", "../notas/x")
+        self.assertIn(("human_gate", "link", "app/.claude"), self.found())
 
     def test_link_to_a_document_governed_by_its_name(self):
         cfg = json.loads(self.p.path("ai-project.json").read_text(encoding="utf-8"))
