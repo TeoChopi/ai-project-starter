@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -344,6 +345,24 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(len(scans), 1)
         self.assertIn("--ignore-gitleaks-allow", scans[0], "un comentario en el código no puede eximir un secreto")
         self.assertIn('--log-opts="--full-history --all --text -m"', scans[0], "ni un commit de fusión ni un byte nulo pueden esconderlo")
+
+    def test_a_pr_to_another_branch_does_not_leave_a_green_check(self):
+        # Ahí se ejecutan los scripts, las reglas de gitleaks y los comandos de esa rama, que nadie ha aprobado,
+        # y GitHub guarda el resultado en el commit, no en la PR.
+        def first_step(name, job):
+            text = (REPO / f".github/workflows/{name}.yml").read_text(encoding="utf-8")
+            body = text[text.index(f"\n  {job}:\n") + len(job) + 5:]
+            return body.split("\n    steps:\n      - ", 1)[1].split("\n      - ")[0]
+        for name, job in (("governance", "validate"), ("governance", "secrets"), ("governance", "dependency-review"), ("product", "product")):
+            if name == "product" and not (REPO / "copier.yml").exists():
+                continue  # en un proyecto generado, product.yml es suyo
+            with self.subTest(job):
+                # El primero: después de ejecutar código de esa rama, BASH_ENV o el PATH podrían anularlo.
+                step = first_step(name, job)
+                self.assertIn("if: github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch\n", step)
+                self.assertRegex(step, r"echo \"::error::[^\"]+\"\n\s+exit 1\s*$")
+        # approval-gate no lo necesita: usa el código y la configuración de la rama principal
+        self.assertNotIn("github.base_ref", first_step("governance", "approval-gate"))
 
     def test_changing_the_target_branch_runs_the_checks_again(self):
         text = (REPO / ".github/workflows/governance.yml").read_text(encoding="utf-8")
