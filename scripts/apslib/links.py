@@ -6,6 +6,8 @@ import unicodedata
 from pathlib import Path
 from typing import Dict, List, Set
 
+from .project import read_document
+
 LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 DEFAULT_GLOBS = ["README.md", ".github/README.md", "docs/INDEX.md", "docs/WORKFLOW.md", "docs/guia/*.md"]
@@ -29,7 +31,7 @@ def _anchors(path: Path, cache: Dict[Path, Set[str]]) -> Set[str]:
         seen: Dict[str, int] = {}
         anchors = set()
         in_code = False
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in (read_document(path)[0] or "").splitlines():
             if line.strip().startswith("```"):
                 in_code = not in_code
                 continue
@@ -50,7 +52,11 @@ def check(root: Path, globs: List[str] = None) -> List[str]:
     files = sorted({p for g in (globs or DEFAULT_GLOBS) for p in root.glob(g) if p.is_file()})
     for f in files:
         in_code = False
-        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+        text, why = read_document(f)
+        if text is None:
+            problems.append(f"{f.relative_to(root).as_posix()}: {why}")
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
             if line.strip().startswith("```"):
                 in_code = not in_code
                 continue

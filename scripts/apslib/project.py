@@ -195,6 +195,29 @@ class Requirement:
         return (self.status or "").strip().lower() in {"aprobado", "aprobada", "approved", "confirmado"}
 
 
+class ConfigError(ValueError):
+    """La configuración no permite saber qué hay en el proyecto."""
+
+
+def is_relative_pattern(pattern: str) -> bool:
+    """Se comprueba aquí porque depende de la versión de Python: con un carácter imposible, unas fallan y otras no encuentran nada."""
+    try:
+        os.fsencode(pattern)
+    except UnicodeEncodeError:
+        return False
+    return bool(pattern) and "\0" not in pattern and not Path(pattern).is_absolute()
+
+
+def read_document(path: Path) -> Tuple[Optional[str], str]:
+    """(texto, "") o (None, motivo). Un documento que no se puede leer se informa: no puede tumbar la validación."""
+    try:
+        return path.read_text(encoding="utf-8"), ""
+    except UnicodeDecodeError:
+        return None, "no está guardado en UTF-8: ábrelo en tu editor y guárdalo con esa codificación"
+    except OSError as exc:
+        return None, f"no se puede leer: {exc.strerror}"
+
+
 def read_requirements(text: str, rel: str = "") -> List[Requirement]:
     """Requisitos de un texto: filas de tabla Markdown cuya 1.ª celda es FR/NFR/BR-###, en orden y con repetidos."""
     found: List[Requirement] = []
@@ -247,6 +270,7 @@ class Project:
     root: Path
     config: dict = field(default_factory=dict)
     config_error: Optional[str] = None
+    unreadable: Dict[str, str] = field(default_factory=dict)  # documentos que no se pudieron leer, con el motivo
     placeholder_requirements: List["Requirement"] = field(default_factory=list)
     _listings: Dict[Path, Set[str]] = field(default_factory=dict, repr=False)
 
@@ -259,7 +283,9 @@ class Project:
         if cfg_path.exists():
             try:
                 proj.config = json.loads(cfg_path.read_text(encoding="utf-8"))
-            except Exception as exc:  # pragma: no cover - mensaje al usuario
+                if not isinstance(proj.config, dict):
+                    raise ValueError("el contenido debe ser un objeto JSON")
+            except Exception as exc:
                 proj.config_error = f"{CONFIG_FILE}: JSON inválido: {exc}"
                 proj.config = dict(DEFAULT_CONFIG)
         else:
@@ -322,7 +348,11 @@ class Project:
     def _expand(self, patterns: Iterable[str], suffix: str = "") -> List[Path]:
         found: Dict[str, Path] = {}
         for pattern in patterns:
-            for p in sorted(self.root.glob(pattern + suffix)):
+            if not is_relative_pattern(pattern):
+                # No se sigue sin esa carpeta: el hook creería que no hay tareas ni tests bloqueados.
+                raise ConfigError(f"{CONFIG_FILE}: «{pattern}» no sirve como ruta: tiene que ser relativa a la raíz del proyecto")
+            matches = sorted(self.root.glob(pattern + suffix))
+            for p in matches:
                 rel = self.rel(p)
                 if any(part.startswith("_") for part in rel.split("/")):
                     continue  # specs/_template y similares
@@ -404,6 +434,13 @@ class Project:
         except Exception as exc:
             return None, f"{EPICS_FILE}: JSON inválido: {exc}"
 
+    def read(self, path: Path) -> Optional[str]:
+        """Texto de un documento. Si no se puede leer, None, y queda anotado en `unreadable`."""
+        text, why = read_document(path)
+        if text is None:
+            self.unreadable[self.rel(path)] = why
+        return text
+
     def governed_docs(self) -> List[Path]:
         return self._expand(self.cfg("governed_docs"))
 
@@ -417,7 +454,7 @@ class Project:
                 continue
             m = re.match(r"^([0-9]{3,})-[a-z0-9][a-z0-9-]*$", d.name)
             spec_file = d / "spec.md"
-            front = parse_front_matter(spec_file.read_text(encoding="utf-8")) if spec_file.exists() else None
+            front = parse_front_matter(self.read(spec_file) or "") if spec_file.exists() else None
             out.append(Spec(self.rel(d), self.rel(spec_file), m.group(1) if m else "", front))
         return out
 
@@ -427,7 +464,7 @@ class Project:
         duplicates: List[str] = []
         self.placeholder_requirements = []
         for p in self._expand(self.cfg("requirement_sources")):
-            for req in read_requirements(p.read_text(encoding="utf-8"), self.rel(p)):
+            for req in read_requirements(self.read(p) or "", self.rel(p)):
                 if req.is_placeholder:
                     # Filas de ejemplo de la plantilla: avisan, pero no ocupan el ID.
                     self.placeholder_requirements.append(req)

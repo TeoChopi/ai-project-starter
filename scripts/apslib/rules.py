@@ -11,9 +11,12 @@ from typing import Dict, List, Optional
 from . import schema as schema_mod
 from .project import (
     ACTIVE_STATUSES,
+    ConfigError,
+    DEFAULT_CONFIG,
     EPICS_FILE,
     LOCKED_STATUSES,
     Project,
+    TaskFile,
     match_glob,
     parse_front_matter,
     repeated_front_matter_keys,
@@ -130,18 +133,27 @@ def _project_files(root: Path) -> List[str]:
 def validate_project(project: Project, strict: bool = False) -> Report:
     rep = Report()
     if project.config_error:
-        rep.err(project.config_error)
+        rep.err(project.config_error)  # el resto se comprueba con la configuración por defecto
 
     # -- configuración -------------------------------------------------------
     cfg_schema = _schema(project, "config.schema.json")
-    if cfg_schema and (project.root / "ai-project.json").exists():
+    if cfg_schema and not project.config_error and (project.root / "ai-project.json").exists():
         import json
 
         raw_cfg = json.loads((project.root / "ai-project.json").read_text(encoding="utf-8"))
-        for e in schema_mod.validate(raw_cfg, cfg_schema):
+        invalid = schema_mod.validate(raw_cfg, cfg_schema)
+        for e in invalid:
             rep.err(f"ai-project.json: {e}")
-        approval = raw_cfg.get("approval", {})
-        if not approval.get("approvers"):
+        # Una clave mal escrita no puede impedir comprobar el resto: se usa su valor por defecto.
+        wrong = {re.split("[/:]", e, maxsplit=1)[0] for e in invalid}
+        for key in sorted({"task_dirs", "governed_docs", "requirement_sources"} - wrong):
+            try:
+                project._expand(project.cfg(key))
+            except ConfigError as exc:
+                rep.err(str(exc))
+                wrong.add(key)
+        project = Project(root=project.root, config={**project.config, **{k: v for k, v in DEFAULT_CONFIG.items() if k in wrong}})
+        if not project.cfg("approval").get("approvers"):
             rep.warn("ai-project.json: approval.approvers está vacío; el job approval-gate de CI no podrá verificar aprobaciones")
         if raw_cfg.get("project_id") == "PROJECT-KEY":
             rep.warn("ai-project.json: project_id sigue siendo PROJECT-KEY (ejecuta `python3 scripts/aps.py init`)")
@@ -157,8 +169,11 @@ def validate_project(project: Project, strict: bool = False) -> Report:
             for e in schema_mod.validate(epics_data, ep_schema):
                 rep.err(f"{EPICS_FILE}: {e}")
         seen = set()
-        for ep in (epics_data or {}).get("epics", []) or []:
+        epics = epics_data.get("epics") if isinstance(epics_data, dict) else None
+        for ep in epics if isinstance(epics, list) else []:
             eid = ep.get("id") if isinstance(ep, dict) else None
+            if not isinstance(eid, str):
+                continue  # lo dice el esquema
             if eid in seen:
                 rep.err(f"{EPICS_FILE}: épica duplicada {eid}")
             seen.add(eid)
@@ -191,8 +206,8 @@ def validate_project(project: Project, strict: bool = False) -> Report:
     # -- documentos gobernados ---------------------------------------------------
     fm_schema = _schema(project, "frontmatter.schema.json")
     for doc in project.governed_docs():
-        text = doc.read_text(encoding="utf-8")
-        front = parse_front_matter(text)
+        text = project.read(doc)
+        front = parse_front_matter(text or "")
         if front is None:
             continue
         rel = project.rel(doc)
@@ -210,21 +225,25 @@ def validate_project(project: Project, strict: bool = False) -> Report:
 
     # -- tareas ----------------------------------------------------------------
     tasks = project.load_tasks()
+    for rel, why in sorted(project.unreadable.items()):
+        rep.err(f"{rel}: {why}")
     task_schema = _schema(project, "task.schema.json")
     risk_policy = project.cfg("risk_policy")
     index = task_index(tasks)
     seen_ids: Dict[str, str] = {}
     files: Optional[List[str]] = None  # se listan solo si alguna tarea aprobada tiene locked_paths
+    malformed = set()
 
-    for t in tasks:
+    def check_task(t: TaskFile) -> None:
+        nonlocal files
         if t.error:
             rep.err(f"{t.rel}: {t.error}")
-            continue
+            return
         d = t.data or {}
         name = t.rel
-        if task_schema:
-            for e in schema_mod.validate(d, task_schema):
-                rep.err(f"{name}: {e}")
+        for e in schema_mod.validate(d, task_schema) if task_schema else []:
+            rep.err(f"{name}: {e}")
+            malformed.add(name)
         repeated = repeated_json_keys(t.path.read_text(encoding="utf-8"))
         if repeated:
             rep.err(f"{name}: claves repetidas {repeated}: quien lee el fichero ve un valor y el sistema usa otro")
@@ -283,13 +302,16 @@ def validate_project(project: Project, strict: bool = False) -> Report:
             if ev.get("type") == "ci_run" and not ref.startswith("https://"):
                 rep.err(f"{name}: evidencia ci_run debe ser una URL https de la ejecución")
             if ref and ev.get("type") in FILE_EVIDENCE and not re.match(r"^[a-z]+://", ref):
-                local = (project.root / ref).resolve()
-                if project.root not in local.parents and local != project.root:
-                    rep.err(f"{name}: evidencia fuera del repositorio: {ref}")
-                elif not local.exists():
-                    rep.err(f"{name}: la evidencia {ref} no existe")
-                elif ev.get("sha256") and local.is_file() and _sha256(local) != ev["sha256"]:
-                    rep.err(f"{name}: el sha256 de {ref} no coincide (evidencia alterada)")
+                try:
+                    local = (project.root / ref).resolve()
+                    if project.root not in local.parents and local != project.root:
+                        rep.err(f"{name}: evidencia fuera del repositorio: {ref}")
+                    elif not local.exists():
+                        rep.err(f"{name}: la evidencia {ref} no existe")
+                    elif ev.get("sha256") and local.is_file() and _sha256(local) != ev["sha256"]:
+                        rep.err(f"{name}: el sha256 de {ref} no coincide (evidencia alterada)")
+                except (OSError, ValueError) as exc:
+                    rep.err(f"{name}: no se puede leer la evidencia {ref[:80]}: {exc}")
             for ac in ev.get("ac_ids", []) or []:
                 if ac not in ac_ids:
                     rep.err(f"{name}: la evidencia cita {ac}, que no existe en la tarea")
@@ -355,7 +377,16 @@ def validate_project(project: Project, strict: bool = False) -> Report:
                 if not ok:
                     rep.err(f"{name}: riesgo {risk} exige revisión '{reviewer}' con veredicto APPROVE/PASS en evidence")
 
-    graph = {tid: [x for x in (index[tid].get("dependency_ids") or []) if isinstance(x, str)] for tid in index}
+    for t in tasks:
+        try:
+            check_task(t)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            if t.rel not in malformed:
+                raise
+            # Un campo no es del tipo que dice el esquema: ese error ya está en la lista, y estas reglas no lo pueden interpretar.
+
+    deps_of = {tid: index[tid].get("dependency_ids") for tid in index}
+    graph = {tid: [x for x in deps if isinstance(x, str)] if isinstance(deps, list) else [] for tid, deps in deps_of.items()}
     cycle = find_cycle(graph)
     if cycle:
         rep.err("ciclo de dependencias: " + " → ".join(cycle))
