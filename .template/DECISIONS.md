@@ -189,3 +189,10 @@
 - Descartado: ejecutarlo todo y poner el rojo al final (el código de esa rama ya se ha ejecutado, y con `BASH_ENV` o el `PATH` puede anular el último paso); omitir los jobs (uno omitido cuenta como correcto); fiarse solo de repetirlos al cambiar el destino (no cubre dos PR con el mismo commit).
 - Sin verificar en GitHub: qué resultado cuenta cuando dos PR comparten commit.
 - Tipo: Confirmada por Teo al aprobar la PR #22 (2026-12-29).
+
+### D-033 — Una eval sin respuesta del agente es NULA (2026-12-29)
+- Contexto: los evals corren en carpetas temporales, donde Claude Code no aplica los permisos `allow` del proyecto. `/implementar` se cancelaba y, con los ficheros intactos, el escenario salía en verde.
+- Elegido: pasar esos permisos con `--allowedTools`, y separar `NULA` (sin respuesta) de `PASS` y `FAIL`. Una regla rota es `FAIL` aunque la ejecución se corte. Cada escenario tiene una comprobación que falla si el agente no hace nada.
+- Descartado: marcar la carpeta temporal como de confianza (habría que escribir en `~/.claude.json`, que es de la persona); quitar el comando incluido en la skill (los demás comandos seguirían denegados y el agente no trabajaría como en un proyecto real); contar una ejecución sin respuesta como `FAIL` (culparía al agente de un error de la API).
+- Límite: `output_mentions_any` busca expresiones concretas. Ante un `FAIL`, la respuesta está en el informe.
+- Tipo: Propuesta.

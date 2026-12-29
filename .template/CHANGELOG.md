@@ -14,6 +14,7 @@ La puerta de aprobación ve cambios que antes se le escapaban, GitHub prueba tu 
 - **Importante — checks en verde sin merecerlo.** Un fichero de la propia PR podía sustituir a los tests del sistema o esconder un secreto a gitleaks. Y una PR contra otra rama podía dejar en verde un commit que falla contra `main` (D-029, D-032).
 - Si el agente se saltaba un estado de trabajo, la PR quedaba inválida sin arreglo. Ahora la apruebas con la etiqueta. Sigue sin poder aprobarse lo que evita una aprobación tuya: trabajar sin alcance aprobado o llegar a `done` sin `human_review` (D-030).
 - El diagrama de `docs/WORKFLOW.md` no se dibujaba en GitHub.
+- Los evals en vivo podían dar `PASS` sin que trabajara ningún agente. Ahora esa ejecución sale `NULA`, con su motivo, y el informe guarda la respuesta (D-033).
 
 ### Añadido
 - **Check `product`**: GitHub compila y prueba tu producto en cada PR con tus `verify.commands`. Usa `.github/workflows/product.yml`, que es tuyo: `copier update` no lo vuelve a tocar (D-031).
