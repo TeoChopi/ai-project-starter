@@ -184,6 +184,35 @@ class FilePolicyTest(unittest.TestCase):
         self.assertIsNone(self.edit("src/calendar/Calendar.kt", "class Calendar", "class Calendar()"))
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[2] / "copier.yml").exists(), "un proyecto puede tener sus propias listas: las compara aps doctor")
+class SecretListsTest(unittest.TestCase):
+    """La herramienta de lectura no pasa por hooks: solo la limitan los permisos, y tienen que cubrir lo mismo que secret_globs."""
+
+    REPO = Path(__file__).resolve().parents[2]
+
+    def _denied(self):
+        deny = json.loads((self.REPO / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
+        return [rule[len("Read("):-1] for rule in deny if rule.startswith("Read(")]
+
+    def _globs(self):
+        return json.loads((self.REPO / "ai-project.json").read_text(encoding="utf-8"))["secret_globs"]
+
+    def test_every_secret_glob_is_denied_to_the_read_tool_and_vice_versa(self):
+        project_rules = {p for p in self._denied() if not p.startswith(("~", "!"))}
+        self.assertEqual(project_rules, set(self._globs()))
+
+    def test_only_example_files_are_exceptions_and_they_come_last(self):
+        """Una excepción solo vale para las reglas anteriores. Una más ancha, como *.example.*, abriría .env.example.local."""
+        rules = [p for p in self._denied() if not p.startswith("~")]
+        self.assertEqual(rules[-2:], ["!.env.example", "!*.example.json"])
+        self.assertFalse([p for p in rules[:-2] if p.startswith("!")])
+
+    def test_a_project_without_the_list_gets_the_same_one(self):
+        from apslib.project import DEFAULT_CONFIG
+
+        self.assertEqual(set(DEFAULT_CONFIG["secret_globs"]), set(self._globs()))
+
+
 class ProductApprovalPolicyTest(unittest.TestCase):
     """Aprobar requisitos y épicas es de una persona, igual que aprobar documentos y tareas (AUD-004)."""
 
