@@ -117,13 +117,20 @@ def _which(cmd: str) -> bool:
     return shutil.which(cmd) is not None
 
 
+def git_check() -> Check:
+    found = gitutil.version()
+    if found >= gitutil.MERGE_TREE_VERSION:
+        return Check("ok", f"git {found[0]}.{found[1]}")
+    return Check("warn", f"git {found[0]}.{found[1]}: `aps gate` necesita la 2.38 para analizar ramas que no están al día (en CI ya la hay)", "brew install git")
+
+
 def local_checks(project: Project) -> List[Check]:
     out: List[Check] = []
     root = project.root
     py = sys.version_info
     out.append(Check("ok", f"Python {py.major}.{py.minor}") if py >= (3, 9)
                else Check("fail", f"Python {py.major}.{py.minor}: hace falta 3.9 o superior", "brew install python"))
-    out.append(Check("ok", "git instalado") if _which("git") else Check("fail", "git no está instalado", "xcode-select --install"))
+    out.append(git_check() if _which("git") else Check("fail", "git no está instalado", "xcode-select --install"))
     out.append(Check("ok", "Claude Code instalado") if _which("claude") else Check("warn", "No encuentro el comando claude", "Instala Claude Code"))
     out.append(Check("ok", "pre-commit instalado") if _which("pre-commit")
                else Check("warn", "pre-commit no está instalado: no se buscan secretos antes de cada commit", "pipx install pre-commit && pre-commit install"))

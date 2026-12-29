@@ -409,6 +409,15 @@ class GateScopeTest(ScopeTestCase):
         self.step(approved_task("in_progress"))
         self.assertEqual(self.found(), {("human_gate", "status", REL, "needs_definition → blocked en una tarea ya aprobada: desde ahí puede seguir sin otra aprobación")})
 
+    def test_tests_emptied_by_a_previous_pr_while_it_was_being_defined(self):
+        # En needs_definition los tests no están bloqueados. Al volver al trabajo, hay que decir que ya no son los aprobados.
+        data = self.approve("needs_definition")
+        self.p.write(TEST, "class CalendarTest\n")
+        self.p.write_task(data)
+        self.start()
+        self.step(dict(data, status="blocked"))
+        self.assertEqual({f[1] for f in self.found()}, {"status", "locked_tests"})
+
     def test_task_never_approved_can_be_blocked(self):
         self.p.write_task(task(status="needs_definition"))
         self.start()
@@ -469,6 +478,19 @@ class GateScopeTest(ScopeTestCase):
         self.assertEqual({f[3] for f in self.found() if f[1] == "locked_tests"}, {"cambia un test bloqueado por TASK-001 (locked_paths)"},
                          "cambió respecto a la base, pero no después de aprobarse otra vez")
 
+    def test_going_back_to_the_tests_of_the_base_is_a_change_too(self):
+        # La persona aprobó unos tests más exigentes. Deshacerlos los deja como en main, pero no como se aprobaron.
+        self.p.write_task(dict(approved_task("backlog"), approvals=[]))
+        self.start()
+        original = self.p.path(TEST).read_text(encoding="utf-8")
+        self.p.write(TEST, "class CalendarTest { @Test fun a() { assertEquals(3, total()); assertTrue(orden()) } }\n")
+        self.step()
+        data = self.approve()
+        self.step(data)
+        self.p.write(TEST, original)
+        self.step(dict(data, status="in_progress"))
+        self.assertIn(self.CHANGED, self.found())
+
     def test_finished_task_does_not_follow_its_tests(self):
         data = self.approve("done")
         self.p.write_task(data)
@@ -476,6 +498,10 @@ class GateScopeTest(ScopeTestCase):
         self.start()
         self.step(dict(data, notes="Enlace a la versión"))
         self.assertEqual(self.found(), set())
+        # Si el test y la tarea cambian en la misma PR, avisa el candado del test, no la huella de la tarea.
+        self.p.write(TEST, "class CalendarTest { @Test fun c() {} }\n")
+        self.step(dict(data, notes="Otro enlace"))
+        self.assertEqual({f[1:3] for f in self.found()}, {("locked_tests", TEST)})
 
 
 if __name__ == "__main__":

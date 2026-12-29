@@ -337,6 +337,8 @@ La rama base no tiene aps: se usan los scripts de la PR (solo en la primera adop
 
 **6 · Protege el repositorio** con `python3 scripts/aps.py github --apply`, como en el capítulo 2 (paso 5), y comprueba con `python3 scripts/aps.py doctor`.
 
+⚠️ **¿Fusionáis en `develop` y no en `main`?** Pon antes `develop` como rama principal en GitHub (**Settings → General → Default branch**). La protección se aplica a esa rama, y `approval-gate` compara siempre con ella.
+
 **7 · Que el agente describa lo que ya existe.** Rellena el brief (`docs/00-context/project-brief.md`) contando qué hace hoy la app, deja en `docs/00-context/material/` lo que tengáis (documentación, capturas) y lanza:
 
 ```text

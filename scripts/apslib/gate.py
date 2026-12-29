@@ -6,8 +6,9 @@ salte los hooks locales (p. ej. editando con un script), el cambio aparece aquí
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass
-from typing import List, Optional, Tuple
+from typing import List, Optional, Set, Tuple
 
 from . import gitutil
 from .approved import epic_changes, requirement_changes
@@ -31,7 +32,7 @@ REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aq
 @dataclass
 class Finding:
     kind: str          # human_gate | invalid | info
-    category: str      # status | approval | scope | doc_approval | requirement | epic | protected | design | tests | locked_tests | secret
+    category: str      # merge | status | approval | scope | doc_approval | requirement | epic | protected | design | tests | locked_tests | secret
     path: str
     detail: str
 
@@ -67,10 +68,10 @@ def _project_at(project: Project, ref: str) -> Project:
     return Project(root=project.root, config=cfg)
 
 
-def status_history(root, mb: str, head: str, path: str, prev_path: str, old: Optional[dict]) -> List[str]:
+def status_history(root, base: str, head: str, path: str, prev_path: str, old: Optional[dict]) -> List[str]:
     """Estados sucesivos de una tarea: el de la base y el de cada commit que la cambia."""
     seq: List[str] = [old.get("status")] if old else []
-    for commit in gitutil.commits_touching(root, mb, head, sorted({path, prev_path})):
+    for commit in gitutil.commits_touching(root, base, head, sorted({path, prev_path})):
         data = _load_json(gitutil.show(root, commit, path)) or _load_json(gitutil.show(root, commit, prev_path))
         status = (data or {}).get("status")
         if status and (not seq or seq[-1] != status):
@@ -117,11 +118,11 @@ REQUIREMENT_DETAILS = {
 EPIC_DETAILS = {"approved": "épicas que pasan a aprobadas", "edited": "cambian épicas ya aprobadas"}
 
 
-def _product_findings(project: Project, mb: str, head: str, code: str, path: str, prev_path: str) -> List[Finding]:
+def _product_findings(project: Project, old_ref: str, new_ref: str, code: str, path: str, prev_path: str) -> List[Finding]:
     """Aprobaciones de requisitos y épicas, que no están en la cabecera de ningún documento."""
     def texts(is_source) -> Tuple[str, str]:
-        old = gitutil.show(project.root, mb, prev_path) if code != "A" and is_source(prev_path) else None
-        new = gitutil.show(project.root, head, path) if code != "D" and is_source(path) else None
+        old = gitutil.show(project.root, old_ref, prev_path) if code != "A" and is_source(prev_path) else None
+        new = gitutil.show(project.root, new_ref, path) if code != "D" and is_source(path) else None
         return old or "", new or ""
 
     findings: List[Finding] = []
@@ -133,13 +134,62 @@ def _product_findings(project: Project, mb: str, head: str, code: str, path: str
     return findings
 
 
+def _merged_status_finding(path: str, old: dict, new: dict) -> List[Finding]:
+    """Cambio de estado respecto a la base actual. `collect` descarta los que ya se ven en los commits de la rama."""
+    before, after = old.get("status"), new.get("status")
+    leaves_draft = before in DRAFT_STATUSES and after not in DRAFT_STATUSES and ready_approval(old) and old.get("approvals") == new.get("approvals")
+    if before != after and (before == "done" or after in HUMAN_GATED_TARGETS or leaves_draft):
+        return [Finding("human_gate", "status", path, f"{before} → {after} al fusionar" + (" en una tarea ya aprobada, sin otra aprobación" if leaves_draft else ""))]
+    return []
+
+
+def _tests_are_not_the_approved_ones(root, old_ref: str, new_ref: str, old: dict, new: dict) -> bool:
+    """Los candados de la base no bastan: si la tarea se aprueba en esta misma PR, en la base aún no los hay."""
+    approved = (ready_approval(new) or {}).get("tests_sha256")
+    if not approved or not is_approved(new) or old.get("status") == "done":
+        return False
+    now = tests_sha256(new, gitutil.tree(root, new_ref))
+    # Ya se trabajaba en ella y con los mismos tests a los dos lados: si no son los aprobados, no los ha cambiado esta PR.
+    # Si vuelve de definición, sí hay que decirlo: allí los tests no están bloqueados y nadie los ha mirado.
+    inherited = is_approved(old) and (ready_approval(old) or {}).get("tests_sha256") == approved and now == tests_sha256(new, gitutil.tree(root, old_ref))
+    return now != approved and not inherited
+
+
 def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
+    """Lo que la rama cambia desde que nació y, si la base ha avanzado, también lo que cambiaría en ella al fusionarse.
+
+    Sin lo segundo, una rama creada antes de una aprobación podría cambiar lo aprobado: donde nació, aún no lo estaba.
+    """
     root = project.root
-    mb = gitutil.merge_base(root, base, head)
-    project = _project_at(project, mb)
-    locks = _locked_paths_at(project, mb)
+    born = gitutil.merge_base(root, base, head)
+    findings = _compare(project, born, head, steps=True)
+    if gitutil.commit_id(root, base) != born:
+        merged, conflicts = gitutil.merged_tree(root, base, head)
+        if merged is None:
+            findings += [Finding("invalid", "merge", path, "conflicto con la rama principal: fusiónala en esta y resuélvelo") for path in conflicts]
+        else:
+            seen = {step for f in findings for step in _status_step(f)}
+            findings += [f for f in _compare(project, base, merged, steps=False) if f not in findings and not _status_step(f) & seen]
+    return findings
+
+
+def _status_step(finding: Finding) -> Set[Tuple[str, str, str]]:
+    """Para no repetir un aviso: sale del mismo estado («done → in_progress al fusionar») o llega al mismo ready o done."""
+    step = re.search(r"(\w+) → (\w+)", finding.detail) if finding.category == "status" else None
+    if not step:
+        return set()
+    # Con «sin otra aprobación» no basta con llegar al mismo sitio: la rama lo enseña como un cierre normal.
+    same_end = step[2] in HUMAN_GATED_TARGETS and "sin otra aprobación" not in finding.detail
+    return {(finding.path, "desde", step[1])} | ({(finding.path, "hasta", step[2])} if same_end else set())
+
+
+def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[Finding]:
+    """Hallazgos entre dos commits o árboles. Con steps, valida también cada cambio de estado, commit a commit."""
+    root = project.root
+    project = _project_at(project, old_ref)
+    locks = _locked_paths_at(project, old_ref)
     findings: List[Finding] = []
-    for code, path, old_path in gitutil.changed_files(root, base, head):
+    for code, path, old_path in gitutil.changed_files(root, old_ref, new_ref):
         prev_path = old_path or path
 
         if project.is_protected(path) or (old_path and project.is_protected(old_path)):
@@ -156,7 +206,7 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
         elif project.is_test_path(prev_path) and not project.is_test_path(path):
             findings.append(Finding("human_gate", "tests", prev_path, f"deja de estar en una ruta de test (ahora en {path})"))
         if project.is_test_path(path) and code in {"M", "A", "R"}:
-            added = gitutil.added_lines(root, base, path, head)
+            added = gitutil.added_lines(root, old_ref, path, new_ref)
             markers = [m for m in project.cfg("skip_markers") if any(m in line for line in added)]
             if markers:
                 findings.append(Finding("human_gate", "tests", path, f"añade marcadores de test desactivado: {markers}"))
@@ -166,14 +216,14 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
             findings.append(locked_test)
 
         if project.is_task_path(path) and code != "D":
-            new = _load_json(gitutil.show(root, head, path))
-            old = _load_json(gitutil.show(root, mb, prev_path)) if code != "A" else None
+            new = _load_json(gitutil.show(root, new_ref, path))
+            old = _load_json(gitutil.show(root, old_ref, prev_path)) if code != "A" else None
             if new is None:
                 findings.append(Finding("invalid", "status", path, "JSON de tarea inválido"))
                 continue
             # Una PR suele llevar varios pasos (ready → in_progress → … → done): se valida
             # cada cambio de estado commit a commit, no solo el principio y el final.
-            history = status_history(root, mb, head, path, prev_path, old)
+            history = status_history(root, old_ref, new_ref, path, prev_path, old) if steps else []
             if old is None and history and history[0] not in DRAFT_STATUSES:
                 if history[0] in HUMAN_GATED_TARGETS:
                     findings.append(Finding("human_gate", "status", path, f"tarea nueva creada directamente en '{history[0]}'"))
@@ -186,9 +236,9 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
                 elif os_ in DRAFT_STATUSES and ns == "blocked" and ready_approval(old or {}):
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns} en una tarea ya aprobada: desde ahí puede seguir sin otra aprobación"))
-            tests = (ready_approval(new) or {}).get("tests_sha256")
-            if tests and is_approved(new) and (old or {}).get("status") != "done" and tests != tests_sha256(new, gitutil.tree(root, head)):
-                # Los candados de la base no bastan: si la tarea se aprueba en esta misma PR, en la base aún no los hay.
+            if old and not steps:
+                findings.extend(_merged_status_finding(path, old, new))
+            if _tests_are_not_the_approved_ones(root, old_ref, new_ref, old or {}, new):
                 findings.append(Finding("human_gate", "locked_tests", path, f"los tests de locked_paths no son los que había al aprobar {new.get('id')}"))
             if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
                 findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones"))
@@ -199,8 +249,8 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
         elif project.is_task_path(prev_path):
             findings.append(Finding("human_gate", "status", prev_path, "tarea eliminada o movida fuera de las carpetas de tareas"))
 
-        old_doc = gitutil.show(root, mb, prev_path) if code != "A" and project.is_governed_doc(prev_path) else None
-        new_doc = gitutil.show(root, head, path) if code != "D" and project.is_governed_doc(path) else None
+        old_doc = gitutil.show(root, old_ref, prev_path) if code != "A" and project.is_governed_doc(prev_path) else None
+        new_doc = gitutil.show(root, new_ref, path) if code != "D" and project.is_governed_doc(path) else None
         old_f = parse_front_matter(old_doc or "") or {}
         new_f = parse_front_matter(new_doc or "") or {}
         if old_f.get("status") == "approved":
@@ -222,7 +272,7 @@ def collect(project: Project, base: str, head: str = "HEAD") -> List[Finding]:
                 if old_f.get(key, "") != new_f.get(key, "") and new_f.get(key):
                     findings.append(Finding("human_gate", "doc_approval", path, f"cambia {key}"))
                     break
-        findings.extend(_product_findings(project, mb, head, code, path, prev_path))
+        findings.extend(_product_findings(project, old_ref, new_ref, code, path, prev_path))
     return findings
 
 

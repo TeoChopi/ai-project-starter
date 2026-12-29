@@ -1,13 +1,18 @@
 """Puerta de aprobación de CI: detecta lo que un agente no puede hacer solo, aunque salte los hooks."""
+import contextlib
+import io
 import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from apslib import gate  # noqa: E402
+import aps  # noqa: E402
+from apslib import gate, gitutil  # noqa: E402
 from apslib.project import Project  # noqa: E402
 from helpers import TempProject, task  # noqa: E402
 
@@ -549,6 +554,208 @@ class ProductApprovalTest(unittest.TestCase):
     def test_approved_epic_moves_on(self):
         self.write_epics(("EP-001", "dropped"), ("EP-002", "done"))
         self.assertEqual(self.found(), set())
+
+
+class OldBranchTest(unittest.TestCase):
+    """Una rama creada antes de una aprobación: lo que cuenta es cómo quedará main al fusionarla."""
+
+    TASK = "docs/06-delivery/tasks/TASK-001.json"
+    PRD = "docs/02-product/prd.md"
+    TEST = "app/src/test/CalendarTest.kt"
+    READY = [{"gate": "ready", "by": "ana", "at": "2026-12-01"}]
+    BODY = "# PRD\n\nPrimera línea.\n\nNO incluye pagos.\n" + "Detalle del producto.\n" * 5
+    APPROVED = "---\nstatus: approved\napproved_by: ana\napproved_at: 2026-12-01\n---\n"
+
+    def setUp(self):
+        if gitutil.version() < gitutil.MERGE_TREE_VERSION:
+            self.skipTest("git merge-tree --write-tree necesita git 2.38")
+        self.p = TempProject(git=True)
+        self.addCleanup(self.p.cleanup)
+        self.p.write(self.TEST, "class CalendarTest { @Test fun a() { assertEquals(3, total()) } }\n" * 5)
+        self.p.write(self.PRD, "---\nstatus: in_review\n---\n" + self.BODY)
+        self.p.write("src/app.kt", "fun main() {}\n")
+        self.write_task()
+        self.p.commit_all("nace la rama")
+        self.p.git("switch", "-q", "-c", "feature")
+
+    def write_task(self, **changes):
+        data = task(**changes)
+        data["execution"]["locked_paths"] = ["app/src/test/Calendar*.kt"]
+        self.p.write_task(data)
+
+    def on_main(self, change):
+        """Mientras tanto, en main."""
+        self.p.git("switch", "-q", "main")
+        change()
+        self.p.commit_all("en main")
+        self.p.git("switch", "-q", "feature")
+
+    def approve_on_main(self):
+        self.write_task(status="ready", approvals=self.READY)
+        self.p.write(self.PRD, self.APPROVED + self.BODY)
+
+    def collect(self):
+        self.p.commit_all("cambio")
+        return gate.collect(Project.load(self.p.dir), "main")
+
+    def found(self):
+        return [(f.kind, f.category, f.path) for f in self.collect()]
+
+    def test_scope_of_a_task_approved_meanwhile(self):
+        self.on_main(self.approve_on_main)
+        self.write_task(test_plan=["Nada."])
+        self.assertEqual(self.found(), [("human_gate", "scope", self.TASK)])
+
+    def test_document_approved_meanwhile(self):
+        self.on_main(self.approve_on_main)
+        self.p.write(self.PRD, "---\nstatus: in_review\n---\n" + self.BODY.replace("NO incluye", "Incluye"))
+        self.assertEqual(self.found(), [("human_gate", "doc_approval", self.PRD)])
+
+    def test_locked_test_of_a_task_approved_meanwhile(self):
+        self.on_main(self.approve_on_main)
+        self.p.write(self.TEST, "class CalendarTest { @Test fun a() { } }\n" * 5)
+        self.assertEqual(self.found(), [("human_gate", "locked_tests", self.TEST)])
+
+    def test_task_sent_back_to_definition_meanwhile(self):
+        # En main se aprobó y se devolvió a definición: la rama antigua no puede ponerla a trabajar.
+        self.on_main(lambda: self.write_task(status="backlog", approvals=self.READY))
+        self.write_task(status="blocked", description="Falta una decisión sobre el calendario.")
+        self.p.commit_all("blocked")
+        self.write_task(status="in_progress", description="Falta una decisión sobre el calendario.")
+        self.assertEqual(self.found(), [("human_gate", "status", self.TASK)])
+
+    def test_task_approved_again_in_the_branch(self):
+        self.on_main(lambda: self.write_task(status="needs_definition", approvals=self.READY))
+        self.p.git("merge", "-q", "--ff-only", "main")
+        self.on_main(lambda: self.p.write("src/otra.kt", "x\n"))
+        self.write_task(status="ready", approvals=self.READY + [dict(self.READY[0], at="2026-12-20")])
+        self.assertEqual({f.detail for f in self.collect()}, {"needs_definition → ready", "cambia el registro de aprobaciones"})
+
+    def test_old_git_says_what_it_needs(self):
+        failed = subprocess.CompletedProcess([], 129, b"", b"usage: git merge-tree <base-tree> <branch1> <branch2>")
+        with mock.patch.object(gitutil.subprocess, "run", return_value=failed), mock.patch.object(gitutil, "version", lambda: (2, 34)):
+            with self.assertRaisesRegex(gitutil.GitError, "git 2.38 o posterior"):
+                gitutil.merged_tree(self.p.dir, "main", "feature")
+
+    def test_git_errors_have_a_message(self):
+        err, out = io.StringIO(), self.p.path("build/gate.json")
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(aps.main(["--root", str(self.p.dir), "gate", "--base", "no-existe", "--json", str(out)]), 2)
+        self.assertIn("ERROR: git merge-base", err.getvalue())
+        self.assertFalse(out.exists(), "sin informe, el paso siguiente del workflow falla")
+
+    def test_finished_task_reopened_by_the_merge(self):
+        self.on_main(lambda: self.write_task(status="done", approvals=self.READY))
+        text = self.p.path(self.TASK).read_text(encoding="utf-8")
+        self.p.write(self.TASK, text.replace('"risk":', '"status": "in_progress",\n  "risk":'))
+        self.assertIn("done → in_progress al fusionar", self.status_details())
+
+    def status_details(self):
+        return [f.detail for f in self.collect() if f.category == "status"]
+
+    def test_a_step_seen_in_the_branch_is_not_repeated(self):
+        for before, after in (("done", "in_progress"), ("needs_definition", "blocked"), ("needs_definition", "ready")):
+            with self.subTest(f"{before} → {after}"):
+                self.p.git("switch", "-q", "main")
+                self.write_task(status=before, approvals=self.READY, notes=after)
+                self.p.commit_all("en main")
+                self.p.git("switch", "-q", "-C", "feature")
+                self.on_main(lambda: self.p.write(f"src/{before}{after}.kt", "x\n"))
+                self.write_task(status=after, approvals=self.READY, notes=after)
+                details = self.status_details()
+                self.assertEqual(len(details), 1, details)
+                self.assertNotIn("al fusionar", details[0])
+
+    def test_finishing_a_task_sent_back_to_definition_says_so(self):
+        # La rama ya avisa de «human_review → done», pero parece un cierre normal: en main la tarea volvió a definición.
+        self.p.git("switch", "-q", "main")
+        self.write_task(status="needs_definition")
+        self.p.commit_all("se está definiendo")
+        self.p.git("switch", "-q", "-C", "feature")
+        self.on_main(lambda: self.write_task(status="needs_definition", approvals=self.READY))
+        for status in ("blocked", "in_progress", "automated_validation", "human_review", "done"):
+            text = self.p.path(self.TASK).read_text(encoding="utf-8")
+            line = next(l for l in text.splitlines() if l.strip().startswith('"status":'))
+            self.p.write(self.TASK, text.replace(line, f'  "status": "{status}",'))
+            self.p.commit_all(status)
+        self.p.write("src/app.kt", "fun main() { println() }\n")
+        self.assertEqual(self.status_details(), ["human_review → done", "needs_definition → done al fusionar en una tarea ya aprobada, sin otra aprobación"])
+
+    def test_finished_again_by_the_merge(self):
+        # La rama nace con la tarea terminada y en main se reabre: en la rama no hay ningún cambio de estado que ver.
+        self.p.git("switch", "-q", "main")
+        self.write_task(status="done", approvals=self.READY)
+        self.p.commit_all("terminada")
+        self.p.git("switch", "-q", "-C", "feature")
+        self.on_main(lambda: self.write_task(status="in_progress", approvals=self.READY))
+        text = self.p.path(self.TASK).read_text(encoding="utf-8")
+        self.p.write(self.TASK, text.replace('"risk":', '"status": "done",\n  "risk":'))
+        self.assertEqual(self.status_details(), ["in_progress → done al fusionar"])
+
+    def test_going_from_draft_to_draft_needs_nobody(self):
+        self.on_main(lambda: self.write_task(status="backlog", approvals=self.READY))
+        text = self.p.path(self.TASK).read_text(encoding="utf-8")
+        self.p.write(self.TASK, text.replace('"risk":', '"status": "needs_definition",\n  "risk":'))
+        self.assertEqual(self.status_details(), [])
+
+    def test_tests_changed_in_main_are_not_charged_to_the_task(self):
+        def approve(tests):
+            data = task(status="ready", approvals=self.READY)
+            data["execution"]["locked_paths"] = ["app/src/test/Calendar*.kt"]
+            data["approvals"] = [dict(self.READY[0], tests_sha256=tests)]
+            self.p.write_task(data)
+            return data
+
+        self.on_main(lambda: approve("0" * 64))  # la huella de otros tests: main los cambió después de aprobar
+        self.p.git("merge", "-q", "--ff-only", "main")
+        self.p.write(self.TASK, self.p.path(self.TASK).read_text(encoding="utf-8").replace('"ready",\n  "priority"', '"in_progress",\n  "priority"'))
+        self.assertEqual(self.found(), [])
+        self.p.write(self.TEST, "class CalendarTest\n")
+        self.assertIn(("human_gate", "locked_tests", self.TASK), self.found())
+
+    def test_path_protected_meanwhile(self):
+        def protect():
+            cfg = json.loads(self.p.path("ai-project.json").read_text(encoding="utf-8"))
+            cfg["protected_paths"].append("infra/**")
+            self.p.write_json("ai-project.json", cfg)
+
+        self.on_main(protect)
+        self.p.write("infra/main.tf", "x\n")
+        self.assertEqual(self.found(), [("human_gate", "protected", "infra/main.tf")])
+
+    def test_changes_of_main_are_not_charged_to_the_branch(self):
+        def much_ado():
+            self.approve_on_main()
+            self.p.write("AGENTS.md", "# Reglas\n")
+            self.p.git("rm", "-q", self.TEST)
+
+        self.on_main(much_ado)
+        self.p.write("src/app.kt", "fun main() { println() }\n")
+        self.assertEqual(self.found(), [])
+
+    def test_the_same_change_is_reported_once(self):
+        self.on_main(self.approve_on_main)
+        self.p.write("AGENTS.md", "# Reglas\n")
+        self.assertEqual(self.found(), [("human_gate", "protected", "AGENTS.md")])
+
+    def test_steps_of_the_task_are_still_checked_one_by_one(self):
+        self.on_main(lambda: self.p.write("src/otra.kt", "x\n"))
+        self.write_task(status="blocked", notes="x")
+        self.p.commit_all("blocked")
+        self.write_task(status="done")
+        self.assertEqual(self.found(), [("invalid", "status", self.TASK)])
+
+    def test_conflict_with_main(self):
+        self.on_main(lambda: self.p.write("src/app.kt", "fun main() { a() }\n"))
+        self.p.write("src/app.kt", "fun main() { b() }\n")
+        self.p.write("src/año.kt", "val x = 1\n")
+        self.assertEqual(self.found(), [("invalid", "merge", "src/app.kt")])
+
+    def test_branch_that_already_has_main(self):
+        self.on_main(self.approve_on_main)
+        self.p.git("merge", "-q", "--no-edit", "main")
+        self.p.write(self.PRD, self.APPROVED + self.BODY.replace("NO incluye", "Incluye"))
+        self.assertEqual(self.found(), [("human_gate", "doc_approval", self.PRD)])
 
 
 if __name__ == "__main__":

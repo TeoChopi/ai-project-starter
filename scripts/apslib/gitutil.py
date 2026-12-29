@@ -1,6 +1,7 @@
 """Utilidades mínimas de git (sin dependencias)."""
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -38,14 +39,42 @@ def merge_base(root: Path, base: str, head: str = "HEAD") -> str:
     return git(root, "merge-base", base, head).strip()
 
 
-def changed_files(root: Path, base: str, head: str = "HEAD") -> List[Tuple[str, str, Optional[str]]]:
-    """Lista (estado, ruta, ruta_anterior) entre merge-base(base, head) y head.
+def commit_id(root: Path, ref: str) -> str:
+    return git(root, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
+
+
+MERGE_TREE_VERSION = (2, 38)  # la primera con `git merge-tree --write-tree`
+
+
+def version() -> Tuple[int, int]:
+    """Versión de git instalada; (0, 0) si no se puede saber."""
+    try:
+        out = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout
+    except FileNotFoundError:
+        return (0, 0)
+    m = re.search(r"(\d+)\.(\d+)", out)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def merged_tree(root: Path, base: str, head: str) -> Tuple[Optional[str], List[str]]:
+    """(árbol que quedaría al fusionar head en base, []), o (None, ficheros en conflicto). No toca ninguna rama."""
+    args = ["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", base, head]
+    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
+    if proc.returncode not in (0, 1):  # 1 = hay conflictos
+        if version() < MERGE_TREE_VERSION:
+            raise GitError("para analizar una rama que no está al día hace falta git 2.38 o posterior. Actualiza git, o fusiona la rama base en esta")
+        raise GitError(f"git {' '.join(args)}: {_text(proc.stderr).strip()}")
+    oid, *conflicts = [field for field in _text(proc.stdout).split("\0") if field]
+    return (oid, []) if proc.returncode == 0 else (None, conflicts or ["(sin fichero concreto)"])
+
+
+def changed_files(root: Path, old: str, new: str) -> List[Tuple[str, str, Optional[str]]]:
+    """Lista (estado, ruta, ruta_anterior) de lo que cambia entre dos commits o árboles.
 
     Con -z las rutas llegan tal cual, separadas por NUL. Sin -z, git entrecomilla y codifica las
     que tienen tildes, ñ, tabuladores o comillas, y ninguna regla de la puerta las reconocería.
     """
-    mb = merge_base(root, base, head)
-    fields = iter(git(root, "diff", "-z", "--name-status", "-M", mb, head).split("\0"))
+    fields = iter(git(root, "diff", "-z", "--name-status", "-M", old, new).split("\0"))
     result = []
     for status in fields:
         if not status:
@@ -85,16 +114,14 @@ def blobs(root: Path, oids: List[str]) -> List[str]:
     return out
 
 
-def added_lines(root: Path, base: str, path: str, head: str = "HEAD") -> List[str]:
-    mb = merge_base(root, base, head)
-    out = git(root, "diff", "-U0", mb, head, "--", path, check=False)
+def added_lines(root: Path, old: str, path: str, new: str) -> List[str]:
+    out = git(root, "diff", "-U0", old, new, "--", path, check=False)
     return [l[1:] for l in out.splitlines() if l.startswith("+") and not l.startswith("+++")]
 
 
-def commits_touching(root: Path, base: str, head: str, paths: List[str]) -> List[str]:
-    """Commits de merge-base(base, head)..head que tocan alguna de las rutas, del más antiguo al más nuevo."""
-    mb = merge_base(root, base, head)
-    out = git(root, "rev-list", "--reverse", f"{mb}..{head}", "--", *paths, check=False)
+def commits_touching(root: Path, old: str, new: str, paths: List[str]) -> List[str]:
+    """Commits de old..new que tocan alguna de las rutas, del más antiguo al más nuevo."""
+    out = git(root, "rev-list", "--reverse", f"{old}..{new}", "--", *paths, check=False)
     return [c for c in out.split() if c]
 
 

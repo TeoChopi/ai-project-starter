@@ -142,3 +142,10 @@
 - Descartado: impedir editar en `blocked` (es donde se refina una tarea); exigir siempre otra aprobación al salir de `blocked` (obliga a aprobar aunque no haya cambiado nada); que `aps validate` dé error con `tests_sha256` (con patrones amplios, un test nuevo de otra tarea dejaría `main` en rojo); buscar en los commits si los tests cambiaron después de aprobar (`git commit --amend` lo esconde).
 - Consecuencia: el formato de la huella no se puede cambiar sin invalidar las aprobaciones guardadas; un test lo fija. Las tareas aprobadas antes solo dan aviso.
 - Tipo: Propuesta.
+
+### D-027 — La puerta mira también cómo quedaría la rama base (2026-12-28)
+- Contexto: la puerta comparaba con el punto donde nació la rama, y además GitHub le pasaba una base antigua (`pull_request.base.sha`). Una rama creada antes de una aprobación podía cambiar lo aprobado sin aviso.
+- Elegido: comparar siempre con la punta actual de la rama principal, vaya la PR contra la rama que vaya, y, si ha avanzado, analizar también el resultado de la fusión (`git merge-tree`), en los dos modos de aprobación. Un conflicto da error.
+- Descartado: comparar solo el resultado de la fusión (perdería la validación de estados commit a commit) y obligar en modo solo a actualizar cada rama antes de fusionar (más trabajo para una persona sola). También, usar la rama de destino de la PR: la elige quien la abre, y una PR en verde contra otra rama podría cambiar de destino después.
+- Límite aceptado: una PR que ya estaba en verde no se vuelve a comprobar cuando la rama base avanza.
+- Tipo: Confirmada por Teo.
