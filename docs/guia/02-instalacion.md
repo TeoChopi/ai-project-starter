@@ -162,14 +162,14 @@ OK: 0 tarea(s) válidas (9 aviso(s); validador: jsonschema)
 ## 3️⃣ Guarda el proyecto en git
 
 ```text
-$ git init
+$ git init -b main
 $ git add -A
 $ git commit -m "chore: proyecto desde AI Project Starter"
 ```
 
 | Comando | Qué hace |
 |---|---|
-| `git init` | Convierte la carpeta en un repositorio git |
+| `git init -b main` | Convierte la carpeta en un repositorio git, con `main` como rama principal |
 | `git add -A` | Prepara todos los ficheros para guardarlos |
 | `git commit -m "…"` | Los guarda en un primer commit, con un mensaje |
 
@@ -357,6 +357,7 @@ Te dice qué está bien (✅), qué conviene arreglar (⚠️) y qué falta (❌
 | `init cambia la configuración protegida y solo lo ejecuta una persona` | Has lanzado Copier desde dentro de Claude Code | Ejecútalo en una terminal normal |
 | `project-id debe ir en MAYÚSCULAS` | La clave tiene minúsculas o espacios | Repite el paso 2 con una clave como `MI-APP` |
 | `git push` rechazado | El repositorio de GitHub no estaba vacío | Crea otro sin README, .gitignore ni licencia |
+| `error: src refspec main does not match any` | Tu rama se llama `master`: creaste el repositorio con `git init`, sin `-b main` | `git branch -M main` y repite el `push` |
 | **governance** en rojo | Algún check falla | Abre la ejecución en **Actions**, mira qué paso falla y pídele a Claude Code que te lo explique |
 | `Repositorio privado con GitHub Free: GitHub no permite rulesets` | Repositorio privado en una cuenta gratuita | Hazlo público (**Settings → Change visibility**) o usa un plan de pago. Si no, la puerta solo avisa |
 | `aps.py github` falla con `HTTP 403` o `404` | `gh` no tiene permisos de administración en el repositorio | `gh auth login` con tu cuenta (la dueña del repositorio) |
