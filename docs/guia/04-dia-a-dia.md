@@ -186,7 +186,7 @@ sequenceDiagram
 
 En la PR, abre la pestaña **Files changed** y comprueba:
 
-- [ ] **Alcance.** Los ficheros cambiados están dentro de lo que dice la tarea (`execution.allowed_scope`). Si aparece algo de otra parte, pregunta por qué.
+- [ ] **Alcance.** Los ficheros cambiados están dentro de lo que dice la tarea (`execution.allowed_scope`). Si aparece algo de otra parte, pregunta por qué. Es normal que cambien también la ficha de la tarea, su carpeta de `evidence/`, `PROGRESS.md` y `DECISIONS.md`: los exige el proceso y no cuentan.
 - [ ] **Guardarraíles.** No hay cambios en `.claude/`, `scripts/`, `AGENTS.md`, `ai-project.json` ni en los tests bloqueados. Una PR de una tarea normal no los necesita.
 - [ ] **Evidencia.** Cada criterio (`AC-###`) tiene su evidencia en `evidence/TASK-###/` con veredicto `PASS`, y están los veredictos de los revisores.
 - [ ] **El resumen del agente.** Mira las secciones «No ejecutado y por qué» y «Supuestos hechos». Un supuesto que no compartes es motivo para pedir cambios.

@@ -43,6 +43,7 @@ Tareas y documentos gobernados se editan solo con las herramientas de edición, 
 - Ejecuta solo la tarea asignada y solo dentro de `execution.allowed_scope`.
 - No añadas funcionalidades, no refactorices áreas ajenas y no cambies contratos públicos, modelo de datos ni arquitectura sin un ADR aprobado.
 - Si el alcance real es mayor que la tarea (más ficheros que `max_files_changed`, otro módulo, una decisión no tomada), detente y propone dividirla.
+- Los ficheros que exige el propio proceso no cuentan para `allowed_scope` ni para `max_files_changed`: la ficha de la tarea, `evidence/<TASK-ID>/`, `PROGRESS.md` y `DECISIONS.md`. Todo lo demás cuenta, también los tests.
 - No empieces una tarea que no esté en `ready`, salvo un `spike` autorizado (`/explorar`).
 
 ## 5. Implementación

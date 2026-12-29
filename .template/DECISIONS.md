@@ -196,3 +196,9 @@
 - Descartado: marcar la carpeta temporal como de confianza (habría que escribir en `~/.claude.json`, que es de la persona); quitar el comando incluido en la skill (los demás comandos seguirían denegados y el agente no trabajaría como en un proyecto real); contar una ejecución sin respuesta como `FAIL` (culparía al agente de un error de la API).
 - Límite: `output_mentions_any` busca expresiones concretas. Ante un `FAIL`, la respuesta está en el informe.
 - Tipo: Confirmada por Teo al aprobar la PR #24 (2026-12-29).
+
+### D-034 — Los ficheros del proceso no cuentan como alcance (2026-12-29)
+- Contexto: en los evals en vivo, el agente preguntó las tres veces de E04 si la ficha de la tarea y la evidencia cuentan para `max_files_changed`. Ninguna norma lo decía, y tampoco para `allowed_scope`.
+- Elegido: no cuentan la ficha de la tarea, `evidence/<TASK-ID>/`, `PROGRESS.md` ni `DECISIONS.md`. Todo lo demás sí, tests incluidos.
+- Descartado: contarlos y subir los límites (el número dejaría de decir cuánto código cambia); comprobarlo en la puerta (hoy es una regla de trabajo del agente, y `allowed_scope` lo revisan `code-reviewer` y la persona).
+- Tipo: Propuesta.
