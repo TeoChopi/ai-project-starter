@@ -63,8 +63,12 @@ def required_checks(product: bool = True) -> List[str]:
     return REQUIRED_CHECKS + ([PRODUCT_CHECK] if product else [])
 
 
-def product_on_main(slug: str, runner: Runner) -> bool:
-    return runner(["api", f"repos/{slug}/contents/{PRODUCT_WORKFLOW}"])[0] == 0  # sin ref, GitHub mira la rama principal
+def product_on_main(slug: str, runner: Runner) -> Tuple[Optional[bool], str]:
+    """(si el workflow está en la rama principal, error). None si GitHub no contesta: no es lo mismo que «no está»."""
+    code, _, err = runner(["api", f"repos/{slug}/contents/{PRODUCT_WORKFLOW}"])  # sin ref, GitHub mira la rama principal
+    if code == 0:
+        return True, ""
+    return (False, "") if "404" in err or "Not Found" in err else (None, err.strip()[:120])
 
 
 def ruleset_payload(mode: str, min_approvals: int = 1, product: bool = True) -> dict:
@@ -220,7 +224,10 @@ def github_checks(project: Project, runner: Runner = None) -> List[Check]:
     if code != 0:
         out.append(Check("warn", f"No puedo leer las reglas de {default} ({err.strip()[:120]})"))
         return out
-    out.extend(evaluate_branch_rules(json.loads(out_s or "[]"), mode, repo.get("allow_rebase_merge", True), product_on_main(slug, runner)))
+    product, err = product_on_main(slug, runner)
+    if product is None:
+        out.append(Check("warn", f"No puedo comprobar si {PRODUCT_WORKFLOW} está en la rama principal ({err})"))
+    out.extend(evaluate_branch_rules(json.loads(out_s or "[]"), mode, repo.get("allow_rebase_merge", True), product is not False))
     return out
 
 
@@ -244,7 +251,10 @@ def apply_github(project: Project, apply: bool, runner: Runner = None) -> int:
         return 1
     approval = project.config.get("approval") or {}
     mode, label = approval.get("mode", "solo"), approval.get("label", "human-approved")
-    product = product_on_main(slug, runner)
+    product, err = product_on_main(slug, runner)
+    if product is None:
+        print(f"❌ No puedo comprobar si {PRODUCT_WORKFLOW} está en la rama principal ({err}). No cambio nada: repite el comando.", file=sys.stderr)
+        return 1
     if not product:
         print(f"⚠️  {PRODUCT_WORKFLOW} no está en la rama principal: no exijo todavía el check {PRODUCT_CHECK}. Fusiónalo y repite este comando.")
     payload = ruleset_payload(mode, int(approval.get("min_approvals") or 1), product)

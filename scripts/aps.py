@@ -231,26 +231,26 @@ def cmd_verify(args) -> int:
             print("AVISO: ai-project.json → verify.commands está vacío; define build, lint y tests del proyecto antes de terminar la primera tarea.")
         print("Resultado: SIN PRUEBAS DE PRODUCTO")
         return rc or (1 if unproven else 0)
-    failed = []
+    failed, timed_out = [], False
     for c in cmds:
         print(f"== {c}")
         try:
             proc = subprocess.run(c, shell=True, cwd=proj.root, timeout=timeout)
             ok = proc.returncode == 0
         except subprocess.TimeoutExpired:
-            ok = False
+            ok, timed_out = False, True
             print(f"TIMEOUT tras {timeout}s")
         print(f"{'PASS' if ok else 'FAIL'}: {c}")
-        if not ok:
-            failed.append(c)
-    red = verify.expected_red(tasks) if failed and rc == 0 else {}
-    if red:
-        why = "; ".join(f"los tests de {test} esperan a {', '.join(pending)}" for test, pending in red.items())
-        text = printable(f"Han fallado {len(failed)} comando(s) y se acepta porque {why}. Comprueba en el log que solo fallan esos tests.")
-        print(f"::warning title=Rojo esperado::{text}" if os.environ.get("GITHUB_ACTIONS") else f"AVISO: {text}")
-        print("Resultado: ROJO ESPERADO")
-        return 0
-    rc = rc or (1 if failed else 0)
+        failed.append(not ok)
+    if any(failed) and rc == 0:
+        expected, text = verify.explain_failure(tasks, only_last_failed=not any(failed[:-1]) and not timed_out)
+        if text:
+            in_pr = "::warning title=Rojo esperado::" if expected else "::error title=Producto::"
+            print((in_pr if os.environ.get("GITHUB_ACTIONS") else "AVISO: ") + printable(text))
+        if expected:
+            print("Resultado: ROJO ESPERADO")
+            return 0
+    rc = rc or (1 if any(failed) else 0)
     print("Resultado:", "PASS" if rc == 0 else "FAIL")
     return rc
 

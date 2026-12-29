@@ -338,7 +338,7 @@ No se ha cambiado nada: corrige lo anterior y repite.
 
 💡 **Por qué rojo es buena noticia aquí**: un test que pasa antes de que exista el código no está probando nada. Que falle demuestra que detectará si la funcionalidad no funciona.
 
-💡 **¿Y no se pone en rojo la PR?** No. El check `product` ejecuta los tests, ve que fallan y termina en `ROJO ESPERADO`, porque TASK-002, que depende de ellos, aún no está hecha. En cuanto TASK-002 diga que ha terminado, tendrán que pasar.
+💡 **¿Y no se pone en rojo la PR?** No. El check `product` ejecuta los tests, ve que fallan y termina en `ROJO ESPERADO`, porque TASK-002, que depende de ellos, aún no está hecha. Cuando TASK-002 diga que ha terminado, tendrán que pasar.
 
 ⚠️ La evidencia va en `evidence/`, no en `build/`. La carpeta `build/` no se sube a GitHub, y CI no encontraría el fichero.
 

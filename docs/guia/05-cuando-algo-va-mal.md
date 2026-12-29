@@ -143,10 +143,12 @@ En la PR, baja hasta la lista de checks y pulsa **Details** en el que esté en r
 |---|---|---|
 | `PASS` | Todo compila y pasa | Nada |
 | `FAIL` | Algún comando ha fallado, o `aps validate` da errores | Que el agente lo arregle. Si solo falla en GitHub, seguramente falta instalar algo en `.github/workflows/product.yml` |
-| `ROJO ESPERADO` | Fallan tests, y es normal: los escribió una tarea de tests, y la tarea que debe hacerlos pasar aún no ha terminado. El check queda en verde con un aviso | Mira en el log que solo fallan esos tests |
-| `SIN PRUEBAS DE PRODUCTO` | `verify.commands` está vacío en `ai-project.json` | Al empezar es normal. Si ya hay alguna tarea terminada, el check sale en rojo: pon tus comandos (capítulo 2, paso 7) |
+| `ROJO ESPERADO` | Falla el último comando, el de los tests, y es normal: los escribió una tarea de tests, y alguna de las que deben hacerlos pasar aún no ha terminado. El check queda en verde con un aviso | Mira en el log que solo fallan esos tests. Si el aviso dice que otra tarea ha terminado, comprueba que los suyos pasan |
+| `SIN PRUEBAS DE PRODUCTO` | `verify.commands` está vacío en `ai-project.json` | Al empezar es normal. Sale en rojo si ya hay alguna tarea terminada (pon tus comandos: capítulo 2, paso 7) o si `aps validate` da errores |
 
-⚠️ **¿`product` se queda en «Expected — Waiting for status to be reported»?** GitHub lo exige, pero la rama de esa PR no tiene `.github/workflows/product.yml`. Que el agente fusione `main` en ella.
+Si unos tests entregados en rojo no cuentan como esperados, el log dice por qué: ha fallado también otro comando, se ha agotado el tiempo, o ninguna tarea depende de ellos.
+
+⚠️ **¿`product` se queda en «Expected — Waiting for status to be reported»?** GitHub lo exige, pero no se ha ejecutado en esa PR, casi siempre porque es anterior a `.github/workflows/product.yml`. Que el agente fusione `main` en su rama y la suba.
 
 `approval-gate` siempre explica el motivo al final de su log. Estos son sus mensajes:
 

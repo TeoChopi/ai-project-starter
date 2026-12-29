@@ -314,12 +314,12 @@ pre-commit installed at .git/hooks/pre-commit
 
 ```json
 "verify": {
-  "commands": ["./gradlew lint testDebugUnitTest"],
+  "commands": ["./gradlew lint assembleDebug", "./gradlew testDebugUnitTest"],
   "timeout_seconds": 900
 }
 ```
 
-(Ese ejemplo es para Android; pon los comandos de tu proyecto.)
+Ese ejemplo es para Android; pon los comandos de tu proyecto. **Los tests, siempre en el último comando:** es el único que puede fallar cuando una tarea escribe los tests antes que el código ([tutorial](03-tutorial.md), paso 8). `timeout_seconds` es el máximo de cada comando: súbelo si tu primera compilación tarda más de 15 minutos.
 
 Si tus comandos necesitan instalar algo (un JDK, Node…), prepáralo en `.github/workflows/product.yml`. Trae los dos ejemplos comentados: quita las almohadillas del tuyo y pon tu versión.
 

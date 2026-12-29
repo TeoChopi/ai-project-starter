@@ -69,7 +69,7 @@ Si los tres resultados coinciden, el repositorio está protegido.
   pre-commit install
   ```
 - **Sandbox de Claude Code:** dentro de Claude Code, escribe `/sandbox` y actívalo. Limita lo que pueden hacer los comandos del agente. Más detalles en `SECURITY.md`.
-- **Comandos de verificación:** abre `ai-project.json` y pon en `verify.commands` los comandos con los que compilas y pruebas el proyecto. Por ejemplo, en Android: `["./gradlew lint testDebugUnitTest"]`. GitHub los ejecuta en cada PR con `.github/workflows/product.yml`: instala ahí lo que necesiten. Los dos ficheros están protegidos: los editas tú, no el agente.
+- **Comandos de verificación:** abre `ai-project.json` y pon en `verify.commands` los comandos con los que compilas y pruebas el proyecto. Por ejemplo, en Android: `["./gradlew lint assembleDebug", "./gradlew testDebugUnitTest"]`. Los tests, siempre en el último. GitHub los ejecuta en cada PR con `.github/workflows/product.yml`: instala ahí lo que necesiten. Los dos ficheros están protegidos: los editas tú, no el agente.
 
 ## Si un agente abre PR por ti
 

@@ -75,7 +75,7 @@ backlog ─▶ needs_definition ─▶ ready* ─▶ in_progress ─▶ automate
 
 **Definición de ready** (la comprueba `aps validate`): requisitos existentes y aprobados, spec aprobada si la hay, dependencias en `done`, criterios verificables, plan de pruebas, `allowed_scope` concreto, sin inyección de instrucciones y `approvals` con `gate: ready`.
 
-**Definición de done**: evidencia PASS para cada criterio, revisiones del nivel de riesgo, documentación actualizada y `approvals` con `gate: done`.
+**Definición de done**: evidencia PASS para cada criterio (FAIL, si la tarea es de tests: el rojo es lo que entrega), revisiones del nivel de riesgo, documentación actualizada y `approvals` con `gate: done`.
 
 ## Riesgo y profundidad de revisión
 

@@ -1,14 +1,18 @@
 """`aps verify`: cuándo un producto que no pasa sus pruebas es un fallo, y cuándo no hay pruebas que pasar."""
+import contextlib
+import io
 import json
 import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import aps  # noqa: E402
 from helpers import REPO, TempProject, task  # noqa: E402
 
 READY = [{"gate": "ready", "by": "ana", "at": "2026-12-28"}]
@@ -59,8 +63,8 @@ class VerifyTest(unittest.TestCase):
                     self.task(2, waiting, depends=[1])
                     code, last, out = self.verify()
                     self.assertEqual((code, last), (0, "Resultado: ROJO ESPERADO"), out)
-                    self.assertIn("TASK-001", out)
-                    self.assertIn("TASK-002", out)
+                    self.assertIn("los tests de TASK-001 esperan a TASK-002", out)
+                    self.assertNotIn("dice que ha terminado", out, "los tests en rojo son lo que entrega")
 
     def test_whoever_says_it_is_finished_must_be_green(self):
         self.commands("exit 1")
@@ -76,6 +80,7 @@ class VerifyTest(unittest.TestCase):
             "nadie depende de los tests": [(1, "done", "test", (), [RED])],
             "los tests aún se están escribiendo": [(1, "in_progress", "test", (), [RED]), (2, "backlog", "task", (1,), [])],
             "los tests decían estar en verde": [(1, "done", "test", (), [GREEN]), (2, "backlog", "task", (1,), [])],
+            "se entregaron en verde y el rojo es de una revisión": [(1, "done", "test", (), [GREEN, dict(REVIEW, by="qa", verdict="FAIL")]), (2, "backlog", "task", (1,), [])],
             "no es una tarea de tests": [(1, "human_review", "task", (), [RED]), (2, "backlog", "task", (1,), [])],
         }
         for name, tasks in cases.items():
@@ -86,16 +91,48 @@ class VerifyTest(unittest.TestCase):
                     self.task(number, status, kind, depends, evidence)
                 self.assertEqual(self.verify()[:2], (1, "Resultado: FAIL"))
 
-    def test_an_agent_cannot_excuse_a_broken_product_with_a_new_task(self):
-        # Los tests ya están en verde. Una tarea nueva que diga depender de ellos no justifica otro fallo: la tiene que aprobar una persona.
+    def test_two_implementations_waiting_for_the_same_tests(self):
+        # TASK-003 depende de TASK-002, así que nadie puede aprobarla todavía. Si no contara, TASK-002 no se podría fusionar nunca.
         self.commands("exit 1")
         self.task(1, "done", "test", evidence=[RED])
-        self.task(2, "done", depends=[1], evidence=[GREEN])
-        self.task(3, "backlog", depends=[1])
-        code, last, out = self.verify()
-        self.assertEqual((code, last), (1, "Resultado: FAIL"))
-        self.task(3, "ready", depends=[1])
-        self.assertEqual(self.verify()[:2], (0, "Resultado: ROJO ESPERADO"))
+        self.task(3, "backlog", depends=[1, 2])
+        for status in ("automated_validation", "human_review", "done"):
+            with self.subTest(status):
+                self.task(2, status, depends=[1], evidence=[GREEN])
+                code, last, out = self.verify()
+                self.assertEqual((code, last), (0, "Resultado: ROJO ESPERADO"), out)
+                self.assertIn("los tests de TASK-001 esperan a TASK-003", out)
+                self.assertEqual("TASK-002 dice que ha terminado" in out, status != "done", out)
+
+    def test_only_the_last_command_can_be_red(self):
+        self.task(1, "done", "test", evidence=[RED])
+        self.task(2, "backlog", depends=[1])
+        for commands, expected in ((("exit 0", "exit 1"), 0), (("exit 1", "exit 0"), 1), (("exit 1", "exit 1"), 1), (("exit 1",), 0)):
+            with self.subTest(commands):
+                self.commands(*commands)
+                code, last, out = self.verify()
+                self.assertEqual((code, last), (expected, "Resultado: FAIL" if expected else "Resultado: ROJO ESPERADO"))
+                self.assertEqual("solo se acepta que falle el último comando" in out, bool(expected), out)
+
+    def test_running_out_of_time_is_never_expected(self):
+        self.commands("los tests")
+        self.task(1, "done", "test", evidence=[RED])
+        self.task(2, "backlog", depends=[1])
+        out = io.StringIO()
+        with mock.patch.object(aps.subprocess, "run", side_effect=subprocess.TimeoutExpired("los tests", 60)), contextlib.redirect_stdout(out):
+            code = aps.main(["--root", str(self.p.dir), "verify"])
+        self.assertEqual((code, out.getvalue().strip().splitlines()[-1]), (1, "Resultado: FAIL"))
+        self.assertIn("TIMEOUT", out.getvalue())
+        self.assertIn("sin agotar su tiempo", out.getvalue())
+
+    def test_a_failure_says_how_to_connect_the_tests_with_their_implementation(self):
+        self.commands("exit 1")
+        self.task(1, "done", "test", evidence=[RED])
+        self.task(2, "backlog")
+        code, _, out = self.verify()
+        self.assertEqual(code, 1)
+        self.assertIn("TASK-001 entregó tests en rojo y ninguna tarea depende de ella", out)
+        self.assertIn("dependency_ids", out)
 
     def test_expected_red_does_not_hide_an_invalid_project(self):
         self.commands("exit 1")
@@ -118,6 +155,11 @@ class VerifyTest(unittest.TestCase):
         self.task(1, "in_progress")  # la primera tarea puede ser la que crea el proyecto
         self.assertEqual(self.verify()[:2], (0, "Resultado: SIN PRUEBAS DE PRODUCTO"))
 
+    def test_without_commands_an_invalid_project_still_fails(self):
+        self.commands()
+        self.task(1, "backlog", depends=[9])  # no existe
+        self.assertEqual(self.verify()[:2], (1, "Resultado: SIN PRUEBAS DE PRODUCTO"))
+
     def test_finished_work_without_a_way_to_test_it(self):
         self.commands()
         for status in ("automated_validation", "human_review", "done"):
@@ -135,7 +177,7 @@ class ProductWorkflowTest(unittest.TestCase):
     def test_runs_the_product_checks_in_every_pr(self):
         self.assertRegex(self.TEXT, r"(?m)^  product:$")
         self.assertRegex(self.TEXT, r"(?m)^        run: python3 scripts/aps\.py verify$")
-        self.assertRegex(self.TEXT, r"(?m)^  pull_request:$")
+        self.assertRegex(self.TEXT, r"(?m)^    types: \[opened, synchronize, reopened, edited\]$", "cambiar la rama de destino repite el check")
         self.assertNotRegex(self.TEXT, r"(?m)^ +if:", "un job omitido cuenta como correcto")
 
     def test_least_privilege_and_pinned_actions(self):

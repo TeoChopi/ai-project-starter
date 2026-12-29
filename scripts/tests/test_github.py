@@ -101,6 +101,18 @@ class GithubTest(unittest.TestCase):
                 self.assertEqual(len(checks), 5 if on_main else 4)
                 self.assertEqual("product.yml" in out.getvalue(), not on_main)
 
+    def test_an_api_error_does_not_relax_the_protection(self):
+        fake = FakeGh([(self.PRODUCT, (1, "", "gh: Bad Gateway (HTTP 502)")), ("api repos/ana/mi-app/labels/", (0, "{}", "")),
+                       ("api repos/ana/mi-app/rules/branches/main", (0, json.dumps(github.ruleset_payload("solo")["rules"]), "")),
+                       ("api repos/ana/mi-app/rulesets", (0, json.dumps([{"id": 7, "name": "proteger-main"}]), "")),
+                       ("api -X", (0, "{}", "")), ("api repos/ana/mi-app", (0, json.dumps({"default_branch": "main"}), ""))])
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            self.assertEqual(github.apply_github(self.proj, apply=True, runner=fake), 1)
+        self.assertFalse(any("-X" in a for a, _ in fake.calls), "no cambia nada")
+        self.assertIn("502", err.getvalue())
+        self.assertEqual([c.level for c in github.github_checks(self.proj, fake) if c.level != "ok"], ["warn"])
+
     def test_doctor_tells_apart_what_is_missing_for_product(self):
         def checks(on_main, required):
             rules = github.ruleset_payload("solo", product=required)["rules"]
