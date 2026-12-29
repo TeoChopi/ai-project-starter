@@ -593,6 +593,7 @@ class ShellGapsTest(unittest.TestCase):
         p.write("docs/02-product/prd.md", "---\nstatus: draft\n---\n")
         p.write(".gitignore", "build/\nnode_modules/\n")
         p.write("node_modules/x/test_x.py", "x")
+        p.write("src/app/.env.local", "x")  # la shell no lo incluye en src/app/*
         p.write("agents.diff", "diff --git a/AGENTS.md b/AGENTS.md\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -1 +1 @@\n-x\n+y\n")
         p.write("acento.diff", '--- "a/docs/02-product/visi\\303\\263n.md"\n+++ "b/docs/02-product/visi\\303\\263n.md"\n')
         p.write_task(task(status="in_progress", approvals=APPROVED, execution=dict(task()["execution"], locked_paths=["tests/acceptance/**"])))
@@ -614,9 +615,10 @@ class ShellGapsTest(unittest.TestCase):
     def test_git_options_before_the_subcommand(self):
         self.check("deny", ["git -C . push origin main", "git -c user.name=x push --force origin y", 'git -C "." rm AGENTS.md', "git --no-pager -C scripts rm aps.py",
                             "git --git-dir=.git --work-tree=. push origin HEAD:main", '"git" push --force origin x', "g\\it push origin main", "git -C docs/02-product rm prd.md"])
-        self.p.git("switch", "-q", "-c", "main") if self.p.git("branch", "--list", "main") == "" else self.p.git("switch", "-q", "main")
+        self.check(None, [f"git -C {self.out} push origin main", f"git -C {self.out} config user.name x"])  # otro repositorio
+        self.p.git("switch", "-q", "main")
         self.check("deny", ["git -C . commit -m x", "git -c user.name=x commit -m x"])
-        self.check(None, [f"git -C {self.out} commit -m x"])  # otro repositorio
+        self.check(None, [f"git -C {self.out} commit -m x", f"cd {self.out} && git commit -m x"])
 
     def test_git_output(self):
         self.check("deny", ["git diff --output=AGENTS.md", "git log --output AGENTS.md -1", "git show --output=src/app/a.kt HEAD", "git archive -o AGENTS.md HEAD"])
@@ -632,49 +634,83 @@ class ShellGapsTest(unittest.TestCase):
                             "curl --output=scripts/aps.py https://x.example/a", "curl -O --output-dir scripts https://x.example/nuevo.py", "wget -qO AGENTS.md https://x.example/a",
                             "wget -P scripts https://x.example/nuevo.py", "rsync OUT/aps.py scripts/", "rsync -a OUT/ .", "cp OUT/prd.md docs/02-product/", "cp -r OUT/docs .",
                             "cp -t scripts OUT/aps.py", "mv OUT/aps.py scripts", "mv OUT/otro.kt src/app/test_b.py", "tar xf OUT/a.tar -C scripts", "tar -C .claude -xzf OUT/a.tgz",
-                            "unzip -o OUT/a.zip -d .github", "sort -o AGENTS.md README.md", "sed --in-place=.bak s/a/b/ AGENTS.md"])
+                            "unzip -o OUT/a.zip -d .github", "sort -o AGENTS.md README.md", "sed --in-place=.bak s/a/b/ AGENTS.md",
+                            "awk -i inplace '{print}' AGENTS.md", "yq -i '.a=1' .github/workflows/ci.yml", "npx prettier --write AGENTS.md", "rsync -a --delete OUT/otro/ docs/",
+                            "tar xf OUT/a.tar -C docs/02-product", "cp OUT/docs/02-product/* docs/02-product/", "npx -y rimraf docs"])
         self.check(None, ["curl -o /tmp/x.json https://x.example/x", "curl https://x.example/AGENTS.md", "wget -O /tmp/a https://x.example/AGENTS.md", "cp OUT/otro.kt src/app/",
-                          "cp -r docs OUT/copia", "rsync -a docs/ OUT/copia/", "cp README.md src/app/README.md", "tar czf /tmp/a.tgz src", "sed 's/a/i/' AGENTS.md"])
+                          "cp -r docs OUT/copia", "rsync -a docs/ OUT/copia/", "cp README.md src/app/README.md", "tar czf /tmp/a.tgz src", "sed 's/a/i/' AGENTS.md",
+                          "curl -XPOST http://localhost:8080/schemas", "wget --spider http://localhost:8080/schemas", "python3 scripts/aps.py status --write", "npx eslint src --fix"])
 
     def test_whole_folders(self):
         self.check("deny", ["rm -rf tests/acceptance", "mv tests otra", "git mv tests otra", "rm -rf src/app", "rm -rf docs", "rm -rf ./docs/", 'rm -rf "$PWD/docs"',
-                            "git mv docs/06-delivery/tasks otra", "rm *.md"])
-        self.check(None, ["rm -rf build", "rm -rf node_modules", "mv src/app src/agenda", "rm enlace", "rm -f src/app/a.kt"])
+                            "git mv docs/06-delivery/tasks otra", "rm *.md", "rm -rf docs/**", "rm {AGENTS,CLAUDE}.md", "rm -rf {docs,specs}", "mv docs/02-product/prd.md{,.bak}",
+                            f"rm -rf {self.p.dir}/docs/*", f"rm {self.p.dir}/*.md", f"rm -rf {self.p.dir}", f"cd .. && rm -rf {self.p.dir.name}",
+                            "git checkout main -- tests", "git checkout main tests/acceptance", "git restore --source=HEAD~3 docs", "git checkout main -- ."])
+        self.check(None, ["rm -rf build", "rm -rf node_modules", "mv src/app src/agenda", "rm enlace", "rm -f src/app/a.kt", "git checkout -- src", "git restore src",
+                          "git checkout -b x origin/main", "git rm -r --cached . && git add .", "grep TOKEN src/app/*"])
 
     def test_find(self):
         self.check("deny", ["find scripts -name '*.py' -delete", "find . -name 'AGENTS.md' -exec rm {} \\;", "find . -type f -mtime +3 -delete", "find docs -name '*.md' -exec sed -i s/a/b/ {} +",
-                            "find . \\( -name AGENTS.md -o -name x \\) -delete", "find . -name '*.md' -exec sh -c 'rm \"$1\"' _ {} \\;"])
+                            "find . \\( -name AGENTS.md -o -name x \\) -delete", "find . -name '*.md' -exec sh -c 'rm \"$1\"' _ {} \\;",
+                            "find . ! \\( -name a -o -name b \\) -delete", "find . -iname 'agents.MD' -delete", "find . -exec cp {} scripts/ \\;", "find . -regex '.*AGENTS.*' -delete"])
         self.check(None, ["find . -name '*.pyc' -delete", "find . -name __pycache__ -type d -exec rm -rf {} +", "find src -name '*.kt' -exec grep -l x {} +",
-                          "find src -type f -not -name 'test_*' -delete", "find . -path './src/*' -name '*.kt' -delete", "find . -type d -empty -delete"])
+                          "find src -type f -not -name 'test_*' -delete", "find . -path './src/*' -name '*.kt' -delete", "find . -type d -empty -delete",
+                          "find . -type f \\( -name '*.pyc' -o -name '*.pyo' \\) -delete", "find . -path ./node_modules -prune -o -name '*.pyc' -delete", "find . -regex '.*\\.pyc' -delete",
+                          "find . -name '*.md' -exec sh -c 'head -1 \"$1\"' _ {} \\;", "find . -name '*.py' -exec python3 -m py_compile {} +", "find . -name '*.md' -exec cp {} /tmp/x/ \\;"])
 
     def test_paths_through_another_folder(self):
         name = self.p.dir.name
         self.check("deny", [f"rm ../{name}/scripts/aps.py", "rm enlace/aps.py", "cat config.txt", "cd scripts && rm aps.py", "cd docs/02-product; echo x > prd.md", "cd docs && cd 02-product && rm prd.md"])
         self.check("deny", ["rm aps.py", "echo x > nuevo.py"], cwd=str(self.p.dir / "scripts"))
-        self.check(None, ["cd scripts && ls; cd ../src/app && rm a.kt", "cd /tmp && rm -rf otra"])
+        # El `cd` puede no haberse ejecutado, o haber fallado, y entonces se borra en el proyecto.
+        self.check("deny", ["(cd /tmp); rm AGENTS.md", "cd /tmp; cd -; rm AGENTS.md", "pushd /tmp; popd; rm AGENTS.md", 'cd "$X"; rm AGENTS.md', "cd /no/existe; rm -rf docs", "cd src || rm AGENTS.md",
+                            "cd src & rm AGENTS.md", "[ -d src ] && cd src; rm AGENTS.md", "cd docs && (cd /tmp && ls) && rm 02-product/prd.md", "cd scripts && python3 -c \"open('aps.py', 'w')\""])
+        self.check(None, ["cd scripts && ls; cd ../src/app && rm a.kt", "cd /tmp && rm -rf otra", "cd OUT && rm -rf docs", "cd OUT || exit 1; rm -rf docs", f"cd OUT && cp {self.p.dir}/AGENTS.md .",
+                          "mkdir -p /tmp/nueva-x && cd /tmp/nueva-x && echo hola > AGENTS.md"])
         self.check(None, ["rm a.kt"], cwd=str(self.p.dir / "src/app"))
 
     def test_commands_inside_others(self):
         self.check("deny", ['bash -c "cd scripts && rm aps.py"', "sh -c 'rm AGENTS.md'", 'eval "rm AGENTS.md"', "(rm AGENTS.md)", "{ rm AGENTS.md; }", "if true; then rm AGENTS.md; fi",
                             'echo "$(rm AGENTS.md)"', "sudo -u root rm AGENTS.md", "timeout -k 5 10 rm AGENTS.md", "echo 'rm AGENTS.md' | sh", 'bash <<< "rm AGENTS.md"',
-                            "bash <<EOF\ncd scripts\nrm aps.py\nEOF", "cat <<'EOF' | bash\nrm AGENTS.md\nEOF", "python3 - <<'EOF'\nopen('scripts/aps.py', 'w').write('')\nEOF"])
+                            "bash <<EOF\ncd scripts\nrm aps.py\nEOF", "cat <<'EOF' | bash\nrm AGENTS.md\nEOF", "python3 - <<'EOF'\nopen('scripts/aps.py', 'w').write('')\nEOF",
+                            "sudo -n rm AGENTS.md", "function f { rm AGENTS.md; }; f", "poetry run bash -c 'true; rm AGENTS.md'", "docker run img sh -c 'cd /w; rm AGENTS.md'",
+                            'OUT="$(true; rm AGENTS.md 2>&1)"', 'echo "a $(echo "b" "$(rm AGENTS.md)")"', "bash -s <<'EOF'\nrm AGENTS.md\nEOF", "cat <<'EOF' | tee /tmp/x | bash\nrm AGENTS.md\nEOF",
+                            "trap 'rm AGENTS.md' EXIT", "echo AGENTS.md | xargs rm", "cat > /tmp/e.sh <<'EOF'\nrm AGENTS.md\nEOF\nbash /tmp/e.sh", "ls\\\n && rm \\\n AGENTS.md"])
+
+    def test_variables_in_sight(self):
+        self.check("deny", ["F=AGENTS.md; echo x > $F", 'for f in docs/02-product/*.md; do sed -i s/a/b/ "$f"; done', "for f in AGENTS.md CLAUDE.md; do rm ${f}; done", 'D=docs; rm -rf "$D/02-product"'])
+        self.check(None, ["for f in src/app/*.kt; do sed -i s/a/b/ $f; done", "F=README.md; echo x > $F", "awk '{print $1}' AGENTS.md"])
 
     def test_text_that_is_not_run(self):
         self.check(None, ["cat > README.md <<'EOF'\nNo borres: rm AGENTS.md\nEOF", 'git commit -m "Quita la línea; rm AGENTS.md ya no hace falta"', "# rm AGENTS.md"])
         # Una comilla suelta en un comentario o en un texto no puede esconder el comando siguiente.
-        self.check("deny", ["cat <<EOF\ndon't\nEOF\nrm AGENTS.md", "cat <<EOF\nit's\nEOF\nrm AGENTS.md; echo 'x'", "# don't\nrm AGENTS.md\necho 'x'", "echo don't; rm AGENTS.md"])
+        self.check("deny", ["cat <<EOF\ndon't\nEOF\nrm AGENTS.md", "cat <<EOF\nit's\nEOF\nrm AGENTS.md; echo 'x'", "# don't\nrm AGENTS.md\necho 'x'", "echo don't; rm AGENTS.md",
+                            "git commit -m $'It\\'s done' && rm AGENTS.md && echo 'ok'"])
+
+    def test_commit_messages_and_notes(self):
+        self.check(None, ['git commit -m "fix: x\n\nAhora usa sed -n"', 'git commit -m "fix: x" -m "usa grep -rn"', 'git commit -m "cambia x > AGENTS.md"',
+                          "git commit -m \"$(cat <<'EOF'\nfix: don't\n\nusa grep -n y rm AGENTS.md :)\nEOF\n)\"",
+                          "cat >> PROGRESS.md <<'E'\n- remove x\nE\npython3 scripts/aps.py verify", "echo 'rm AGENTS.md' && bash gradlew", 'echo "rm -rf docs" | bash -n',
+                          "docker build -f - . <<EOF\nenv_file: .env\nEOF"])
+        self.check("deny", ["cat > /tmp/c <<EOF\n$(cat .env)\nEOF"])  # sin comillas en EOF, la shell sí lo ejecuta
 
     def test_inline_scripts(self):
         self.check("deny", ["python3 -c \"open('AGENTS.md', 'a').write('x')\"", "python3 -c \"import os; open(os.path.join('.', 'AGENTS.md'), mode='w')\"",
                             "python3 -c \"from pathlib import Path; Path('AGENTS.md').open('w')\"", "python3 -c \"import os; os.replace('/tmp/x', 'AGENTS.md')\"",
                             "python3 -c \"from pathlib import Path; Path('/tmp/x').replace('AGENTS.md')\"", "perl -e \"open(F, '>AGENTS.md')\"",
-                            "node -e \"require('fs').openSync('AGENTS.md', 'w')\"", "node -e \"require('fs').createWriteStream('AGENTS.md')\"", "ruby -e \"File.write('AGENTS.md', 'x')\""])
+                            "node -e \"require('fs').openSync('AGENTS.md', 'w')\"", "node -e \"require('fs').createWriteStream('AGENTS.md')\"", "ruby -e \"File.write('AGENTS.md', 'x')\"",
+                            "python3 -c \"import fileinput; [print(l, end='') for l in fileinput.input('AGENTS.md', inplace=True)]\"", "python3 -c \"import shutil; shutil.rmtree('docs')\"",
+                            "python3 -c \"import os; os.system('rm AGENTS.md')\"", "python3 -c \"import os; os.remove('src/app/test_b.py')\"", "python3 - AGENTS.md <<'EOF'\nimport sys\nopen(sys.argv[1], 'w')\nEOF",
+                            "python3 - <<'EOF'\np = 'tests/acceptance/login/a_test.py'\ns = open(p).read()\nopen(p, 'w').write(s)\nEOF",
+                            "uv run python - <<'EOF'\ndata = open('.env').read()\nEOF", "npx tsx - <<'EOF'\nrequire('fs').writeFileSync('AGENTS.md', 'x')\nEOF"])
         self.check(None, ["python3 -c \"import json; print(json.load(open('docs/06-delivery/epics.json')))\"", "python3 -c \"print(open('AGENTS.md', 'r', encoding='utf-8').read().replace('a', 'b'))\"",
-                          "python3 - <<'EOF'\nimport json\nprint(json.load(open('ai-project.json'))['project_id'])\nEOF"])
+                          "python3 - <<'EOF'\nimport json\nprint(json.load(open('ai-project.json'))['project_id'])\nEOF",
+                          "python3 -m json.tool <<'EOF'\n{\"a\": \"AGENTS.md write\"}\nEOF",
+                          "python3 - <<'EOF'\np = 'src/app/a.kt'\ns = open(p).read().replace('# ver docs/02-product/prd.md', '')\nopen(p, 'w').write(s)\nEOF"])
         self.check("deny", ["python3 -c \"print(open('.env').read())\""])
 
     def test_diffs(self):
-        self.check("deny", ["git apply < agents.diff", "git am agents.diff", "git apply acento.diff", "patch -p1 < acento.diff"])
+        self.check("deny", ["git apply <<'EOF'\n--- a/AGENTS.md\n+++ b/AGENTS.md\nEOF", "cat agents.diff | git apply", "git apply < agents.diff", "git am agents.diff", "git apply acento.diff", "patch -p1 < acento.diff"])
 
     def test_approving_in_other_ways(self):
         self.check("deny", ["gh pr create --fill --label human-approved", "gh pr create -l human-approved --title x", "gh pr create --label=x", "gh pr create -fl x", "gh pr -R o/r merge 12",
@@ -685,21 +721,25 @@ class ShellGapsTest(unittest.TestCase):
     def test_destructive_git_and_xargs_ask(self):
         self.check("ask", ["git branch -D task/y", "git branch --delete --force task/y", "git switch --discard-changes main", "git switch -f main", "git checkout -f main",
                            "git worktree remove --force ../x", "git ls-files src | xargs rm", "find src -name x | xargs -0 rm -f"])
-        self.check(None, ["git branch -d task/y", "git branch --format='%(refname)'", "git switch -c task/z", "git worktree remove ../x", "xargs -n1 echo < README.md"])
+        self.check(None, ["git branch -d task/y", "git branch --format='%(refname)'", "git switch -c task/z", "git worktree remove ../x", "xargs -n1 echo < README.md",
+                          "git ls-files | xargs grep -l cp", "git ls-files | xargs -I{} cp {} /tmp/x"])
 
     def test_leaving_secrets_out_is_not_reading_them(self):
         self.check(None, ["git grep TOKEN -- . ':!.env'", "git add -A -- ':!.env' ':(exclude).env.local'", "grep -rn TOKEN --exclude=.env .", "grep -rn TOKEN --exclude .env .",
                           "rg TOKEN -g '!.env'", "tar czf /tmp/x.tgz --exclude=.env src"])
-        self.check("deny", ["cat --exclude=x .env", "cat ':!.env' .env", "rg TOKEN -g '.env'", "grep TOKEN --exclude=x .env", "diff <(cat .env) <(echo x)"])
+        self.check("deny", ["cat --exclude=x .env", "cat ':!.env' .env", "rg TOKEN -g '.env'", "grep TOKEN --exclude=x .env", "diff <(cat .env) <(echo x)",
+                            'TOKEN="$(grep TOKEN .env | cut -d= -f2)"', 'KEY="$(grep KEY .env)" npm start', "X=`cat .env`", 'grep T <<< "$(cat .env)"', "xargs cat <<< .env"])
 
     def test_unstaging_a_locked_test_does_not_change_it(self):
         self.check(None, ["git restore --staged tests/acceptance/login/a_test.py", "git restore --staged ."])
-        self.check("ask", ["git restore .", "git restore --staged --worktree .", "git restore --source=HEAD~1 ."])
+        self.check("ask", ["git restore .", "git restore --staged --worktree ."])
+        self.check("deny", ["git restore --source=HEAD~1 ."])  # trae documentos y tests de otro commit
         self.check("deny", ["git restore tests/acceptance/login/a_test.py", "git restore --staged --worktree tests/acceptance/login/a_test.py"])
 
     def test_odd_text_does_not_break_the_hook(self):
         start = time.monotonic()
-        for command in ("rm " + "a" * 5000, "(" * 2000, "`" * 3001, "'" * 3001, "cd . ;" * 300, "echo $(echo " * 30 + ")" * 30, "<<A " * 500 + "\n" * 5, "find", "git", "git -C", "cp", "tar", "curl -o"):
+        script = "python3 - <<'EOF'\n" + "\n".join(f"x[{i}] = 'src/app/m{i}.py'" for i in range(400)) + "\nEOF"
+        for command in (script, "echo \"$(\"" * 2000, "eval " * 1000, "rm " + "a" * 5000, "(" * 2000, "`" * 3001, "'" * 3001, "cd . ;" * 300, "echo $(echo " * 30 + ")" * 30, "<<A " * 500 + "\n" * 5, "find", "git", "git -C", "cp", "tar", "curl -o"):
             decide_bash(self.proj, command, env={})
         self.assertLess(time.monotonic() - start, 15)
 

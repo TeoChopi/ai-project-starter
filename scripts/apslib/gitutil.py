@@ -156,9 +156,9 @@ def short_status(root: Path) -> List[str]:
     return [l for l in git(root, "status", "--porcelain", check=False).splitlines() if l.strip()]
 
 
-def files_under(root: Path, folder: str) -> List[str]:
-    """Ficheros de una carpeta, con los nuevos y sin los que git ignora. Vacío si no es un repositorio."""
-    return [f for f in git(root, "--literal-pathspecs", "ls-files", "-z", "-co", "--exclude-standard", "--", folder, check=False).split("\0") if f]
+def files(root: Path) -> List[str]:
+    """Ficheros del proyecto, con los nuevos y sin los que git ignora. Vacío si no es un repositorio."""
+    return [f for f in git(root, "ls-files", "-z", "-co", "--exclude-standard", check=False).split("\0") if f]
 
 
 def recent_log(root: Path, n: int = 8) -> List[str]:
