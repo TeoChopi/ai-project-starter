@@ -9,11 +9,11 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from pathlib import PurePosixPath
-from typing import List, Optional, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from . import gitutil
 from .approved import epic_changes, requirement_changes
-from .project import EPICS_FILE, Project, match_any, match_glob, parse_front_matter
+from .project import EPICS_FILE, Project, fold, match_any, match_glob, parse_front_matter
 from .scope import DRAFT_STATUSES, changed_fields, is_approved, locked_patterns, ready_approval, tests_sha256
 from .transitions import is_allowed, skipped_approval
 
@@ -185,14 +185,45 @@ def _status_step(finding: Finding) -> Set[Tuple[str, str, str]]:
     return {(finding.path, "desde", step[1])} | ({(finding.path, "hasta", step[2])} if same_end else set())
 
 
+def _prefixes(paths: Iterable[str]) -> Dict[str, Set[str]]:
+    """{nombre sin distinguir mayúsculas: cómo aparece escrito} de cada fichero y de las carpetas que lo contienen."""
+    out: Dict[str, Set[str]] = {}
+    for path in paths:
+        parts = path.split("/")
+        for i in range(len(parts), 0, -1):
+            prefix = "/".join(parts[:i])
+            if prefix in out.setdefault(fold(prefix), set()):
+                break  # sus carpetas ya están
+            out[fold(prefix)].add(prefix)
+    return out
+
+
+def _case_clash(path: str, before: Dict[str, Set[str]], after: Dict[str, Set[str]]) -> Optional[str]:
+    """Con qué choca una ruta nueva en un disco que no distingue mayúsculas. No cuenta si ya chocaba antes."""
+    parts = path.split("/")
+    for i in range(1, len(parts) + 1):
+        prefix = "/".join(parts[:i])
+        others = after.get(fold(prefix), set()) - {prefix}
+        if others and prefix not in before.get(fold(prefix), set()):
+            return sorted(others)[0]
+    return None
+
+
 def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[Finding]:
     """Hallazgos entre dos commits o árboles. Con steps, valida también cada cambio de estado, commit a commit."""
     root = project.root
     project = _project_at(project, old_ref)
     locks = _locked_paths_at(project, old_ref)
     findings: List[Finding] = []
-    for code, path, old_path, mode in gitutil.changed_files(root, old_ref, new_ref):
+    changes = gitutil.changed_files(root, old_ref, new_ref)
+    added = any(c.code in "ARC" for c in changes)
+    before, after = (_prefixes(gitutil.tree(root, ref)) if added else {} for ref in (old_ref, new_ref))
+    for code, path, old_path, mode in changes:
         prev_path = old_path or path
+
+        clash = _case_clash(path, before, after) if code in "ARC" else None
+        if clash:
+            findings.append(Finding("human_gate", "name", path, f"solo se diferencia de {clash} en las mayúsculas: en macOS y Windows es el mismo nombre"))
 
         if "\\" in path and code != "D":
             findings.append(Finding("human_gate", "name", path, "barra invertida en el nombre: en Windows sería una carpeta y en Linux o macOS no"))

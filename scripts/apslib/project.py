@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -103,7 +105,14 @@ def _literal_folder(pattern: str) -> str:
     return re.split(r"/?[^/]*[*?]", pat, maxsplit=1)[0]
 
 
-def match_glob(rel_path: str, pattern: str) -> bool:
+def fold(path: str) -> str:
+    """El nombre tal como lo comparan macOS y Windows: AGENTS.md y agents.md son el mismo fichero."""
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
+
+
+def match_glob(rel_path: str, pattern: str, ignore_case: bool = False) -> bool:
+    if ignore_case:
+        rel_path, pattern = fold(rel_path), fold(pattern)
     # «\» separa carpetas en Windows, pero en Linux y macOS es un carácter más del nombre: vale cualquiera de las dos lecturas.
     regex = _glob_regex(pattern)
     for rel in {rel_path, rel_path.replace("\\", "/")}:
@@ -114,15 +123,37 @@ def match_glob(rel_path: str, pattern: str) -> bool:
     return False
 
 
-def match_any(rel_path: str, patterns: Iterable[str]) -> bool:
-    return any(match_glob(rel_path, p) for p in patterns)
+def match_any(rel_path: str, patterns: Iterable[str], ignore_case: bool = False) -> bool:
+    return any(match_glob(rel_path, p, ignore_case) for p in patterns)
 
 
 def is_secret_path(rel_path: str, secret_globs: Iterable[str]) -> bool:
-    name = rel_path.replace("\\", "/").rsplit("/", 1)[-1]
+    name = fold(rel_path).replace("\\", "/").rsplit("/", 1)[-1]
     if name.endswith((".example", ".sample", ".template")) or ".example." in name:
         return False
-    return match_any(rel_path, secret_globs)
+    return match_any(rel_path, secret_globs, ignore_case=True)
+
+
+def _exists(path) -> bool:
+    return os.path.lexists(path)
+
+
+def _same_file(a, b) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _name_on_disk(folder: Path, name: str) -> str:
+    """El nombre real de una entrada. Si el disco no distingue mayúsculas, existe aunque no salga así en el listado."""
+    if not _exists(folder / name):
+        return name
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return name
+    return name if name in names else next((n for n in names if fold(n) == fold(name)), name)
 
 
 # ---------------------------------------------------------------------------
@@ -259,6 +290,28 @@ class Project:
         except ValueError:
             return Path(path).as_posix()
 
+    def on_disk(self, rel_path: str) -> str:
+        """La misma ruta con el nombre que tiene en el disco.
+
+        En macOS y Windows, agents.md abre AGENTS.md. Sin esto, las reglas mirarían un nombre y el agente escribiría en otro fichero.
+        """
+        parts = rel_path.split("/")
+        if ".." in parts:
+            return rel_path
+        cur, real = self.root, []
+        for part in parts:
+            real.append(_name_on_disk(cur, part))
+            cur = cur / real[-1]
+        return "/".join(real)
+
+    def locate(self, path: Path) -> Optional[str]:
+        """Ruta relativa al proyecto, con su nombre en el disco. None si está fuera."""
+        p = Path(path).resolve()
+        for parent in (p, *p.parents):
+            if parent == self.root or (len(parent.parts) == len(self.root.parts) and _same_file(parent, self.root)):
+                return self.on_disk(p.relative_to(parent).as_posix())
+        return None
+
     def cfg(self, key: str):
         return self.config.get(key, DEFAULT_CONFIG.get(key))
 
@@ -280,22 +333,23 @@ class Project:
         return [p for p in paths if "template" not in p.name.lower()]
 
     def is_task_path(self, rel_path: str) -> bool:
-        if not rel_path.endswith(".json") or "template" in rel_path.rsplit("/", 1)[-1].lower():
+        rel_path = fold(rel_path)
+        if not rel_path.endswith(".json") or "template" in rel_path.rsplit("/", 1)[-1]:
             return False
         parent = rel_path.rsplit("/", 1)[0] if "/" in rel_path else ""
         if any(part.startswith("_") for part in rel_path.split("/")):
             return False
-        return any(match_glob(parent, d) and parent.count("/") == d.count("/") for d in self.cfg("task_dirs"))
+        return any(match_glob(parent, d, ignore_case=True) and parent.count("/") == d.count("/") for d in self.cfg("task_dirs"))
 
     def is_governed_doc(self, rel_path: str) -> bool:
-        return rel_path.endswith(".md") and match_any(rel_path, self.cfg("governed_docs"))
+        return fold(rel_path).endswith(".md") and match_any(rel_path, self.cfg("governed_docs"), ignore_case=True)
 
     def is_requirement_source(self, rel_path: str) -> bool:
-        return match_any(rel_path, self.cfg("requirement_sources")) and not any(part.startswith("_") for part in rel_path.split("/"))
+        return match_any(rel_path, self.cfg("requirement_sources"), ignore_case=True) and not any(part.startswith("_") for part in rel_path.split("/"))
 
     def is_governed(self, rel_path: str) -> bool:
         """Tareas, épicas, documentos y requisitos: un agente solo los cambia con las herramientas de edición."""
-        return (self.is_task_path(rel_path) or rel_path == EPICS_FILE or self.is_governed_doc(rel_path)
+        return (self.is_task_path(rel_path) or fold(rel_path) == fold(EPICS_FILE) or self.is_governed_doc(rel_path)
                 or self.is_requirement_source(rel_path))
 
     def is_read_by_system(self, rel_path: str) -> bool:
@@ -303,13 +357,15 @@ class Project:
         content = [EPICS_FILE, "specs/**", *self.cfg("governed_docs"), *self.cfg("task_dirs"), *self.cfg("requirement_sources")]
         folders = {_literal_folder(p) for p in [*CORE_PROTECTED, *(self.cfg("protected_paths") or [])]} - {""}
         folders |= {_literal_folder(p) for p in content}  # aquí "" cuenta: puede haber documentos en cualquier carpeta
+        rel_path, folders = fold(rel_path), {fold(f) for f in folders}
         return any(not f or f"{rel_path}/".startswith(f"{f}/") or f"{f}/".startswith(f"{rel_path}/") for f in folders)
 
     def is_test_path(self, rel_path: str) -> bool:
+        # Distingue mayúsculas: si no, «*Test.kt» coincidiría con Latest.kt.
         return match_any(rel_path, self.cfg("test_globs"))
 
     def is_protected(self, rel_path: str) -> bool:
-        return match_any(rel_path, list(CORE_PROTECTED) + list(self.cfg("protected_paths") or []))
+        return match_any(rel_path, list(CORE_PROTECTED) + list(self.cfg("protected_paths") or []), ignore_case=True)
 
     def is_secret(self, rel_path: str) -> bool:
         return is_secret_path(rel_path, self.cfg("secret_globs"))

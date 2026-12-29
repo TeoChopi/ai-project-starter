@@ -202,3 +202,10 @@
 - Elegido: no cuentan la ficha de la tarea, `evidence/<TASK-ID>/`, `PROGRESS.md` ni `DECISIONS.md`. Todo lo demás sí, tests incluidos.
 - Descartado: contarlos y subir los límites (el número dejaría de decir cuánto código cambia); comprobarlo en la puerta (hoy es una regla de trabajo del agente, y `allowed_scope` lo revisan `code-reviewer` y la persona).
 - Tipo: Propuesta.
+
+### D-035 — Las reglas usan el nombre real del fichero en el disco (2026-12-29)
+- Contexto: en macOS y Windows, `agents.md` abre `AGENTS.md`. Las reglas comparaban el nombre escrito, así que cambiar las mayúsculas se saltaba el hook (AUD-009). Comprobado en un Mac.
+- Elegido: el hook busca cómo se llama el fichero en el disco y aplica las reglas a ese nombre. Las rutas protegidas, los secretos, las tareas y los documentos se comparan además sin distinguir mayúsculas, porque pueden no existir aún. La puerta avisa si un fichero nuevo solo se diferencia de otro en las mayúsculas.
+- Coste: en Linux, una carpeta `Scripts/` del producto cuenta como `scripts/` y pide aprobación.
+- Descartado: ignorar las mayúsculas también en los patrones de test y en `locked_paths` (`*Test.kt` coincidiría con `Latest.kt`); usar `lower()` (macOS también iguala letras como «ſ» y «s»).
+- Tipo: Propuesta.

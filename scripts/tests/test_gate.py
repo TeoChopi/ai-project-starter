@@ -968,6 +968,54 @@ class HiddenByGitTest(unittest.TestCase):
         self.p.git("mv", "src/a.test.js", "src\\a.test.js")
         self.assertIn(("human_gate", "name", "src\\a.test.js"), self.found())
 
+    def add_blob(self, rel, text="x\n"):
+        """Añade el fichero solo a git: en un Mac, escribirlo en la carpeta pisaría al que ya está."""
+        oid = subprocess.run(["git", "-C", str(self.p.dir), "hash-object", "-w", "--stdin"], input=text, capture_output=True, text=True, check=True).stdout.strip()
+        self.p.git("update-index", "--add", "--cacheinfo", f"100644,{oid},{rel}")
+
+    def test_a_name_that_only_differs_in_case(self):
+        """Al bajar la rama en un Mac, agents.md pisaría a AGENTS.md y Tests/x caería dentro de tests/."""
+        self.p.write("AGENTS.md", "# Reglas\n")
+        self.p.write("tests/acceptance/calendar.feature", "x\n")
+        self.start()
+        for rel in ("agents.md", "Src/a.test.js", "src/A.test.js", "Tests/acceptance/conftest.py", "tests/acceptance/CALENDAR.feature"):
+            with self.subTest(rel):
+                self.add_blob(rel)
+                self.assertIn(("human_gate", "name", rel), self.found(add=False))
+                self.p.git("reset", "-q", "--hard", "base")
+
+    def test_protected_files_with_other_case(self):
+        for rel in ("agents.md", ".Claude/settings.json", "Scripts/apslib/gate.py"):
+            with self.subTest(rel):
+                self.add_blob(rel)
+                self.assertIn(("human_gate", "protected", rel), self.found(add=False))
+                self.p.git("reset", "-q", "--hard", "base")
+
+    def test_changing_only_the_case_of_a_name_is_not_a_clash(self):
+        self.p.write("src/vista.kt", "class Vista\n" * 5)
+        self.p.write("src/nuevo.kt", "class Nuevo\n")
+        self.start()
+        self.p.git("mv", "src/vista.kt", "src/Vista.kt")
+        self.p.write("src/otro.kt", "class Otro\n")
+        self.assertEqual(self.found(), [])
+
+    def test_a_clash_that_was_already_there_is_not_reported_again(self):
+        self.add_blob("src/A.test.js")
+        self.p.git("commit", "-qm", "ya estaban los dos")
+        self.p.git("switch", "-q", "-C", "base")
+        self.p.git("switch", "-q", "-C", "feature")
+        self.add_blob("src/A.test.js", "y\n")
+        self.add_blob("src/b.js")
+        self.assertEqual(self.found(add=False), [])
+
+    def test_a_folder_that_already_clashed_admits_new_files(self):
+        self.add_blob("Src/a.js")
+        self.p.git("commit", "-qm", "ya estaban las dos carpetas")
+        self.p.git("switch", "-q", "-C", "base")
+        self.p.git("switch", "-q", "-C", "feature")
+        self.add_blob("Src/b.js")
+        self.assertEqual(self.found(add=False), [])
+
 
 if __name__ == "__main__":
     unittest.main()

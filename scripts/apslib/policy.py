@@ -56,13 +56,7 @@ def maintenance(env: Optional[dict] = None) -> bool:
 # Ficheros (Edit / Write / MultiEdit / NotebookEdit)
 # ---------------------------------------------------------------------------
 def _rel(project: Project, file_path: str) -> Optional[str]:
-    p = Path(file_path)
-    if not p.is_absolute():
-        p = project.root / p
-    try:
-        return p.resolve().relative_to(project.root).as_posix()
-    except ValueError:
-        return None
+    return project.locate(project.root / file_path)
 
 
 def _apply_edit(old: str, old_s: str, new_s: str, replace_all: bool) -> Optional[str]:
@@ -364,11 +358,8 @@ def _norm_rel(project: Project, token: str) -> Optional[str]:
     token = token.replace("$CLAUDE_PROJECT_DIR/", "").replace("${CLAUDE_PROJECT_DIR}/", "")
     p = Path(os.path.expanduser(token))
     if p.is_absolute():
-        try:
-            return p.resolve().relative_to(project.root).as_posix()
-        except ValueError:
-            return None
-    return os.path.normpath(token).replace("\\", "/")
+        return project.locate(p)
+    return project.on_disk(os.path.normpath(token).replace("\\", "/"))
 
 
 def _word_paths(project: Project, token: str) -> List[str]:
@@ -404,7 +395,7 @@ def _diff_paths(project: Project, diff_file: str) -> List[str]:
 
 def _write_targets(project: Project, toks: List[str], command: str) -> List[str]:
     """Ficheros que un segmento de shell escribe, mueve o borra (best effort)."""
-    prog = os.path.basename(toks[0])
+    prog = os.path.basename(toks[0]).lower()  # en un Mac, RM también ejecuta rm
     args = [a for a in toks[1:] if not a.startswith("-")]
     if prog in {"cp", "install", "ln"}:
         return args[-1:] if len(args) >= 2 else []
@@ -440,7 +431,7 @@ def _on_protected_branch(project: Project) -> bool:
 def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> Optional[Decision]:
     cmd = command or ""
     for rx, why in DENY_PATTERNS:
-        if rx.search(cmd):
+        if re.search(rx.pattern, cmd, re.I):  # en un Mac, APS.py y GH ejecutan aps.py y gh
             return Decision("deny", f"{why} {HUMAN_HINT}")
 
     if re.search(r"\bgit\s+commit\b", cmd) and _on_protected_branch(project):
@@ -466,7 +457,8 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> O
     targets: List[Tuple[str, str]] = []
     for toks in segs:
         for t in _write_targets(project, toks, cmd):
-            targets.append((os.path.basename(toks[0]) + (" " + toks[1] if toks[0] == "git" and len(toks) > 1 else ""), t))
+            prog = os.path.basename(toks[0]).lower()
+            targets.append((prog + (" " + toks[1] if prog == "git" and len(toks) > 1 else ""), t))
     for t in _redirect_targets(cmd):
         targets.append((">", t))
     for prog, raw in targets:
@@ -494,7 +486,7 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> O
 
 
     for rx, why in ASK_PATTERNS:
-        if rx.search(cmd):
+        if re.search(rx.pattern, cmd, re.I):
             return Decision("ask", why)
     return None
 
