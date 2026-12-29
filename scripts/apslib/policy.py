@@ -27,6 +27,7 @@ from .project import (
     repeated_json_keys,
 )
 from .scope import DRAFT_STATUSES, changed_fields, changed_since_approval, is_approved, locked_paths, locked_patterns, ready_approval
+from .transitions import commit_first
 
 MAINTENANCE_ENV = "APS_MAINTENANCE"
 HUMAN_HINT = "Es una decisión humana: detente, explica qué necesitas y deja que una persona lo haga."
@@ -212,6 +213,9 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
         return Decision("deny", f"{tid} no puede pasar a '{new_status}': nadie ha aprobado su alcance. Una persona lo aprueba con `aps.py approve {tid}`.")
     if new_status != old_status and new_status in ACTIVE_STATUSES and changed_since_approval(new):
         return Decision("deny", f"El alcance de {tid} no es el que se aprobó, así que no puede pasar a '{new_status}'. Déjala como está y explica el cambio: una persona la aprueba otra vez con `aps.py approve {tid}`.")
+    skip = commit_first(project.root, rel, old_status, new_status) if new_status != old_status else None
+    if skip:
+        return Decision("deny", f"{tid} no puede pasar a '{new_status}': {skip}. La puerta de CI lee los estados commit a commit.")
     return _lint_task_text(new)
 
 

@@ -120,7 +120,7 @@
 ### D-023 — La puerta valida los estados commit a commit (2026-12-18)
 - Elegido: reconstruir la secuencia de estados de cada tarea con los commits de la PR y validar cada paso.
 - Descartado: comparar solo base y final (rechazaba cualquier PR de tarea completa) y aceptar cualquier estado alcanzable (casi todo es alcanzable vía `blocked`, así que no detectaría nada).
-- Tipo: Propuesta.
+- Tipo: Propuesta. Sustituida en parte por D-030: qué pasa cuando un paso no es válido.
 
 ### D-024 — `doctor` y `github` con `gh` (2026-12-18)
 - Elegido: usar la sesión de `gh` de la persona; `github` muestra el plan y solo cambia algo con `--apply`.
@@ -154,7 +154,7 @@
 - Contexto: la puerta decide por la ruta y el contenido de cada fichero. Un enlace o un submódulo pone en esa ruta un contenido que no ve.
 - Elegido: avisar de un enlace simbólico nuevo o cambiado donde el sistema lee (documentos, tareas, specs, tests y rutas protegidas), y de cualquier submódulo nuevo o que cambia de versión, esté donde esté. `.gitattributes` y `.gitmodules` pasan a ser rutas protegidas.
 - Descartado: seguir el destino de los enlaces (un segundo camino que mantener, para algo que casi nunca hace falta) y avisar también de los enlaces en el código (ruido sin beneficio).
-- Tipo: Propuesta.
+- Tipo: Confirmada por Teo al aprobar la PR #17 (2026-12-29).
 
 ### D-029 — Cerrar las vías conocidas para poner en verde un check con un fichero sin proteger (2026-12-28)
 - Contexto: un `unittest.py` en la raíz de la PR sustituía a los tests del sistema y dejaba `validate` en verde. Un comentario `gitleaks:allow`, un `.gitleaksignore`, un byte nulo o el propio commit de fusión escondían un secreto a `secrets`. Con «Rebase and merge», `main` puede no quedar como la analizó la puerta.
@@ -162,4 +162,11 @@
 - Coste: una falsa alarma de secretos ya no se resuelve con un comentario; hay que añadir la excepción en `.gitleaks.toml`, que pide aprobación. Un proyecto que ya tenga esos comentarios verá `secrets` en rojo al actualizar.
 - Descartado: ejecutar los tests del sistema con el código de la rama base (dejaría de probar los cambios que haces en el propio sistema); `PYTHONSAFEPATH` en todo el workflow (rompería un job con `python -m pytest` que añada el proyecto); reconocer los tests por llevar «test» en el nombre (avisaba al migrar a TypeScript y no veía `test_a.py` → `latest_a.py`).
 - Límite: el workflow y `scripts/` salen de la PR; los protege la aprobación, no el check. Y `secrets` no ve lo que gitleaks excluye por defecto (`package-lock.json`, `node_modules/`…) ni ficheros UTF-16.
-- Tipo: Propuesta.
+- Tipo: Confirmada por Teo al aprobar la PR #18 (2026-12-29).
+
+### D-030 — Un salto entre estados de trabajo se puede aprobar (2026-12-29)
+- Contexto: con D-023, cualquier salto dejaba la PR inválida y ni la etiqueta ni otro commit lo arreglaban. Bastaba con que el agente cambiara dos veces de estado en el mismo commit.
+- Elegido: solo es inválido el salto que evita una aprobación humana: llegar a `done` sin `human_review`, o trabajar en una tarea cuyo alcance no ha aprobado nadie. El resto pide la etiqueta y dice que falta un estado. El hook compara con el último commit y evita el salto antes de que llegue a la PR. Agentes y skills hacen un commit por estado.
+- Descartado: que el salto pase sin aviso (el historial de la tarea dejaría de ser fiable y nadie lo sabría); permitirlo también cuando evita `ready` o `human_review` (la etiqueta es una sola para toda la PR, y se perdería la aprobación del alcance).
+- Consecuencia: un salto inválido solo se arregla con una rama nueva. La guía explica cómo.
+- Tipo: Confirmada por Teo (2026-12-28).

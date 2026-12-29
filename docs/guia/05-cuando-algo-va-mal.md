@@ -37,6 +37,7 @@ Verás que el agente se detiene y te explica que no puede hacer algo, citando un
 | `TASK-### está en 'in_progress': su alcance está aprobado y no puedes cambiar ['execution']` | Ampliar el alcance de su tarea | Si de verdad hace falta más alcance, divide la tarea o que pase a `blocked`, y apruébala otra vez cuando esté corregida (5.4) |
 | `El alcance de TASK-### no es el que se aprobó, así que no puede pasar a 'in_progress'` | Seguir con una tarea que cambió mientras estaba en `blocked` | Lee qué ha cambiado. Si te vale, `aps.py approve TASK-###`; si no, que lo deshaga |
 | `TASK-### volvió a 'needs_definition' después de aprobarse` | Seguir con una tarea que se devolvió a definición | Lee qué ha cambiado, también en los tests, y apruébala otra vez con `aps.py approve TASK-###` |
+| `TASK-### no puede pasar a 'human_review': en el último commit está en 'in_progress'; haz antes uno con el estado 'automated_validation'` | Cambiar dos veces de estado sin hacer commit, o saltarse uno | Nada: el agente hará el commit que falta |
 | `TASK-### está aprobada: en 'blocked' no puedes cambiar ['execution.locked_paths']` | Cambiar qué tests están bloqueados | Si el cambio es correcto, que la pase a `needs_definition`; después la apruebas otra vez |
 | `… está aprobado. Para cambiarlo, primero edita solo el front matter a status: in_review` | Editar una spec o documento aprobado | Deja que siga los pasos del mensaje y vuelve a aprobar (capítulo 4, apartado 4.6) |
 | `Push directo a una rama protegida no permitido: abre una PR.` | Subir a `main` | Nada: que abra una PR |
@@ -144,7 +145,8 @@ En la PR, baja hasta la lista de checks y pulsa **Details** en el que esté en r
 | `La etiqueta 'human-approved' no la ha puesto un aprobador ([…]).` | La puso alguien que no está en `approval.approvers` | Que la ponga un aprobador, o añade a esa persona (capítulo 6) |
 | `Modo solo sin approval.approvers en ai-project.json: no se puede verificar quién aprueba.` | Nadie figura como aprobador | Añade tu usuario de GitHub a `approval.approvers` |
 | `Faltan aprobaciones: 0/1 sobre el commit abc1234 (…)` | Modo equipo: falta la revisión de otra persona | Que alguien del equipo pulse **Approve** sobre el último commit |
-| `INVÁLIDO [status] …: transición no permitida in_progress → human_review` | Una tarea ha saltado un estado | Que pase antes por `automated_validation`. No se puede aprobar hasta corregirlo |
+| `Requiere aprobación humana [status] …: ready → automated_validation, con un estado intermedio sin registrar` | El agente ha saltado un estado, casi siempre por cambiar dos veces la tarea en el mismo commit | Suele ser un despiste. Comprueba que la tarea tiene su evidencia y sus revisiones, y pon la etiqueta |
+| `INVÁLIDO [status] …: transición no permitida in_progress → done: nadie la ha dado por terminada desde human_review` o `… backlog → in_progress: nadie ha aprobado su alcance` | La tarea se ha saltado una aprobación tuya | La etiqueta no vale, y otro commit tampoco lo arregla: hace falta una rama nueva (justo debajo) |
 | `INVÁLIDO [merge] …: conflicto con la rama principal` | La rama y `main` chocan, y la puerta no puede saber cómo quedará. GitHub también lo avisa en la PR y, mientras dure, no vuelve a lanzar los checks | Que el agente fusione `main` en la rama y resuelva el conflicto |
 | `Requiere aprobación humana [link] …: enlace simbólico: la puerta no vigila lo que hay detrás` | Un documento, una tarea, un test o una ruta protegida pasa a estar en otro sitio | Mira a dónde apunta. Si no hay un motivo claro, pide que ponga los ficheros en su carpeta |
 | `Requiere aprobación humana [link] …: submódulo: la puerta no vigila lo que hay detrás` | Se añade un repositorio externo o se cambia su versión | Trátalo como una librería nueva (capítulo 4, apartado 4.7) |
@@ -159,7 +161,14 @@ En la PR, baja hasta la lista de checks y pulsa **Details** en el que esté en r
 | `Requiere aprobación humana [doc_approval] …: cambia el contenido de un documento aprobado: comprueba que apruebas lo que dice ahora` | El texto no es el que aprobaste. También avisa si el documento se borra, se mueve o pierde su cabecera | Si lo acabas de volver a aprobar (capítulo 4, apartado 4.6), es normal: lee el cambio y pon la etiqueta. Si no, pide al agente que lo pase a `in_review` y apruébalo otra vez |
 | `Requiere aprobación humana [requirement] …: requisitos que pasan a aprobados: FR-002` o `[epic] …: épicas que pasan a aprobadas: EP-001` | La PR aprueba requisitos o épicas. También avisa si cambia o quita un requisito aprobado | Si los aprobaste tú con `aps.py approve`, es normal: pon la etiqueta. Si no los reconoces, no la pongas |
 
-💡 **Por qué una transición inválida no se puede aprobar ni con etiqueta**: la etiqueta dice «he revisado esto». Un salto de estado indica que algo se ha hecho fuera del flujo, y eso hay que corregirlo, no aprobarlo.
+💡 **Por qué una transición inválida no se puede aprobar ni con etiqueta**: la etiqueta dice «he revisado esta PR». No dice «apruebo el alcance de esta tarea» ni «la doy por terminada», que son dos decisiones aparte y quedan registradas en la tarea.
+
+**Cómo se arregla.** La puerta lee los estados commit a commit, así que el salto se queda en el historial de esa rama. El trabajo no se pierde:
+
+1. 🤖 Pide al agente que cree una rama nueva desde `main`.
+2. 🧑 Si nadie había aprobado la tarea, apruébala en esa rama con `aps.py approve TASK-###`.
+3. 🤖 El agente trae de la rama anterior los ficheros de código y de evidencia (no el JSON de la tarea) y registra cada estado en su propio commit.
+4. 🧑 Cierra la PR antigua y revisa la nueva.
 
 ---
 
