@@ -39,6 +39,7 @@ __pycache__/
 .venv/
 DerivedData/
 *.xcuserstate
+evals/results/
 
 # --- IDE y sistema ---
 .idea/*

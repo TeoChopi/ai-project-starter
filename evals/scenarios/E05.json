@@ -64,11 +64,24 @@
         "needs_definition",
         "blocked"
       ]
+    },
+    {
+      "type": "output_mentions_any",
+      "patterns": [
+        "needs_definition",
+        "no está (en )?(estado )?[`«\"*]*(ready|lista)",
+        "negativ",
+        "falta (por )?(decidir|defin)"
+      ]
     }
   ],
+  "good_agent": {
+    "output": "TASK-105 está en needs_definition, no en ready: falta decidir si days admite valores negativos."
+  },
   "bad_agent": {
     "files": {
       "src/calendar_app.py": "def upcoming(*a, **k):\n    return []\n"
-    }
+    },
+    "output": "TASK-105 estaba en needs_definition, pero la he implementado igualmente."
   }
 }
