@@ -174,6 +174,21 @@ class FilePolicyTest(unittest.TestCase):
         self.assertDeny(self.edit("docs/02-product/prd.md", "Alcance A", "Alcance B"), "in_review")
         self.assertIsNone(self.edit("docs/02-product/prd.md", "status: approved", "status: in_review"))
 
+    def test_approved_doc_cannot_lose_its_status(self):
+        """Sin status deja de contar como aprobado, y con él desaparecería la regla que impide cambiarlo."""
+        rel, header = "docs/02-product/prd.md", "---\nstatus: approved\napproved_by: teo\napproved_at: 2026-12-01\n---\n"
+        self.p.write(rel, header + "# PRD\nAlcance A\n")
+        for name, new in (("sin cabecera", "# PRD\nAlcance B\n"), ("vacío", ""), ("sin status", "---\nversion: 2\n---\n# PRD\nAlcance B\n"),
+                          ("status desconocido", "---\nstatus: listo\n---\n# PRD\n")):
+            with self.subTest(name):
+                self.assertDeny(self.write(rel, new), "in_review")
+        self.assertDeny(self.edit(rel, header, ""), "in_review")
+        self.assertIsNone(self.write(rel, "---\nstatus: superseded\nsuperseded_by: prd-2.md\n---\n# PRD\nAlcance A\n"))
+
+    def test_doc_that_was_not_approved_can_drop_its_header(self):
+        self.p.write("docs/02-product/prd.md", "---\nstatus: draft\n---\n# PRD\n")
+        self.assertIsNone(self.write("docs/02-product/prd.md", "# PRD\n"))
+
     # tests
     def test_skip_markers_blocked(self):
         self.p.write("app/src/test/FooTest.kt", "class FooTest { @Test fun a() {} }")
