@@ -261,6 +261,8 @@ def _decide_doc_edit(rel: str, old_text: Optional[str], new_text: str) -> Option
     for key in ("approved_by", "approved_at", "approval_ref"):
         if new_f.get(key, "") != old_f.get(key, "") and new_f.get(key):
             return Decision("deny", f"{key} en {rel} solo lo escribe la persona que aprueba.")
+    if old_f.get("status") == "approved" and new_f.get("status") not in {"approved", "draft", "in_review", "superseded"}:
+        return Decision("deny", f"{rel} está aprobado y el cambio le quita su status. Para cambiarlo, primero edita solo el front matter a status: in_review; volverá a necesitar aprobación.")
     if old_f.get("status") == "approved" and new_f.get("status") == "approved" and (old_text or "") != new_text:
         return Decision("deny", f"{rel} está aprobado. Para cambiarlo, primero edita solo el front matter a status: in_review (y vacía approved_by/approved_at), anota el motivo en DECISIONS.md y luego haz el cambio; volverá a necesitar aprobación.")
     return None
