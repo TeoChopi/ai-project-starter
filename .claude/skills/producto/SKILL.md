@@ -9,4 +9,4 @@ argument-hint: "[foco opcional]"
 2. Los requisitos funcionales de cada funcionalidad irán en su spec (`/especificar`); aquí solo los transversales.
 3. Revisa su resultado con ojo crítico: ¿hay NFR sin umbral?, ¿alcance sin exclusiones?, ¿propuestas presentadas como hechos?
 4. Ejecuta `python3 scripts/aps.py validate`.
-5. Entrega a la persona: resumen ejecutivo, MVP propuesto, riesgos y preguntas bloqueantes. Haz commit, sube la rama (te pedirá permiso) y abre una PR en borrador (`gh pr create --draft`). Pídele que revise y, si está de acuerdo, apruebe en esa rama con `python3 scripts/aps.py approve docs/02-product/prd.md EP-###` y fusione la PR antes de `/diseno` o `/arquitectura`. Tú no apruebas nada.
+5. Entrega a la persona: resumen ejecutivo, MVP propuesto, riesgos y preguntas bloqueantes. Haz commit, sube la rama (te pedirá permiso) y abre una PR en borrador (`gh pr create --draft --fill`). Pídele que revise y, si está de acuerdo, apruebe en esa rama con `python3 scripts/aps.py approve docs/02-product/prd.md EP-###` y fusione la PR antes de `/diseno` o `/arquitectura`. Tú no apruebas nada.

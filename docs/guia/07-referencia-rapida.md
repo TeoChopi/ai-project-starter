@@ -39,8 +39,8 @@ flowchart TD
 | `/planificar` | Con la spec aprobada | `plan.md`: diseño técnico y pruebas por criterio | Apruebas el plan |
 | `/desglosar` | Con el plan aprobado | Tareas JSON en `backlog`, tests primero | Pasas cada tarea a `ready` |
 | `/refinar TASK-###` | Antes de pasar una tarea a `ready` | Lista de problemas y redacción mejorada | Decides si pasa a `ready` |
-| `/implementar TASK-###` | Con la tarea en `ready` | Código, tests y evidencia; tarea en `automated_validation` | — |
-| `/revisar TASK-###` | Tras implementar | Veredictos de los revisores; tarea en `human_review` y PR | Revisas la PR, marcas `done` y fusionas |
+| `/implementar TASK-###` | Con la tarea en `ready` | Código, tests y evidencia; tarea en `automated_validation` y PR en borrador | — |
+| `/revisar TASK-###` | Tras implementar | Veredictos de los revisores; tarea en `human_review` y PR lista para revisar | Revisas la PR, marcas `done` y fusionas |
 | `/explorar <pregunta>` | Ante una duda técnica o de producto | Informe en una rama `spike/…` (su código no se fusiona) | Decides qué hacer con la recomendación |
 | `/traspaso` | **Siempre** antes de cerrar | `PROGRESS.md` y `DECISIONS.md` al día, commit | Compruebas **Ahora** |
 | `/preparar-release <versión> <entorno>` | Antes de publicar | Veredicto `READY` / `NOT_READY` y notas de versión | Publicas tú |
