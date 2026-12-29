@@ -137,6 +137,8 @@ En la PR, baja hasta la lista de checks y pulsa **Details** en el que esté en r
 
 ⚠️ **¿Los checks salen en rojo pero GitHub te deja fusionar igualmente?** Entonces la rama principal no está protegida. Ejecuta `python3 scripts/aps.py doctor`: si dice `Repositorio privado con GitHub Free`, tu cuenta no permite proteger ramas en repositorios privados (hazlo público o usa un plan de pago); si no, `python3 scripts/aps.py github --apply` crea la protección.
 
+⚠️ **¿Dice `Esta PR va contra otra rama, así que este resultado no vale`?** La PR no va a la rama principal. Los checks se ejecutan igual, para que veas si algo falla, pero terminan en rojo a propósito. Cambia el destino de la PR (**Edit**, junto al título) y se repetirán solos.
+
 `product` y `aps verify` terminan siempre con una de estas líneas:
 
 | Resultado | Qué significa | Qué haces |

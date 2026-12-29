@@ -178,7 +178,7 @@ class ProductWorkflowTest(unittest.TestCase):
         self.assertRegex(self.TEXT, r"(?m)^  product:$")
         self.assertRegex(self.TEXT, r"(?m)^        run: python3 scripts/aps\.py verify$")
         self.assertRegex(self.TEXT, r"(?m)^    types: \[opened, synchronize, reopened, edited\]$", "cambiar la rama de destino repite el check")
-        self.assertNotRegex(self.TEXT, r"(?m)^ +if:", "un job omitido cuenta como correcto")
+        self.assertNotRegex(self.TEXT, r"(?m)^    if:", "un job omitido cuenta como correcto")
 
     def test_least_privilege_and_pinned_actions(self):
         self.assertRegex(self.TEXT, r"(?m)^permissions:\n  contents: read$")

@@ -56,6 +56,13 @@ jobs:
           name: backlog-y-trazabilidad
           path: build/
           retention-days: 14
+      - name: Solo cuentan las PR contra la rama principal
+        if: github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch
+        run: |
+          # Lo anterior se ha ejecutado con los ficheros de la rama de destino, y GitHub guarda el resultado en el
+          # commit: en verde aquí, podría tapar un rojo de la PR que va a la rama principal.
+          echo "::error::Esta PR va contra otra rama, así que este resultado no vale. Cambia su destino a la rama principal y se repetirá."
+          exit 1
 
   secrets:
     if: github.event_name != 'pull_request_review'
@@ -78,6 +85,13 @@ jobs:
           # Las excepciones van en .gitleaks.toml, que pide aprobación; un comentario `gitleaks:allow` en el código, no.
           # --log-opts: sin -m no mira lo que añade un commit de fusión; sin --text, un fichero que git crea binario.
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 --ignore-gitleaks-allow --log-opts="--full-history --all --text -m" .
+      - name: Solo cuentan las PR contra la rama principal
+        if: github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch
+        run: |
+          # Lo anterior se ha ejecutado con los ficheros de la rama de destino, y GitHub guarda el resultado en el
+          # commit: en verde aquí, podría tapar un rojo de la PR que va a la rama principal.
+          echo "::error::Esta PR va contra otra rama, así que este resultado no vale. Cambia su destino a la rama principal y se repetirá."
+          exit 1
 
   approval-gate:
     if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
@@ -133,3 +147,10 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
+      - name: Solo cuentan las PR contra la rama principal
+        if: github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch
+        run: |
+          # Lo anterior se ha ejecutado con los ficheros de la rama de destino, y GitHub guarda el resultado en el
+          # commit: en verde aquí, podría tapar un rojo de la PR que va a la rama principal.
+          echo "::error::Esta PR va contra otra rama, así que este resultado no vale. Cambia su destino a la rama principal y se repetirá."
+          exit 1
