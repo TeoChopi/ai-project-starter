@@ -208,4 +208,4 @@
 - Elegido: el hook busca cómo se llama el fichero en el disco y aplica las reglas a ese nombre. Las rutas protegidas, los secretos, las tareas y los documentos se comparan además sin distinguir mayúsculas, porque pueden no existir aún. La puerta avisa si un fichero nuevo solo se diferencia de otro en las mayúsculas, y si una tarea o un documento queda con un nombre que en Linux el sistema no encuentra.
 - Coste: en Linux, una carpeta `Scripts/` del producto cuenta como `scripts/` y pide aprobación. Un fichero como `LoginCredentials.json` coincide ahora con `*credentials*.json`: si no es un secreto, una persona ajusta `secret_globs`.
 - Descartado: ignorar las mayúsculas también en los patrones de test y en `locked_paths` (`*Test.kt` coincidiría con `Latest.kt`); usar `lower()` (macOS también iguala letras como «ſ» y «s»).
-- Tipo: Confirmada por Teo al aprobar la PR #31 (2026-12-29).
+- Tipo: Propuesta.
