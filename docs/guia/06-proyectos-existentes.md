@@ -246,7 +246,7 @@ Abre la PR. Como toca guardarraíles (`scripts/`, `AGENTS.md`…), `approval-gat
 
 **Si vienes de la 2.2.0 o anterior**, la actualización trae `.github/workflows/product.yml`, que compila y prueba tu producto en cada PR. Sigue este orden:
 
-1. En esta misma PR, comprueba que `verify.commands` tiene tus comandos, con los tests en el último, y prepara en `product.yml` lo que necesiten (capítulo 2, paso 7). Desde ahora ese fichero es tuyo: Copier no lo vuelve a tocar. Si `verify.commands` está vacío y ya tienes tareas terminadas, `product` sale en rojo.
+1. En esta misma PR, comprueba que `verify.commands` tiene tus comandos. Los tests van en el último, y compilar y lint, en otro aparte: el ejemplo antiguo de la guía lo juntaba todo. Prepara también en `product.yml` lo que necesiten (capítulo 2, paso 7). Desde ahora ese fichero es tuyo: Copier no lo vuelve a tocar. Si `verify.commands` está vacío y ya tienes tareas terminadas, `product` sale en rojo.
    - ¿Tienes tests en rojo esperando su implementación? La tarea que debe hacerlos pasar tiene que citar la de tests en `dependency_ids`.
 2. Fusiona la PR.
 3. Ejecuta `python3 scripts/aps.py github --apply`, para que `main` exija también el check `product`.

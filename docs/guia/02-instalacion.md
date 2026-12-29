@@ -319,7 +319,16 @@ pre-commit installed at .git/hooks/pre-commit
 }
 ```
 
-Ese ejemplo es para Android; pon los comandos de tu proyecto. **Los tests, siempre en el último comando:** es el único que puede fallar cuando una tarea escribe los tests antes que el código ([tutorial](03-tutorial.md), paso 8). `timeout_seconds` es el máximo de cada comando: súbelo si tu primera compilación tarda más de 15 minutos.
+Ese ejemplo es para Android; pon los comandos de tu proyecto. **Los tests, siempre en el último comando:** es el único que puede fallar cuando una tarea escribe los tests antes que el código ([tutorial](03-tutorial.md), paso 8).
+
+Si otra herramienta también mira los tests, como la comprobación de tipos de TypeScript o de Python, fallará con ellos. Únela al último comando con `&&`:
+
+| Proyecto | `commands` |
+|---|---|
+| Web con TypeScript | `["npm run lint", "npm run typecheck && npm test"]` |
+| Python con tipos | `["ruff check .", "mypy . && pytest"]` |
+
+`timeout_seconds` es el máximo de cada comando: súbelo si tu primera compilación tarda más de 15 minutos.
 
 Si tus comandos necesitan instalar algo (un JDK, Node…), prepáralo en `.github/workflows/product.yml`. Trae los dos ejemplos comentados: quita las almohadillas del tuyo y pon tu versión.
 
