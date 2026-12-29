@@ -308,6 +308,26 @@ class MainTest(unittest.TestCase):
         code, _, _ = self.decide("dismissed", FakeGitHub(reviews=[review("DISMISSED")]), cfg=TEAM)
         self.assertEqual(code, 1)
 
+    def test_a_comment_does_not_withdraw_an_approval(self):
+        for state in ("COMMENTED", "PENDING"):
+            with self.subTest(state):
+                code, out, _ = self.decide("submitted", FakeGitHub(reviews=[review(), review(state)]), cfg=TEAM)
+                self.assertEqual(code, 0, out)
+
+    def test_a_later_decision_replaces_the_approval(self):
+        for state in ("CHANGES_REQUESTED", "DISMISSED"):
+            with self.subTest(state):
+                code, _, _ = self.decide("submitted", FakeGitHub(reviews=[review(), review(state), review("COMMENTED")]), cfg=TEAM)
+                self.assertEqual(code, 1)
+
+    def test_a_comment_alone_is_not_an_approval(self):
+        code, _, _ = self.decide("submitted", FakeGitHub(reviews=[review("COMMENTED")]), cfg=TEAM)
+        self.assertEqual(code, 1)
+
+    def test_approving_again_after_asking_for_changes_counts(self):
+        code, out, _ = self.decide("submitted", FakeGitHub(reviews=[review("CHANGES_REQUESTED"), review(), review("COMMENTED")]), cfg=TEAM)
+        self.assertEqual(code, 0, out)
+
     def test_label_is_not_enough_in_team_mode(self):
         code, _, _ = self.decide("labeled", FakeGitHub(events=[labeled("ana")]), labels=[LABEL], cfg=TEAM)
         self.assertEqual(code, 1)

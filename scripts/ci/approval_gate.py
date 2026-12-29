@@ -21,6 +21,10 @@ from typing import List, Optional, Tuple
 API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
 
+# Un comentario posterior no cambia lo que esa persona decidió.
+DECISIONS = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
+
+
 def evaluate(findings: List[dict], cfg: dict, *, author: str, head_sha: str, reviews: List[dict],
              labels: List[str], label_events: List[dict], head_committed_at: str = "") -> Tuple[bool, List[str]]:
     msgs: List[str] = []
@@ -44,7 +48,7 @@ def evaluate(findings: List[dict], cfg: dict, *, author: str, head_sha: str, rev
         latest = {}
         for r in reviews:
             user = (r.get("user") or {})
-            if user.get("type") != "User":
+            if user.get("type") != "User" or r.get("state") not in DECISIONS:
                 continue
             latest[user.get("login", "").lower()] = r
         ok_users = [u for u, r in latest.items()
