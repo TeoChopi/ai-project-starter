@@ -306,7 +306,6 @@ DENY_PATTERNS = [
     (re.compile(r"\bgh\s+pr\s+(merge|review)\b"), "Aprobar o fusionar PR es una acción humana."),
     (re.compile(r"\bgh\s+(pr|issue)\s+edit\b[^;&|\n]*--(add|remove)-label"), "Las etiquetas de aprobación las pone una persona."),
     (re.compile(r"\bgh\s+label\b"), "Gestionar etiquetas es una acción humana."),
-    (re.compile(r"\bgit\s+(diff|log|show)\b[^;&|\n]*\s--output[=\s]"), "`--output` escribe en un fichero desde un comando de lectura."),
     (re.compile(r"\bgh\s+api\b[^;&|\n]*(/reviews|/labels|/merge|/protection|/rulesets|/collaborators)"), "Esa llamada a la API cambia aprobaciones, etiquetas o protección de ramas."),
     (re.compile(r"\b(curl|wget)\b[^;|\n]*\bapi\.github\.com[^;|\n]*(/reviews|/labels|/merge|/protection|/rulesets|/collaborators)"), "Esa llamada a la API cambia aprobaciones, etiquetas o protección de ramas."),
     (re.compile(r"\b(gh\s+api|curl|wget)\b.*\bgraphql\b.*\b(\w*Labels\w*|mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|(add|submit)PullRequestReview|\w+(BranchProtectionRule|RepositoryRuleset))\b", re.S), "Esa llamada a la API cambia aprobaciones, etiquetas o protección de ramas."),
@@ -526,7 +525,9 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None, cwd:
         if any(rx.search(text) for text in texts):
             return Decision("deny", f"{why} {HUMAN_HINT}")
     for cmd in cmds:
-        args = shell.gh_args(cmd.words) if cmd.prog == "gh" else []
+        args = shell.gh_args(cmd.words) if cmd.prog == "gh" else shell.git_args(cmd.words)[1] if cmd.prog == "git" else []
+        if args[:1] in (["diff"], ["log"], ["show"]) and any(re.match(r"--output(=|$)", a) for a in args):
+            return Decision("deny", f"`git {args[0]} --output` escribe en un fichero, y `git {args[0]}` está permitido sin preguntar. Usa una redirección: `git {args[0]} … > fichero`.")
         if args[:1] == ["pr"] and args[1:2] in (["create"], ["new"]) and any(re.match(r"--label(=|$)|-[dfew]*l", a) for a in args[2:]):
             return Decision("deny", f"Las etiquetas de aprobación las pone una persona: crea la PR sin --label. {HUMAN_HINT}")
 
