@@ -162,7 +162,7 @@ Además, Claude Code te pregunta sin dar motivo antes de abrir una PR (`gh pr cr
 
 ## 4.5 Revisar y aprobar una PR
 
-Es tu puerta más importante. Llega cuando el agente termina `/revisar`: la tarea queda en `human_review` y tienes una PR abierta en GitHub.
+Es tu puerta más importante. El agente abre la PR en borrador al terminar `/implementar`, y la marca como lista (**Ready for review**) cuando `/revisar` acaba bien y la tarea queda en `human_review`. Mientras siga en borrador, no te toca a ti: GitHub no deja fusionarla.
 
 ```mermaid
 sequenceDiagram
@@ -170,10 +170,13 @@ sequenceDiagram
     participant Ag as 🤖 Agente
     participant GH as GitHub (PR + CI)
 
-    Ag->>GH: abre la PR (tarea en human_review)
-    GH-->>Tú: validate ✅ · approval-gate ❌
+    Ag->>GH: /implementar abre la PR en borrador
+    GH-->>Ag: validate ✅ · secrets ✅
+    Ag->>GH: /revisar la marca como lista (tarea en human_review)
+    GH-->>Tú: PR lista para revisar
     Tú->>GH: 1 · revisas el diff
     Tú->>GH: 2 · marcas la tarea done en la rama de la PR
+    GH-->>Tú: approval-gate ❌ (falta la etiqueta)
     Tú->>GH: 3 · pones la etiqueta human-approved
     GH-->>Tú: approval-gate ✅
     Tú->>GH: 4 · Merge
@@ -393,7 +396,7 @@ necesitas y deja que una persona lo haga.
 | Al empezar | `git pull` y `claude` | Lee el estado y te propone la tarea |
 | Antes de trabajar | Confirmas la tarea | Ejecuta `aps verify` |
 | Durante | Contestas a sus permisos leyendo el comando | Trabaja en **una** tarea, dentro de su alcance |
-| Al terminar la tarea | Revisas la PR, marcas `done`, etiqueta y Merge | `/revisar` y abre la PR |
+| Al terminar la tarea | Revisas la PR, marcas `done`, etiqueta y Merge | Abre la PR en borrador; con `/revisar`, la marca como lista |
 | Al cerrar | Compruebas `git status` y **Ahora** | `/traspaso` |
 
 ---

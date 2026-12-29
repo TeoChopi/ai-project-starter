@@ -334,6 +334,8 @@ No se ha cambiado nada: corrige lo anterior y repite.
 ]
 ```
 
+4. Sube la rama `task/TASK-001` (te pedirá permiso) y abre la PR **en borrador**. Así CI la va comprobando mientras se revisa. Tú aún no tienes que hacer nada en ella.
+
 💡 **Por qué rojo es buena noticia aquí**: un test que pasa antes de que exista el código no está probando nada. Que falle demuestra que detectará si la funcionalidad no funciona.
 
 ⚠️ La evidencia va en `evidence/`, no en `build/`. La carpeta `build/` no se sube a GitHub, y CI no encontraría el fichero.
@@ -359,7 +361,7 @@ No se ha cambiado nada: corrige lo anterior y repite.
 | `high` | code-reviewer + qa + security-reviewer |
 | `critical` | los tres + tu revisión línea a línea |
 
-Después, el agente abre una PR en GitHub con los cambios. Así se ve el final del camino:
+Si el revisor la aprueba, el agente marca la PR como lista (**Ready for review**). Así se ve el final del camino:
 
 ```mermaid
 sequenceDiagram
@@ -370,10 +372,10 @@ sequenceDiagram
 
     Ag->>Rev: revisa TASK-001
     Rev-->>Ag: APPROVE
-    Ag->>GH: abre la PR
-    GH-->>Tú: approval-gate ❌ (falta tu aprobación)
+    Ag->>GH: marca la PR como lista
     Tú->>GH: lees el diff
     Tú->>GH: aps.py approve TASK-001 (done)
+    GH-->>Tú: approval-gate ❌ (falta la etiqueta)
     Tú->>GH: pones human-approved
     GH-->>Tú: approval-gate ✅
     Tú->>GH: Merge
@@ -436,7 +438,7 @@ explica qué necesitas y deja que una persona lo haga.
 
 💡 El agente lee el mensaje, se detiene y te explica qué necesita. Si el test de verdad está mal, la tarea pasa a `blocked` y **tú** decides.
 
-A partir de aquí, el ciclo es el mismo que con TASK-001: `/revisar`, PR, `aps.py approve TASK-002` en la rama de la PR, etiqueta y Merge.
+A partir de aquí, el ciclo es el mismo que con TASK-001: PR en borrador, `/revisar`, PR lista, `aps.py approve TASK-002` en la rama de la PR, etiqueta y Merge.
 
 ---
 
