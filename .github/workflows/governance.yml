@@ -101,7 +101,8 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Cancelar una ejecución a medias dejaría sin retirar la etiqueta o sin guardar la aprobación.
+    # Cancelar una ejecución a medias dejaría sin retirar la etiqueta o sin guardar la aprobación. Si hay otra esperando
+    # turno, GitHub sí la sustituye por la nueva: si era la de la etiqueta, el check sale en rojo y pide ponerla otra vez.
     concurrency:
       group: governance-approval-gate-${{ github.event.pull_request.number }}
       cancel-in-progress: false

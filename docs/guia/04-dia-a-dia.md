@@ -236,13 +236,13 @@ Para encontrar la PR y tu usuario usa `gh`. Si no lo tienes, añade `--pr <URL>`
 
 En la PR, en el panel de la derecha, **Labels** → `human-approved`.
 
-⚠️ Pon la etiqueta **después** del último commit. Si llega un commit nuevo, el check la retira solo y escribe en su registro (mensaje real):
+⚠️ Pon la etiqueta **después** del último commit y cuando `approval-gate` haya terminado. Si llega un commit nuevo, el check la retira solo y escribe en su registro (mensaje real):
 
 ```text
 Push nuevo: se retira 'human-approved'. Hay que revisar y aprobar de nuevo.
 ```
 
-Tu etiqueta solo vale para el commit en el que la pones. Por eso, entre los checks de la PR verás uno más, `approval-gate/commit-revisado`, con tu usuario: es la nota que deja GitHub en ese commit. También se retira si cierras la PR y la vuelves a abrir.
+Tu etiqueta solo vale para el commit en el que la pones. Por eso, entre los checks de la PR verás uno más, `approval-gate/commit-revisado`, con tu usuario: es una nota de que pusiste la etiqueta en ese commit, y se queda en verde aunque la quites. El que decide es `approval-gate`. La etiqueta también se retira si cierras la PR y la vuelves a abrir.
 
 **Si trabajas en equipo**, en lugar de la etiqueta, otra persona del equipo pulsa **Review changes → Approve**. Tiene que ser alguien distinto del autor de la PR, y su aprobación tiene que ser sobre el último commit. Si después esa persona solo comenta, la aprobación sigue valiendo; si pide cambios, la retira.
 

@@ -160,22 +160,32 @@ class FakeGitHub:
     """Sustituye _api, _api_ok y _paged. Guarda las llamadas y falla si main() pide algo no previsto."""
 
     def __init__(self, *, reviews=(), events=(), committed_at="2026-12-28T10:00:00Z", can_remove_label=True,
-                 statuses=(), can_save_status=True, labels=None):
-        self.reviews, self.events, self.statuses = list(reviews), list(events), list(statuses)
+                 statuses=(), can_save_status=True, labels=None, head=HEAD):
+        self.reviews, self.events = list(reviews), list(events)
+        self.commits = {HEAD: list(statuses)}  # los estados de cada commit
+        self.head = head  # el último commit de la PR ahora; el evento puede ser de uno anterior
         self.committed_at, self.can_remove_label, self.can_save_status = committed_at, can_remove_label, can_save_status
         self.labels = labels  # las que tiene la PR ahora; None: las mismas que en el evento
         self.removed = []
 
+    @property
+    def statuses(self):
+        return self.commits[HEAD]
+
     def api(self, path, token, method="GET"):
-        assert (method, path) == ("GET", f"/repos/ana/app/commits/{HEAD}"), (method, path)
+        assert method == "GET", method
+        if path == "/repos/ana/app/pulls/7":
+            return {"head": {"sha": self.head}, "labels": [{"name": n} for n in self.labels]}
+        assert path.startswith("/repos/ana/app/commits/"), path
         return {"commit": {"committer": {"date": self.committed_at}}}
 
     def api_ok(self, path, token, method, body=None):
         if method == "POST":
-            assert path == f"/repos/ana/app/statuses/{HEAD}", path
+            assert path.startswith("/repos/ana/app/statuses/"), path
+            sha = path.rsplit("/", 1)[1]
             assert len(body["description"]) <= 140, body  # más largo, GitHub lo rechaza
             if self.can_save_status:  # GitHub devuelve primero el más reciente
-                self.statuses.insert(0, dict(body, creator={"login": "github-actions[bot]", "type": "Bot"}))
+                self.commits.setdefault(sha, []).insert(0, dict(body, creator={"login": "github-actions[bot]", "type": "Bot"}))
             return self.can_save_status
         assert method == "DELETE", method
         self.removed.append(path)
@@ -185,12 +195,11 @@ class FakeGitHub:
 
     def paged(self, path, token):
         return {"/repos/ana/app/pulls/7/reviews": self.reviews, "/repos/ana/app/issues/7/events": self.events,
-                "/repos/ana/app/issues/7/labels": [{"name": n} for n in self.labels],
-                f"/repos/ana/app/commits/{HEAD}/statuses": self.statuses}[path]
+                **{f"/repos/ana/app/commits/{sha}/statuses": found for sha, found in self.commits.items()}}[path]
 
 
-def labeled(login="Teo", kind="User", at=LABELED_AT, name=LABEL):
-    return {"event": "labeled", "label": {"name": name}, "actor": {"login": login, "type": kind}, "created_at": at}
+def labeled(login="Teo", kind="User", at=LABELED_AT, name=LABEL, event="labeled", number=1):
+    return {"id": number, "event": event, "label": {"name": name}, "actor": {"login": login, "type": kind}, "created_at": at}
 
 
 def review(state="APPROVED", login="ana", commit=HEAD):
@@ -209,16 +218,16 @@ class MainTest(unittest.TestCase):
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return str(path)
 
-    def decide(self, action, github=None, *, labels=(), cfg=SOLO, findings=GATED, name=LABEL, sender="Teo", attempt="1"):
+    def decide(self, action, github=None, *, labels=(), cfg=SOLO, findings=GATED, name=LABEL, sender="Teo", attempt="1", sha=HEAD):
         """Ejecuta main() con ese evento. Devuelve (código de salida, texto, dobles de la API)."""
         github = github or FakeGitHub()
         if github.labels is None:
             github.labels = list(labels)
         event = {"action": action, "sender": {"login": sender, "type": "User"}, "pull_request": {
-            "number": 7, "user": {"login": "teo"}, "head": {"sha": HEAD}, "labels": [{"name": n} for n in labels]}}
+            "number": 7, "user": {"login": "teo"}, "head": {"sha": sha}, "labels": [{"name": n} for n in labels]}}
         if action in ("labeled", "unlabeled"):
             event["label"] = {"name": name}
-        env = {"GITHUB_EVENT_PATH": self._json("event.json", event), "GITHUB_REPOSITORY": "ana/app", "GITHUB_RUN_ATTEMPT": attempt,
+        env = {"GITHUB_EVENT_PATH": self._json("event.json", event), "GITHUB_REPOSITORY": "ana/app", "GITHUB_RUN_ATTEMPT": attempt or "",
                "GITHUB_TOKEN": "token-de-prueba", "GITHUB_STEP_SUMMARY": str(self.dir / "summary.md")}
         argv = ["approval_gate.py", self._json("gate.json", findings), self._json("cfg.json", cfg)]
         out = io.StringIO()
@@ -315,7 +324,7 @@ class MainTest(unittest.TestCase):
     def approved(self, **kw):
         """La PR tal como queda después de que Teo ponga la etiqueta en HEAD."""
         code, out, github = self.decide("labeled", FakeGitHub(events=[labeled()], **kw), labels=[LABEL])
-        self.assertEqual(code, 0, out)
+        self.assertEqual((code, github.statuses[0]["state"]), (0, "success"), out)
         return github
 
     def test_no_event_accepts_a_label_put_on_another_commit(self):
@@ -366,7 +375,8 @@ class MainTest(unittest.TestCase):
         code, out, github = self.decide("edited", self.approved(), labels=[LABEL], findings=more)
         self.assertEqual(code, 1)
         self.assertIn("ha cambiado lo que hay que aprobar", out)
-        code, out, _ = self.decide("labeled", github, labels=[LABEL], findings=more)  # la quita y la vuelve a poner
+        github.events += [labeled(event="unlabeled", number=2), labeled(number=3)]  # la quita y la vuelve a poner
+        code, out, _ = self.decide("labeled", github, labels=[LABEL], findings=more)
         self.assertEqual(code, 0, out)
         self.assertEqual(self.decide("edited", github, labels=[LABEL], findings=more)[0], 0)
 
@@ -379,9 +389,54 @@ class MainTest(unittest.TestCase):
     def test_running_again_after_withdrawing_the_label_does_not_approve(self):
         github = self.approved()
         github.labels = []
+        github.events.append(labeled(event="unlabeled", number=2))
         code, out, _ = self.decide("labeled", github, labels=[LABEL], attempt="2")
         self.assertEqual(code, 1)
         self.assertIn("Falta la etiqueta", out)
+
+    def test_going_back_to_a_commit_whose_approval_was_withdrawn_does_not_approve(self):
+        # Teo aprueba HEAD, se arrepiente y aprueba otro commit. Un push forzado vuelve a HEAD y nadie retira la etiqueta.
+        github = self.approved()
+        github.events += [labeled(event="unlabeled", number=2), labeled(number=3)]
+        github.head = "facade0"
+        self.assertEqual(self.decide("labeled", github, labels=[LABEL], sha="facade0")[0], 0)
+        github.head = HEAD
+        self.assertEqual(self.decide("edited", github, labels=[LABEL])[0], 1)
+        github.head = "facade0"
+        github.commits["facade0"][:0] = github.commits[HEAD]  # y al revés: que haya otros estados no tapa el bueno
+        self.assertEqual(self.decide("edited", github, labels=[LABEL], sha="facade0")[0], 0)
+
+    def test_a_withdrawn_label_does_not_count_even_if_it_seems_to_be_there(self):
+        # Otra etiqueta que pasa a llamarse igual está puesta en la PR, pero lo último que hizo Teo fue quitar la suya.
+        github = self.approved()
+        github.events.append(labeled(event="unlabeled", number=2))
+        self.assertEqual(self.decide("edited", github, labels=[LABEL])[0], 1)
+        self.assertFalse(run(GATED, SOLO, labels=[LABEL], label_events=github.events)[0])
+
+    def test_a_late_run_does_not_approve_a_commit_that_is_no_longer_the_last(self):
+        github = FakeGitHub(events=[labeled()], head="facade0")
+        self.assertEqual(self.decide("labeled", github, labels=[LABEL])[0], 1)
+        self.assertEqual(github.statuses, [])
+
+    def test_running_again_an_old_push_check_keeps_the_label(self):
+        code, _, github = self.decide("synchronize", self.approved(), labels=[LABEL], attempt="2")
+        self.assertEqual((code, github.removed), (0, []))
+
+    def test_without_the_attempt_number_nothing_is_approved(self):
+        self.assertEqual(self.decide("labeled", FakeGitHub(events=[labeled()]), labels=[LABEL], attempt=None)[0], 1)
+
+    def test_solo_is_the_default_mode(self):
+        cfg = {"approval": {"approvers": ["teo"]}}
+        self.assertEqual(self.decide("edited", FakeGitHub(events=[labeled()]), labels=[LABEL], cfg=cfg)[0], 1)
+        _, _, github = self.decide("labeled", FakeGitHub(events=[labeled()]), labels=[LABEL], cfg=cfg)
+        self.assertEqual(self.decide("edited", github, labels=[LABEL], cfg=cfg)[0], 0)
+
+    def test_the_fingerprint_sees_every_part_of_a_finding_but_not_the_order(self):
+        other = {"kind": "human_gate", "category": "scope", "path": "t2.json", "detail": "x"}
+        base = approval_gate.fingerprint(GATED + [other])
+        self.assertEqual(base, approval_gate.fingerprint([other] + GATED))
+        for key in ("category", "path", "detail"):
+            self.assertNotEqual(base, approval_gate.fingerprint(GATED + [dict(other, **{key: "otro"})]), key)
 
     def test_a_late_run_does_not_take_someone_elses_label_as_the_approval(self):
         # mallory la pone en este commit; antes de que se ejecute el check, Teo la pone en otro más nuevo.
@@ -474,9 +529,9 @@ class MainTest(unittest.TestCase):
 
 
 class WorkflowTest(unittest.TestCase):
-    def test_nothing_cancels_the_approval_gate(self):
-        # Una ejecución cancelada no retira la etiqueta ni guarda la aprobación. `concurrency` en el workflow cancela
-        # todos sus jobs, así que cada uno lleva la suya.
+    def test_a_new_event_does_not_cancel_the_approval_gate_halfway(self):
+        # Quedaría sin retirar la etiqueta o sin guardar la aprobación. `concurrency` en el workflow cancela todos sus
+        # jobs, así que cada uno lleva la suya. La que espera turno sí se sustituye: sale en rojo y lo explica.
         text = (REPO / ".github/workflows/governance.yml").read_text(encoding="utf-8")
         self.assertNotRegex(text, r"(?m)^concurrency:")
         jobs = dict(zip(re.findall(r"(?m)^  ([\w-]+):$", text[text.index("\njobs:"):]),

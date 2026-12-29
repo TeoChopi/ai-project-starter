@@ -70,12 +70,9 @@ def evaluate(findings: List[dict], cfg: dict, *, author: str, head_sha: str, rev
         return False, msgs + ["Modo solo sin approval.approvers en ai-project.json: no se puede verificar quién aprueba."]
     if label not in labels:
         return False, msgs + [f"Falta la etiqueta '{label}'. Revisa el diff y añádela tú (un agente no puede)."]
-    last = None
-    for ev in label_events:
-        if ev.get("event") == "labeled" and (ev.get("label") or {}).get("name") == label:
-            last = ev
-    actor = ((last or {}).get("actor") or {})
-    if not last or actor.get("type") != "User" or actor.get("login", "").lower() not in approvers:
+    last = last_label_event(label_events, label)
+    actor = last.get("actor") or {}
+    if last.get("event") != "labeled" or actor.get("type") != "User" or actor.get("login", "").lower() not in approvers:
         return False, msgs + [f"La etiqueta '{label}' no la ha puesto un aprobador ({sorted(approvers)})."]
     # Defensa adicional: la etiqueta tiene que ser posterior al último commit revisado, por si no se pudo retirar.
     if head_committed_at and (last.get("created_at") or "") < head_committed_at:
@@ -83,8 +80,14 @@ def evaluate(findings: List[dict], cfg: dict, *, author: str, head_sha: str, rev
     return True, msgs + [f"Aprobado con la etiqueta '{label}' por {actor.get('login')}."]
 
 
+def last_label_event(events: List[dict], label: str) -> dict:
+    """La última vez que alguien puso o quitó esa etiqueta. La API las da en orden."""
+    return next((ev for ev in reversed(events) if ev.get("event") in ("labeled", "unlabeled")
+                 and (ev.get("label") or {}).get("name") == label), {})
+
+
 def fingerprint(findings: List[dict]) -> str:
-    """Resume lo que hay que aprobar. En el mismo commit puede cambiar: si `main` avanza, fusionarlo tiene otro efecto."""
+    """Resume los avisos que hay que aprobar. En el mismo commit pueden ser otros si `main` avanza."""
     gated = sorted([f["category"], f["path"], f["detail"]] for f in findings if f.get("kind") == "human_gate")
     return hashlib.sha256(json.dumps(gated).encode()).hexdigest()[:16]
 
@@ -99,17 +102,16 @@ def is_labeling(event: dict, label: str, approvers: List[str], attempt: str) -> 
             and sender.lower() in {a.lower() for a in approvers})
 
 
-def saved_approval(statuses: List[dict], findings: List[dict], head_sha: str, label: str) -> Tuple[bool, str]:
-    """¿Se puso la etiqueta sobre este commit, y para aprobar esto mismo? La API da primero el estado más reciente."""
+def saved_approval(statuses: List[dict], findings: List[dict], labeling, head_sha: str, label: str) -> Tuple[bool, str]:
+    """¿Se puso esta etiqueta (`labeling`, el id de cuando se puso) sobre este commit, y para aprobar esto mismo?"""
     again = f"quita la etiqueta '{label}', revisa la PR y vuelve a ponerla."
-    for st in statuses:
-        creator = st.get("creator") or {}
-        if st.get("context") != STATUS or (creator.get("login"), creator.get("type")) != WORKFLOW_USER:
-            continue
-        if (st.get("description") or "").endswith(fingerprint(findings)):
-            return True, ""
+    saved = [(s.get("description") or "").split(" · ")[1:] for s in statuses if s.get("context") == STATUS
+             and ((s.get("creator") or {}).get("login"), (s.get("creator") or {}).get("type")) == WORKFLOW_USER]
+    if [str(labeling), fingerprint(findings)] in saved:
+        return True, ""
+    if str(labeling) in [s[0] for s in saved if s]:
         return False, f"Desde que aprobaste el commit {head_sha[:7]} ha cambiado lo que hay que aprobar: {again}"
-    return False, f"La etiqueta '{label}' no se puso sobre el commit {head_sha[:7]}: {again}"
+    return False, f"No consta que la etiqueta '{label}' se pusiera sobre el commit {head_sha[:7]}: {again}"
 
 
 def as_code(text: str) -> str:
@@ -168,12 +170,14 @@ def main() -> int:
     head_sha = (pr.get("head") or {}).get("sha", "")
     approval = cfg.get("approval", {})
     label = approval.get("label", "human-approved")
-    # Las del evento son las de cuando ocurrió; si se ejecuta tarde o se repite, puede que ya no estén.
-    labels = [l.get("name") for l in _paged(f"/repos/{repo}/issues/{number}/labels", token)]
+    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    # El evento dice cómo estaba la PR cuando ocurrió. Si se ejecuta tarde o se repite, puede haber cambiado.
+    now = _api(f"/repos/{repo}/pulls/{number}", token) or {}
+    labels = [l.get("name") for l in now.get("labels", [])]
     had_label = label in [l.get("name") for l in pr.get("labels", [])]
 
     # Con la PR cerrada, un push no lanza nada: se ve al reabrirla.
-    if event.get("action") in ("synchronize", "reopened") and had_label and label in labels:
+    if event.get("action") in ("synchronize", "reopened") and attempt == "1" and had_label and label in labels:
         what = "Push nuevo" if event["action"] == "synchronize" else "PR reabierta"
         removed = _api_ok(f"/repos/{repo}/issues/{number}/labels/{label}", token, method="DELETE")
         labels.remove(label)
@@ -189,15 +193,17 @@ def main() -> int:
     ok, msgs = evaluate(findings, cfg, author=(pr.get("user") or {}).get("login", ""), head_sha=head_sha,
                         reviews=reviews, labels=labels, label_events=events, head_committed_at=head_committed_at)
     if ok and approval.get("mode", "solo") != "team" and any(f.get("kind") == "human_gate" for f in findings):
-        if is_labeling(event, label, approval.get("approvers", []), os.environ.get("GITHUB_RUN_ATTEMPT", "")):
+        labeling = last_label_event(events, label).get("id")
+        is_last_commit = (now.get("head") or {}).get("sha") == head_sha
+        if is_labeling(event, label, approval.get("approvers", []), attempt) and is_last_commit:
             saved = _api_ok(f"/repos/{repo}/statuses/{head_sha}", token, method="POST", body={
                 "state": "success", "context": STATUS,
-                "description": f"Etiqueta puesta por {event['sender']['login']} · {fingerprint(findings)}"})
+                "description": f"Etiqueta puesta por {event['sender']['login']} · {labeling} · {fingerprint(findings)}"})
             if not saved:  # en una PR desde un fork, el token es de solo lectura
                 print("::warning::No se ha podido guardar la aprobación en el commit. Si la PR vuelve a pasar por aquí "
                       f"antes de fusionarla, tendrás que quitar '{label}' y volver a ponerla.")
         else:
-            ok, why = saved_approval(_paged(f"/repos/{repo}/commits/{head_sha}/statuses", token), findings, head_sha, label)
+            ok, why = saved_approval(_paged(f"/repos/{repo}/commits/{head_sha}/statuses", token), findings, labeling, head_sha, label)
             msgs = msgs if ok else msgs[:-1] + [why]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
