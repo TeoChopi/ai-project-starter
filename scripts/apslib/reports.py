@@ -11,6 +11,7 @@ from typing import Dict, List, Optional
 
 from . import gitutil
 from .project import ACTIVE_STATUSES, STATUSES, Project, task_index
+from .rules import lint_instructions
 
 CSV_DANGEROUS_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "＝", "＋", "－", "＠")
 BOARD_START = "<!-- aps:board:start -->"
@@ -138,6 +139,12 @@ def _short(text: str, limit: int = 60) -> str:
     return text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
 
 
+def _title(task: dict) -> str:
+    """El resumen se inyecta al abrir sesión: un título con una orden no debe llegar al agente."""
+    title = str(task.get("title", ""))
+    return "(título omitido: parece una orden dirigida al agente)" if lint_instructions(title).errors else _short(title)
+
+
 def status_summary(project: Project, max_items: int = 8) -> str:
     tasks = [t.data for t in project.load_tasks() if t.data]
     counts = Counter(t.get("status") for t in tasks)
@@ -145,7 +152,7 @@ def status_summary(project: Project, max_items: int = 8) -> str:
     for label, wanted in (("En curso", ACTIVE_STATUSES), ("Bloqueadas", {"blocked"}), ("Listas", {"ready"})):
         items = [t for t in tasks if t.get("status") in wanted]
         if items:
-            lines.append(f"{label}: " + "; ".join(f"{t.get('id')} ({t.get('status')}) {_short(t.get('title', ''))}" for t in items[:max_items]))
+            lines.append(f"{label}: " + "; ".join(f"{t.get('id')} ({t.get('status')}) {_title(t)}" for t in items[:max_items]))
     return "\n".join(lines) if tasks else "Tareas: ninguna todavía."
 
 
