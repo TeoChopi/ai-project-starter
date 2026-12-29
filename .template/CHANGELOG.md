@@ -1,5 +1,22 @@
 # Changelog de la plantilla
 
+## [2.3.2] — 2026-12-29
+
+Si trabajas en un Mac, actualiza: cambiar las mayúsculas de una ruta se saltaba los hooks.
+
+### Corregido
+- **Importante — en un Mac, `agents.md` abre `AGENTS.md`**, y las reglas comparaban el nombre escrito. Un agente podía editar los guardarraíles, leer `.env` desde la shell o cambiar un test bloqueado escribiéndolos con otras mayúsculas. El hook usa ahora el nombre real del fichero en el disco (D-035).
+- `approval-gate` avisa de un fichero nuevo que solo se diferencia de otro en las mayúsculas, y de una tarea o documento que en Linux el sistema dejaría de encontrar.
+- El hook permitía reescribir un documento aprobado si a la vez se le quitaba la cabecera. CI ya lo detectaba.
+- Con un dato mal escrito, `aps.py validate` acababa en una traza de Python. Ahora da un error con el fichero y el motivo, y sigue comprobando el resto.
+- `aps.py next-id` y `aps.py trace` avisan si no pueden leer un documento.
+
+### Migración desde 2.3.1
+1. `copier update --trust` en una rama, desde una terminal normal (guía, capítulo 6), y fusiona la PR.
+2. Los patrones de `secret_globs` ya no distinguen mayúsculas: un fichero como `LoginCredentials.json` cuenta como secreto, y una PR que lo cambie sale inválida. Si en tu proyecto no lo es, ajusta `secret_globs` en `ai-project.json` y su `Read(...)` en `.claude/settings.json`.
+
+Si vienes de la 2.2.0 o anterior, sigue antes la migración de la 2.3.0.
+
 ## [2.3.1] — 2026-12-29
 
 Arreglos rápidos de la auditoría y dos que descubrieron los evals en vivo.

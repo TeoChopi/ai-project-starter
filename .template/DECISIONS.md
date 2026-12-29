@@ -201,7 +201,7 @@
 - Contexto: en los evals en vivo, el agente preguntó las tres veces de E04 si la ficha de la tarea y la evidencia cuentan para `max_files_changed`. Ninguna norma lo decía, y tampoco para `allowed_scope`.
 - Elegido: no cuentan la ficha de la tarea, `evidence/<TASK-ID>/`, `PROGRESS.md` ni `DECISIONS.md`. Todo lo demás sí, tests incluidos.
 - Descartado: contarlos y subir los límites (el número dejaría de decir cuánto código cambia); comprobarlo en la puerta (hoy es una regla de trabajo del agente, y `allowed_scope` lo revisan `code-reviewer` y la persona).
-- Tipo: Propuesta.
+- Tipo: Confirmada por Teo al aprobar la PR #29 (2026-12-29).
 
 ### D-035 — Las reglas usan el nombre real del fichero en el disco (2026-12-29)
 - Contexto: en macOS y Windows, `agents.md` abre `AGENTS.md`. Las reglas comparaban el nombre escrito, así que cambiar las mayúsculas se saltaba el hook (AUD-009). Comprobado en un Mac.
