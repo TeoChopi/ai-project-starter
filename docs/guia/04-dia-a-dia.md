@@ -138,7 +138,7 @@ $ git switch -c task/TASK-003
 $ python3 scripts/aps.py approve TASK-003
 ```
 
-⚠️ `/implementar` solo arranca tareas en `ready`. Para seguir una tarea que ya está en curso, díselo con tus palabras («Continúa con TASK-002»).
+⚠️ `/implementar` arranca tareas en `ready` y retoma las que una revisión ha devuelto a `in_progress`. Para seguir una que dejaste a medias, basta con tus palabras («Continúa con TASK-002»).
 
 ---
 
@@ -194,7 +194,7 @@ En la PR, abre la pestaña **Files changed** y comprueba:
 
 💡 **Por qué mirar tú, si ya han revisado tres agentes**: los revisores comprueban que el código cumple la spec. Solo tú sabes si la spec era lo que querías.
 
-Si algo no te convence, escríbelo como comentario en la PR o díselo al agente. La tarea vuelve a `in_progress` y el ciclo se repite.
+Si algo no te convence, escríbelo como comentario en la PR o díselo al agente. La tarea vuelve a `in_progress` y el ciclo se repite: `/implementar TASK-###` y `/revisar TASK-###`.
 
 ### 2 · Marca la tarea como `done` en la propia PR
 
