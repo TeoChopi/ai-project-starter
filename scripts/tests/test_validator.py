@@ -6,6 +6,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -86,6 +87,42 @@ class ValidatorTest(unittest.TestCase):
                 self.assertTrue([e for e in rep.errors if path in e or path.rsplit("/", 1)[0] in e], rep.errors)
                 out = subprocess.run([sys.executable, str(REPO / "scripts/aps.py"), "--root", str(p.dir), "validate"], capture_output=True, text=True)
                 self.assertEqual((out.returncode, "Traceback" in out.stderr), (1, False), out.stderr[-400:])
+
+    def test_a_wrong_path_in_the_configuration_stops_the_hook(self):
+        """El hook no sabe qué tests están bloqueados: tiene que negar, no seguir como si no hubiera ninguno."""
+        cfg = json.loads((REPO / "ai-project.json").read_text(encoding="utf-8"))
+        self.p.write_json("ai-project.json", {**cfg, "task_dirs": ["/docs/06-delivery/tasks"]})
+        payload = {"tool_name": "Write", "tool_input": {"file_path": str(self.p.dir / "src/a.kt"), "content": "x"}, "cwd": str(self.p.dir)}
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(self.p.dir)}
+        out = subprocess.run([sys.executable, str(self.p.dir / ".claude/hooks/guard_files.py")], input=json.dumps(payload), capture_output=True, text=True, env=env)
+        self.assertIn("/docs/06-delivery/tasks", out.stdout + out.stderr)
+        self.assertTrue(out.returncode == 2 or '"deny"' in out.stdout, out)
+
+    def test_commands_say_which_document_they_could_not_read(self):
+        """Con los requisitos ilegibles, `next-id FR` proponía FR-001 aunque ya existiera."""
+        self.p.write("docs/02-product/functional-requirements.md", "").write_bytes("| FR-101 | Añadir | Must | Aprobado |\n".encode("latin-1"))
+        for command in (["next-id", "FR"], ["trace"]):
+            with self.subTest(command[0]):
+                out = subprocess.run([sys.executable, str(REPO / "scripts/aps.py"), "--root", str(self.p.dir), *command], capture_output=True, text=True)
+                self.assertEqual(out.returncode, 1, out.stdout)
+                self.assertIn("functional-requirements.md: no está guardado en UTF-8", out.stderr)
+
+    def test_commands_explain_a_wrong_path_in_the_configuration(self):
+        cfg = json.loads((REPO / "ai-project.json").read_text(encoding="utf-8"))
+        self.p.write_json("ai-project.json", {**cfg, "task_dirs": ["/docs/06-delivery/tasks"]})
+        out = subprocess.run([sys.executable, str(REPO / "scripts/aps.py"), "--root", str(self.p.dir), "status"], capture_output=True, text=True)
+        self.assertEqual((out.returncode, "Traceback" in out.stderr), (2, False))
+        self.assertIn("«/docs/06-delivery/tasks»", out.stderr)
+
+    def test_json_output_with_impossible_characters(self):
+        self.p.write("docs/06-delivery/tasks/TASK-001.json", json.dumps(task(id="TASK-\ud800")))
+        out = subprocess.run([sys.executable, str(REPO / "scripts/aps.py"), "--root", str(self.p.dir), "validate", "--json"], capture_output=True, text=True)
+        self.assertTrue(json.loads(out.stdout)["errors"], out.stderr)
+
+    def test_a_failure_of_the_rules_on_a_valid_task_is_not_hidden(self):
+        self.p.write_task(task())
+        with mock.patch.object(rules, "lint_instructions", side_effect=TypeError("fallo del validador")), self.assertRaises(TypeError):
+            self.run_rules()
 
     def test_a_document_that_is_a_folder_or_a_broken_link(self):
         (self.p.dir / "docs/02-product/vision.md").mkdir()

@@ -34,14 +34,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from apslib import __version__, gate as gate_mod, gitutil, reports, rules  # noqa: E402
-from apslib.project import EPICS_FILE, Project, parse_front_matter, task_index  # noqa: E402
+from apslib.project import EPICS_FILE, ConfigError, Project, parse_front_matter, task_index  # noqa: E402
 from apslib.schema import HAVE_JSONSCHEMA  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _project(args) -> Project:
-    return Project.load(Path(args.root) if args.root else DEFAULT_ROOT)
+    args.project = Project.load(Path(args.root) if args.root else DEFAULT_ROOT)
+    return args.project
 
 
 def _print_report(rep: rules.Report, ok_msg: str) -> int:
@@ -61,7 +62,8 @@ def cmd_validate(args) -> int:
     proj = _project(args)
     rep = rules.validate_project(proj, strict=args.strict)
     if args.json:
-        print(json.dumps({"errors": rep.errors, "warnings": rep.warnings}, ensure_ascii=False, indent=2))
+        text = json.dumps({"errors": rep.errors, "warnings": rep.warnings}, ensure_ascii=False, indent=2)
+        print(text.encode("utf-8", "backslashreplace").decode("utf-8"))
         return 1 if rep.errors else 0
     return _print_report(rep, "" if rep.errors else f"OK: {len(proj.load_tasks())} tarea(s) válidas")
 
@@ -577,7 +579,16 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if not getattr(args, "func", None):
         args = parser.parse_args(["validate"] + (["--root", args.root] if args.root else []))
-    return args.func(args)
+    try:
+        code = args.func(args)
+    except ConfigError as exc:
+        print(gate_mod.printable(f"ERROR: {exc}"), file=sys.stderr)
+        return 2
+    # Con un documento sin leer, el resultado no es de fiar: `next-id` propondría un ID que ya existe.
+    unreadable = getattr(args, "project", Project(DEFAULT_ROOT)).unreadable if code == 0 else {}
+    for rel, why in sorted(unreadable.items()):
+        print(gate_mod.printable(f"ERROR: {rel}: {why}"), file=sys.stderr)
+    return 1 if unreadable else code
 
 
 if __name__ == "__main__":

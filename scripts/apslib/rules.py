@@ -11,6 +11,7 @@ from typing import Dict, List, Optional
 from . import schema as schema_mod
 from .project import (
     ACTIVE_STATUSES,
+    ConfigError,
     DEFAULT_CONFIG,
     EPICS_FILE,
     LOCKED_STATUSES,
@@ -145,6 +146,12 @@ def validate_project(project: Project, strict: bool = False) -> Report:
             rep.err(f"ai-project.json: {e}")
         # Una clave mal escrita no puede impedir comprobar el resto: se usa su valor por defecto.
         wrong = {re.split("[/:]", e, maxsplit=1)[0] for e in invalid}
+        for key in sorted({"task_dirs", "governed_docs", "requirement_sources"} - wrong):
+            try:
+                project._expand(project.cfg(key))
+            except ConfigError as exc:
+                rep.err(str(exc))
+                wrong.add(key)
         project = Project(root=project.root, config={**project.config, **{k: v for k, v in DEFAULT_CONFIG.items() if k in wrong}})
         if not project.cfg("approval").get("approvers"):
             rep.warn("ai-project.json: approval.approvers está vacío; el job approval-gate de CI no podrá verificar aprobaciones")

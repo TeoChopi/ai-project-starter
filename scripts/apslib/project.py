@@ -173,6 +173,10 @@ class Requirement:
         return (self.status or "").strip().lower() in {"aprobado", "aprobada", "approved", "confirmado"}
 
 
+class ConfigError(ValueError):
+    """La configuración no permite saber qué hay en el proyecto."""
+
+
 def read_document(path: Path) -> Tuple[Optional[str], str]:
     """(texto, "") o (None, motivo). Un documento que no se puede leer se informa: no puede tumbar la validación."""
     try:
@@ -235,8 +239,8 @@ class Project:
     root: Path
     config: dict = field(default_factory=dict)
     config_error: Optional[str] = None
-    placeholder_requirements: List["Requirement"] = field(default_factory=list)
     unreadable: Dict[str, str] = field(default_factory=dict)  # documentos que no se pudieron leer, con el motivo
+    placeholder_requirements: List["Requirement"] = field(default_factory=list)
 
     # -- carga -------------------------------------------------------------
     @classmethod
@@ -281,9 +285,9 @@ class Project:
         for pattern in patterns:
             try:
                 matches = sorted(self.root.glob(pattern + suffix))
-            except (ValueError, NotImplementedError):  # con caracteres imposibles o empezando por «/»
-                self.unreadable[CONFIG_FILE] = f"«{pattern}» no sirve como ruta: tiene que ser relativa a la raíz del proyecto"
-                continue
+            except (ValueError, NotImplementedError) as exc:  # con caracteres imposibles o empezando por «/»
+                # No se sigue sin esa carpeta: el hook creería que no hay tareas ni tests bloqueados.
+                raise ConfigError(f"{CONFIG_FILE}: «{pattern}» no sirve como ruta: tiene que ser relativa a la raíz del proyecto") from exc
             for p in matches:
                 rel = self.rel(p)
                 if any(part.startswith("_") for part in rel.split("/")):
