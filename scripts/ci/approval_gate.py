@@ -4,15 +4,18 @@
 Lee los hallazgos de `aps.py gate` y comprueba que una persona autorizada ha aprobado:
 - modo team: revisiones APPROVED de aprobadores (o de cualquier persona distinta del autor
   si la lista está vacía) sobre el último commit de la PR;
-- modo solo: la etiqueta de aprobación puesta por un aprobador. Cada push nuevo retira la
-  etiqueta, así que la aprobación siempre corresponde a lo último que se ha revisado.
+- modo solo: la etiqueta de aprobación puesta por un aprobador sobre ese commit. La etiqueta es de
+  la PR, no del commit: al ponerla, se guarda un estado en el commit, y después solo vale con él.
+  Cada push nuevo la retira.
 
 Solo usa la biblioteca estándar. La lógica está en `evaluate()` para poder probarla.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -23,6 +26,10 @@ API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
 # Un comentario posterior no cambia lo que esa persona decidió.
 DECISIONS = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
+
+# Estado que guarda en el commit que alguien lo aprobó con la etiqueta. Solo cuenta si lo escribe el workflow.
+STATUS = "approval-gate/commit-revisado"
+WORKFLOW_USER = ("github-actions[bot]", "Bot")
 
 
 def evaluate(findings: List[dict], cfg: dict, *, author: str, head_sha: str, reviews: List[dict],
@@ -76,6 +83,41 @@ def evaluate(findings: List[dict], cfg: dict, *, author: str, head_sha: str, rev
     return True, msgs + [f"Aprobado con la etiqueta '{label}' por {actor.get('login')}."]
 
 
+def fingerprint(findings: List[dict]) -> str:
+    """Resume lo que hay que aprobar. En el mismo commit puede cambiar: si `main` avanza, fusionarlo tiene otro efecto."""
+    gated = sorted([f["category"], f["path"], f["detail"]] for f in findings if f.get("kind") == "human_gate")
+    return hashlib.sha256(json.dumps(gated).encode()).hexdigest()[:16]
+
+
+def is_labeling(event: dict, label: str, approvers: List[str], attempt: str) -> bool:
+    """¿Se ejecuta porque un aprobador acaba de poner la etiqueta? Entonces aprueba el commit de este evento.
+
+    Repetir la ejecución repite el evento, aunque ya nadie esté aprobando nada: solo vale la primera.
+    """
+    sender = (event.get("sender") or {}).get("login", "")
+    return (event.get("action") == "labeled" and (event.get("label") or {}).get("name") == label and attempt == "1"
+            and sender.lower() in {a.lower() for a in approvers})
+
+
+def saved_approval(statuses: List[dict], findings: List[dict], head_sha: str, label: str) -> Tuple[bool, str]:
+    """¿Se puso la etiqueta sobre este commit, y para aprobar esto mismo? La API da primero el estado más reciente."""
+    again = f"quita la etiqueta '{label}', revisa la PR y vuelve a ponerla."
+    for st in statuses:
+        creator = st.get("creator") or {}
+        if st.get("context") != STATUS or (creator.get("login"), creator.get("type")) != WORKFLOW_USER:
+            continue
+        if (st.get("description") or "").endswith(fingerprint(findings)):
+            return True, ""
+        return False, f"Desde que aprobaste el commit {head_sha[:7]} ha cambiado lo que hay que aprobar: {again}"
+    return False, f"La etiqueta '{label}' no se puso sobre el commit {head_sha[:7]}: {again}"
+
+
+def as_code(text: str) -> str:
+    """Código en Markdown: un nombre de fichero no debe poder escribir formato ni enlaces en el resumen."""
+    ticks = "`" * (max(map(len, re.findall("`+", text)), default=0) + 1)
+    return f"{ticks} {text} {ticks}"
+
+
 # ---------------------------------------------------------------------------
 def _api(path: str, token: str, method: str = "GET") -> Optional[object]:
     req = urllib.request.Request(f"{API}{path}", method=method, headers={
@@ -91,8 +133,9 @@ def _api(path: str, token: str, method: str = "GET") -> Optional[object]:
         raise
 
 
-def _api_ok(path: str, token: str, method: str) -> bool:
-    req = urllib.request.Request(f"{API}{path}", method=method, headers={
+def _api_ok(path: str, token: str, method: str, body: Optional[dict] = None) -> bool:
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"{API}{path}", method=method, data=data, headers={
         "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
     try:
         with urllib.request.urlopen(req, timeout=30):
@@ -123,16 +166,21 @@ def main() -> int:
     token = os.environ.get("GITHUB_TOKEN", "")
     number = pr.get("number")
     head_sha = (pr.get("head") or {}).get("sha", "")
-    label = cfg.get("approval", {}).get("label", "human-approved")
-    labels = [l.get("name") for l in pr.get("labels", [])]
+    approval = cfg.get("approval", {})
+    label = approval.get("label", "human-approved")
+    # Las del evento son las de cuando ocurrió; si se ejecuta tarde o se repite, puede que ya no estén.
+    labels = [l.get("name") for l in _paged(f"/repos/{repo}/issues/{number}/labels", token)]
+    had_label = label in [l.get("name") for l in pr.get("labels", [])]
 
-    if event.get("action") == "synchronize" and label in labels:
+    # Con la PR cerrada, un push no lanza nada: se ve al reabrirla.
+    if event.get("action") in ("synchronize", "reopened") and had_label and label in labels:
+        what = "Push nuevo" if event["action"] == "synchronize" else "PR reabierta"
         removed = _api_ok(f"/repos/{repo}/issues/{number}/labels/{label}", token, method="DELETE")
         labels.remove(label)
         if removed:
-            print(f"Push nuevo: se retira '{label}'. Hay que revisar y aprobar de nuevo.")
+            print(f"{what}: se retira '{label}'. Hay que revisar y aprobar de nuevo.")
         else:
-            print(f"::error::Push nuevo, pero no se pudo retirar '{label}'. Quítala a mano antes de volver a aprobar.")
+            print(f"::error::{what}, pero no se pudo retirar '{label}'. Quítala a mano antes de volver a aprobar.")
 
     reviews = _paged(f"/repos/{repo}/pulls/{number}/reviews", token)
     head_commit = _api(f"/repos/{repo}/commits/{head_sha}", token) or {}
@@ -140,12 +188,23 @@ def main() -> int:
     events = _paged(f"/repos/{repo}/issues/{number}/events", token)
     ok, msgs = evaluate(findings, cfg, author=(pr.get("user") or {}).get("login", ""), head_sha=head_sha,
                         reviews=reviews, labels=labels, label_events=events, head_committed_at=head_committed_at)
+    if ok and approval.get("mode", "solo") != "team" and any(f.get("kind") == "human_gate" for f in findings):
+        if is_labeling(event, label, approval.get("approvers", []), os.environ.get("GITHUB_RUN_ATTEMPT", "")):
+            saved = _api_ok(f"/repos/{repo}/statuses/{head_sha}", token, method="POST", body={
+                "state": "success", "context": STATUS,
+                "description": f"Etiqueta puesta por {event['sender']['login']} · {fingerprint(findings)}"})
+            if not saved:  # en una PR desde un fork, el token es de solo lectura
+                print("::warning::No se ha podido guardar la aprobación en el commit. Si la PR vuelve a pasar por aquí "
+                      f"antes de fusionarla, tendrás que quitar '{label}' y volver a ponerla.")
+        else:
+            ok, why = saved_approval(_paged(f"/repos/{repo}/commits/{head_sha}/statuses", token), findings, head_sha, label)
+            msgs = msgs if ok else msgs[:-1] + [why]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    text = "\n".join(f"- {m}" for m in msgs)
     if summary:
+        lines = "\n".join(f"- {as_code(m)}" for m in msgs)
         with open(summary, "a", encoding="utf-8") as fh:
-            fh.write(f"## Puerta de aprobación humana: {'✅' if ok else '❌'}\n\n{text}\n")
-    print(text)
+            fh.write(f"## Puerta de aprobación humana: {'✅' if ok else '❌'}\n\n{lines}\n")
+    print("\n".join(f"- {m}" for m in msgs))
     return 0 if ok else 1
 
 

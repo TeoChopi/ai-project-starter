@@ -242,6 +242,8 @@ En la PR, en el panel de la derecha, **Labels** → `human-approved`.
 Push nuevo: se retira 'human-approved'. Hay que revisar y aprobar de nuevo.
 ```
 
+Tu etiqueta solo vale para el commit en el que la pones. Por eso, entre los checks de la PR verás uno más, `approval-gate/commit-revisado`, con tu usuario: es la nota que deja GitHub en ese commit. También se retira si cierras la PR y la vuelves a abrir.
+
 **Si trabajas en equipo**, en lugar de la etiqueta, otra persona del equipo pulsa **Review changes → Approve**. Tiene que ser alguien distinto del autor de la PR, y su aprobación tiene que ser sobre el último commit. Si después esa persona solo comenta, la aprobación sigue valiendo; si pide cambios, la retira.
 
 ### 4 · Fusiona

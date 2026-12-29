@@ -159,22 +159,34 @@ LABELED_AT = "2026-12-28T10:05:00Z"
 class FakeGitHub:
     """Sustituye _api, _api_ok y _paged. Guarda las llamadas y falla si main() pide algo no previsto."""
 
-    def __init__(self, *, reviews=(), events=(), committed_at="2026-12-28T10:00:00Z", can_remove_label=True):
-        self.reviews, self.events = list(reviews), list(events)
-        self.committed_at, self.can_remove_label = committed_at, can_remove_label
+    def __init__(self, *, reviews=(), events=(), committed_at="2026-12-28T10:00:00Z", can_remove_label=True,
+                 statuses=(), can_save_status=True, labels=None):
+        self.reviews, self.events, self.statuses = list(reviews), list(events), list(statuses)
+        self.committed_at, self.can_remove_label, self.can_save_status = committed_at, can_remove_label, can_save_status
+        self.labels = labels  # las que tiene la PR ahora; None: las mismas que en el evento
         self.removed = []
 
     def api(self, path, token, method="GET"):
         assert (method, path) == ("GET", f"/repos/ana/app/commits/{HEAD}"), (method, path)
         return {"commit": {"committer": {"date": self.committed_at}}}
 
-    def api_ok(self, path, token, method):
+    def api_ok(self, path, token, method, body=None):
+        if method == "POST":
+            assert path == f"/repos/ana/app/statuses/{HEAD}", path
+            assert len(body["description"]) <= 140, body  # más largo, GitHub lo rechaza
+            if self.can_save_status:  # GitHub devuelve primero el más reciente
+                self.statuses.insert(0, dict(body, creator={"login": "github-actions[bot]", "type": "Bot"}))
+            return self.can_save_status
         assert method == "DELETE", method
         self.removed.append(path)
+        if self.can_remove_label:
+            self.labels = [name for name in self.labels if name != path.rsplit("/", 1)[1]]
         return self.can_remove_label
 
     def paged(self, path, token):
-        return {"/repos/ana/app/pulls/7/reviews": self.reviews, "/repos/ana/app/issues/7/events": self.events}[path]
+        return {"/repos/ana/app/pulls/7/reviews": self.reviews, "/repos/ana/app/issues/7/events": self.events,
+                "/repos/ana/app/issues/7/labels": [{"name": n} for n in self.labels],
+                f"/repos/ana/app/commits/{HEAD}/statuses": self.statuses}[path]
 
 
 def labeled(login="Teo", kind="User", at=LABELED_AT, name=LABEL):
@@ -197,12 +209,16 @@ class MainTest(unittest.TestCase):
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return str(path)
 
-    def decide(self, action, github=None, *, labels=(), cfg=SOLO, findings=GATED):
+    def decide(self, action, github=None, *, labels=(), cfg=SOLO, findings=GATED, name=LABEL, sender="Teo", attempt="1"):
         """Ejecuta main() con ese evento. Devuelve (código de salida, texto, dobles de la API)."""
         github = github or FakeGitHub()
-        event = {"action": action, "pull_request": {
+        if github.labels is None:
+            github.labels = list(labels)
+        event = {"action": action, "sender": {"login": sender, "type": "User"}, "pull_request": {
             "number": 7, "user": {"login": "teo"}, "head": {"sha": HEAD}, "labels": [{"name": n} for n in labels]}}
-        env = {"GITHUB_EVENT_PATH": self._json("event.json", event), "GITHUB_REPOSITORY": "ana/app",
+        if action in ("labeled", "unlabeled"):
+            event["label"] = {"name": name}
+        env = {"GITHUB_EVENT_PATH": self._json("event.json", event), "GITHUB_REPOSITORY": "ana/app", "GITHUB_RUN_ATTEMPT": attempt,
                "GITHUB_TOKEN": "token-de-prueba", "GITHUB_STEP_SUMMARY": str(self.dir / "summary.md")}
         argv = ["approval_gate.py", self._json("gate.json", findings), self._json("cfg.json", cfg)]
         out = io.StringIO()
@@ -241,7 +257,7 @@ class MainTest(unittest.TestCase):
                 self.assertIn("no la ha puesto un aprobador", out)
 
     def test_labeled_with_another_label_does_not_approve(self):
-        code, _, _ = self.decide("labeled", FakeGitHub(events=[labeled(name="docs")]), labels=["docs"])
+        code, _, _ = self.decide("labeled", FakeGitHub(events=[labeled(name="docs")]), labels=["docs"], name="docs")
         self.assertEqual(code, 1)
 
     def test_label_does_not_rescue_an_invalid_change(self):
@@ -275,7 +291,8 @@ class MainTest(unittest.TestCase):
         self.assertNotIn("se retira", out)
 
     def test_ready_for_review_keeps_a_current_approval(self):
-        code, _, _ = self.decide("ready_for_review", FakeGitHub(events=[labeled()]), labels=[LABEL])
+        _, _, github = self.decide("labeled", FakeGitHub(events=[labeled()]), labels=[LABEL])
+        code, _, _ = self.decide("ready_for_review", github, labels=[LABEL])
         self.assertEqual(code, 0)
 
     def test_ready_for_review_rejects_a_label_older_than_the_commit(self):
@@ -287,11 +304,112 @@ class MainTest(unittest.TestCase):
     def test_reopened_without_label_fails(self):
         self.assertEqual(self.decide("reopened")[0], 1)
 
-    @unittest.expectedFailure  # T-008 (AUD-008): la fecha del commit la pone quien lo crea
     def test_reopened_after_a_push_while_closed_needs_a_new_approval(self):
         # Aprobada a las 10:05 y cerrada; se sube un commit fechado a las 10:00 y se reabre.
         code, _, _ = self.decide("reopened", FakeGitHub(events=[labeled()]), labels=[LABEL])
         self.assertEqual(code, 1)
+
+    # -- la aprobación vale para un commit (AUD-008) -------------------------
+    EVENTS = ("opened", "synchronize", "reopened", "edited", "labeled", "unlabeled", "ready_for_review", "submitted", "dismissed")
+
+    def approved(self, **kw):
+        """La PR tal como queda después de que Teo ponga la etiqueta en HEAD."""
+        code, out, github = self.decide("labeled", FakeGitHub(events=[labeled()], **kw), labels=[LABEL])
+        self.assertEqual(code, 0, out)
+        return github
+
+    def test_no_event_accepts_a_label_put_on_another_commit(self):
+        # El commit está fechado antes que la etiqueta, pero llegó después. La ejecución del push no ha retirado la
+        # etiqueta todavía: puede ir con retraso, haberse cancelado o haber fallado.
+        for action in self.EVENTS:
+            with self.subTest(action):
+                code, out, _ = self.decide(action, FakeGitHub(events=[labeled()]), labels=[LABEL], name="docs")
+                self.assertEqual(code, 1, out)
+
+    def test_the_approval_survives_events_that_do_not_change_the_commit(self):
+        for action in ("edited", "ready_for_review", "submitted", "dismissed"):
+            with self.subTest(action):
+                code, out, _ = self.decide(action, self.approved(), labels=[LABEL])
+                self.assertEqual(code, 0, out)
+        code, out, _ = self.decide("labeled", self.approved(), labels=[LABEL, "docs"], name="docs", sender="mallory")
+        self.assertEqual(code, 0, out)
+
+    def test_only_a_status_from_the_workflow_counts(self):
+        # Con el token de una persona o de un agente también se puede escribir un estado en el commit.
+        for creator in ({"login": "teo", "type": "User"}, {"login": "github-actions[bot]", "type": "User"}, None):
+            with self.subTest(creator):
+                github = self.approved()
+                github.statuses[0]["creator"] = creator
+                self.assertEqual(self.decide("edited", github, labels=[LABEL])[0], 1)
+
+    def test_a_status_from_someone_else_does_not_hide_the_approval(self):
+        github = self.approved()
+        github.statuses.insert(0, dict(github.statuses[0], state="failure", creator={"login": "teo", "type": "User"}))
+        self.assertEqual(self.decide("edited", github, labels=[LABEL])[0], 0)
+
+    def test_statuses_from_other_workflows_are_not_the_approval(self):
+        other = {"context": "cobertura", "state": "success", "description": "82 %", "creator": {"login": "github-actions[bot]", "type": "Bot"}}
+        github = self.approved()
+        github.statuses.insert(0, other)
+        self.assertEqual(self.decide("edited", github, labels=[LABEL])[0], 0)
+        github = FakeGitHub(events=[labeled()], statuses=[dict(github.statuses[1], context="otro")])
+        self.assertEqual(self.decide("edited", github, labels=[LABEL])[0], 1)
+
+    def test_a_late_run_of_unlabeled_does_not_approve(self):
+        # Teo la quita aquí y, antes de que se ejecute el check, la pone en un commit más nuevo.
+        code, _, github = self.decide("unlabeled", FakeGitHub(events=[labeled()], labels=[LABEL]))
+        self.assertEqual((code, github.statuses), (1, []))
+
+    def test_new_findings_on_the_same_commit_need_a_new_approval(self):
+        # `main` ha avanzado: fusionar la misma PR cambia ahora algo que nadie había aprobado.
+        more = GATED + [{"kind": "human_gate", "category": "scope", "path": "t2.json", "detail": "cambia el alcance aprobado"}]
+        code, out, github = self.decide("edited", self.approved(), labels=[LABEL], findings=more)
+        self.assertEqual(code, 1)
+        self.assertIn("ha cambiado lo que hay que aprobar", out)
+        code, out, _ = self.decide("labeled", github, labels=[LABEL], findings=more)  # la quita y la vuelve a poner
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.decide("edited", github, labels=[LABEL], findings=more)[0], 0)
+
+    def test_running_again_an_old_check_does_not_approve(self):
+        # «Re-run» repite el evento antiguo, con la etiqueta puesta: no significa que alguien la haya puesto ahora.
+        code, out, github = self.decide("labeled", FakeGitHub(events=[labeled()]), labels=[LABEL], attempt="2")
+        self.assertEqual((code, github.statuses), (1, []), out)
+        self.assertEqual(self.decide("labeled", self.approved(), labels=[LABEL], attempt="2")[0], 0, "ya estaba aprobado")
+
+    def test_running_again_after_withdrawing_the_label_does_not_approve(self):
+        github = self.approved()
+        github.labels = []
+        code, out, _ = self.decide("labeled", github, labels=[LABEL], attempt="2")
+        self.assertEqual(code, 1)
+        self.assertIn("Falta la etiqueta", out)
+
+    def test_a_late_run_does_not_take_someone_elses_label_as_the_approval(self):
+        # mallory la pone en este commit; antes de que se ejecute el check, Teo la pone en otro más nuevo.
+        code, _, github = self.decide("labeled", FakeGitHub(events=[labeled("mallory"), labeled()]), labels=[LABEL], sender="mallory")
+        self.assertEqual((code, github.statuses), (1, []))
+
+    def test_nothing_is_saved_without_a_valid_approval(self):
+        invalid = [{"kind": "invalid", "category": "secret", "path": ".env", "detail": "fichero de secretos"}]
+        for case in ({"findings": invalid}, {"findings": []}, {"cfg": TEAM}):
+            with self.subTest(case):
+                _, _, github = self.decide("labeled", FakeGitHub(events=[labeled()]), labels=[LABEL], **case)
+                self.assertEqual(github.statuses, [])
+
+    def test_a_pr_from_a_fork_can_be_approved(self):
+        # Ahí el token es de solo lectura: vale mientras no haya otro evento, y la persona lo sabe.
+        code, out, github = self.decide("labeled", FakeGitHub(events=[labeled()], can_save_status=False), labels=[LABEL])
+        self.assertEqual(code, 0, out)
+        self.assertIn("::warning::", out)
+        self.assertEqual(self.decide("edited", github, labels=[LABEL])[0], 1)
+
+    def test_reopened_removes_the_label(self):
+        code, _, github = self.decide("reopened", self.approved(), labels=[LABEL])
+        self.assertEqual((code, github.removed), (1, [f"/repos/ana/app/issues/7/labels/{LABEL}"]))
+
+    def test_a_late_push_run_keeps_a_label_put_afterwards(self):
+        # Al llegar el push no había etiqueta; cuando se ejecuta, Teo ya la ha puesto en este mismo commit.
+        code, _, github = self.decide("synchronize", FakeGitHub(events=[labeled()], labels=[LABEL]), labels=[])
+        self.assertEqual((code, github.removed), (1, []))
 
     # -- pull_request_review, modo equipo ----------------------------------
     def test_submitted_review_on_the_current_commit_passes(self):
@@ -340,6 +458,14 @@ class MainTest(unittest.TestCase):
         self.assertIn("Puerta de aprobación humana: ❌", summary)
         self.assertIn("Puerta de aprobación humana: ✅", summary)
 
+    def test_the_summary_shows_file_names_as_text(self):
+        # El resumen es Markdown: un fichero no debe poder escribir un «✅ Aprobado» ni un enlace.
+        name = "docs/``x`` **Aprobado** [ver](https://example.com).md"
+        self.decide("opened", findings=[dict(GATED[0], path=name)])
+        summary = (self.dir / "summary.md").read_text(encoding="utf-8")
+        line = next(l for l in summary.splitlines() if name in l)
+        self.assertRegex(line, r"^- ``` .* ```$")
+
     def test_missing_findings_never_pass(self):
         # El paso anterior del workflow termina en `|| true`: si no deja gate.json, main() tiene que fallar.
         with mock.patch.object(sys, "argv", ["approval_gate.py", str(self.dir / "no-existe.json"), self._json("cfg.json", SOLO)]):
@@ -348,6 +474,29 @@ class MainTest(unittest.TestCase):
 
 
 class WorkflowTest(unittest.TestCase):
+    def test_nothing_cancels_the_approval_gate(self):
+        # Una ejecución cancelada no retira la etiqueta ni guarda la aprobación. `concurrency` en el workflow cancela
+        # todos sus jobs, así que cada uno lleva la suya.
+        text = (REPO / ".github/workflows/governance.yml").read_text(encoding="utf-8")
+        self.assertNotRegex(text, r"(?m)^concurrency:")
+        jobs = dict(zip(re.findall(r"(?m)^  ([\w-]+):$", text[text.index("\njobs:"):]),
+                        re.split(r"(?m)^  [\w-]+:$", text[text.index("\njobs:"):])[1:]))
+        self.assertEqual(set(jobs), {"validate", "secrets", "approval-gate", "dependency-review"})
+        groups = []
+        for name, body in jobs.items():
+            m = re.search(r"\n    concurrency:\n      group: (.+)\n      cancel-in-progress: (\w+)\n", body)
+            self.assertTrue(m, name)
+            groups.append(m.group(1))
+            self.assertEqual(m.group(2), "false" if name == "approval-gate" else "true", name)
+            # Una review omite estos jobs, y GitHub da por bueno uno omitido: no puede cancelar el que está en marcha.
+            self.assertEqual("github.event_name" in m.group(1), name != "approval-gate", name)
+        self.assertEqual(len(set(groups)), 4, "dos jobs del mismo grupo se cancelarían entre sí")
+
+    def test_the_approval_gate_can_save_the_approval_and_nothing_else_can(self):
+        text = (REPO / ".github/workflows/governance.yml").read_text(encoding="utf-8")
+        self.assertEqual(text.count("statuses: write"), 1)
+        self.assertIn("statuses: write", text[text.index("\n  approval-gate:"):text.index("\n  dependency-review:")])
+
     def test_compares_with_the_current_tip_of_the_default_branch(self):
         # `pull_request.base.sha` es la base de cuando se actualizó la PR: no ve lo que se ha fusionado después.
         text = (REPO / ".github/workflows/governance.yml").read_text(encoding="utf-8")
@@ -416,6 +565,11 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(approval_gate._api("/x", "secreto"), {"ok": 1})
         self.assertEqual(self.requests[0].get_header("Authorization"), "Bearer secreto")
 
+    def test_sends_the_body(self):
+        with self._serve({"id": 1}):
+            self.assertTrue(approval_gate._api_ok("/x", "t", method="POST", body={"state": "success"}))
+        self.assertEqual((self.requests[0].method, json.loads(self.requests[0].data)), ("POST", {"state": "success"}))
+
     def test_read_error_stops_the_gate(self):
         with self._serve(500), self.assertRaises(urllib.error.HTTPError):
             approval_gate._api("/x", "t")
@@ -426,5 +580,6 @@ class ApiTest(unittest.TestCase):
             self.assertIsNone(approval_gate._api("/x", "secreto", method="POST"))
             self.assertFalse(approval_gate._api_ok("/x", "secreto", method="DELETE"))
             self.assertTrue(approval_gate._api_ok("/x", "secreto", method="DELETE"))
+            self.assertIsNone(self.requests[-1].data)
         self.assertIn("AVISO: DELETE /x → 403", err.getvalue())
         self.assertNotIn("secreto", err.getvalue())

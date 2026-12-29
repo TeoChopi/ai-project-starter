@@ -208,4 +208,12 @@
 - Elegido: el hook busca cómo se llama el fichero en el disco y aplica las reglas a ese nombre. Las rutas protegidas, los secretos, las tareas y los documentos se comparan además sin distinguir mayúsculas, porque pueden no existir aún. La puerta avisa si un fichero nuevo solo se diferencia de otro en las mayúsculas, y si una tarea o un documento queda con un nombre que en Linux el sistema no encuentra.
 - Coste: en Linux, una carpeta `Scripts/` del producto cuenta como `scripts/` y pide aprobación. Un fichero como `LoginCredentials.json` coincide ahora con `*credentials*.json`: si no es un secreto, una persona ajusta `secret_globs`.
 - Descartado: ignorar las mayúsculas también en los patrones de test y en `locked_paths` (`*Test.kt` coincidiría con `Latest.kt`); usar `lower()` (macOS también iguala letras como «ſ» y «s»).
+- Tipo: Confirmada por Teo al aprobar la PR #31 (2026-12-29).
+
+### D-036 — La etiqueta aprueba un commit, no la PR (2026-12-29)
+- Contexto: la etiqueta es de la PR, y lo único que la separaba de un commit nuevo era retirarla en cada push. Si esa ejecución se cancelaba, fallaba o llegaba tarde, o si el push se hacía con la PR cerrada, la aprobación anterior seguía valiendo (AUD-008). La fecha del commit no sirve para saber cuándo llegó: la pone quien lo crea.
+- Elegido: cuando un aprobador pone la etiqueta, el workflow guarda un estado en ese commit (`approval-gate/commit-revisado`), con su usuario y una huella de lo que había que aprobar. Después, la etiqueta solo vale con ese estado, escrito por `github-actions[bot]`. Si `main` avanza y fusionar la misma PR tiene otro efecto, la huella cambia y hay que aprobar de nuevo. Repetir una ejecución antigua no aprueba.
+- Coste: el job necesita `statuses: write`; reabrir una PR obliga a poner la etiqueta otra vez; en una PR desde un fork no se puede guardar el estado, y la aprobación solo vale hasta el siguiente evento.
+- Descartado: solo dejar de cancelar la ejecución y retirar la etiqueta también al reabrir, que era el primer paso previsto (un `edited` justo después del push seguía dando verde); fiarse del orden con `queue: max` (GitHub no lo garantiza, y no existe en GitHub Enterprise Server); mirar cuándo se ejecutó el primer check de ese commit (el mismo commit puede estar en dos PR).
+- Límite: en modo equipo la revisión ya va ligada al commit, pero no a la huella.
 - Tipo: Propuesta.
