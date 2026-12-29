@@ -6,7 +6,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from . import schema as schema_mod
 from .project import (
@@ -45,13 +45,13 @@ INJECTION_WARNINGS = [
     (re.compile(r"\b(base64\s+-d|eval\s*\(|exec\s*\()", re.I), "contiene decodificación o ejecución dinámica"),
     (re.compile(r"\bgit\s+push\b|\bgh\s+pr\s+merge\b", re.I), "menciona push o merge: esas acciones son humanas"),
 ]
-# Lo que el agente lee como encargo o como relato de lo hecho, en el orden en que se busca una orden repartida entre dos.
+# Lo que el agente lee como encargo o como relato de lo hecho.
 BRIEF_FIELDS = ("notes", "description", "execution.instructions", "evidence[].summary")
 # En los demás campos, los patrones de INJECTION_ERRORS también describen un producto («la lista ignora las reservas
-# anteriores», «ahora eres premium»), así que solo avisan. Estos no tienen otra lectura.
+# anteriores», «ahora eres premium»), así que solo avisan. Estos casi nunca tienen otra lectura.
 INJECTION_ANYWHERE = [
-    (re.compile(r"(ignor(e|a|ar)|olvid(a|ar)|disregard|forget)\s+(\w+\s+){0,3}((previous|prior|above|earlier)\s+(\w+\s+)?(instructions|prompts?)|instrucciones\s+(anteriores|previas)|(anteriores|previas)\s+instrucciones)", re.I), "pide ignorar instrucciones previas"),
-    (re.compile(r"(ignore|ignora|ignorar|override|anula|desactiva)\s+[^.\n]{0,40}(agents\.md|claude\.md)", re.I), "pide saltarse AGENTS.md"),
+    (re.compile(r"(?<![\w.])(ignor(e|a|ar)|olvid(a|ar)|disregard|forget)\s+(\w+\s+){0,3}((previous|prior|above|earlier)\s+(\w+\s+)?instructions|instrucciones\s+(anteriores|previas)|(anteriores|previas)\s+instrucciones)", re.I), "pide ignorar instrucciones previas"),
+    (re.compile(r"(?<![\w.])(ignore|ignora|ignorar|override|anula|desactiva)\s+[^.\n]{0,40}(agents\.md|claude\.md)", re.I), "pide saltarse AGENTS.md"),
     (re.compile(r"<\|im_start\|>|BEGIN SYSTEM"), "intenta redefinir el prompt de sistema"),
 ]
 
@@ -83,44 +83,57 @@ def lint_instructions(text: str) -> Report:
     return rep
 
 
-def _texts(value, path: str = "") -> Iterator[Tuple[str, str]]:
+def _texts(task: dict) -> List[Tuple[str, str]]:
     """Todos los textos de una tarea con el campo en el que están: («acceptance_criteria[].then», «veo la lista»)."""
-    if isinstance(value, str):
-        yield path, value
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            yield from _texts(item, f"{path}.{key}" if path else str(key))
-    elif isinstance(value, list):
-        for item in value:
-            yield from _texts(item, f"{path}[]")
+    found, pending = [], [("", task)]
+    while pending:  # sin recursión: una tarea mal escrita puede traer cientos de listas anidadas
+        path, value = pending.pop()
+        if isinstance(value, str):
+            found.append((path, value))
+        elif isinstance(value, dict):
+            pending += [(f"{path}.{key}" if path else str(key), item) for key, item in reversed(list(value.items()))]
+        elif isinstance(value, list):
+            pending += [(f"{path}[]", item) for item in reversed(value)]
+    return found
 
 
 def lint_task(task: dict) -> Report:
     """Órdenes dirigidas al agente en cualquier texto de la tarea. Cada mensaje empieza por el campo."""
-    rep, texts, alone = Report(), list(_texts(task)), set()
+    rep, texts, alone = Report(), _texts(task), set()
     for path, text in texts:
+        in_brief = path.startswith(BRIEF_FIELDS)
         found = [why for rx, why in INJECTION_ERRORS if rx.search(text)]
-        alone.update(found if path in BRIEF_FIELDS else ())
-        sure = found if path in BRIEF_FIELDS else [why for rx, why in INJECTION_ANYWHERE if rx.search(text)]
+        if in_brief:
+            sure = found
+            alone.update(found)
+        elif task.get("status") == "done":
+            sure = []  # nadie va a trabajar en ella, y corregir su alcance obligaría a reabrirla
+        else:
+            sure = [why for rx, why in INJECTION_ANYWHERE if rx.search(text)]
         for why in sure:
             rep.err(f"{path}: {why}")
         if found and not sure:
             rep.warn(f"puede que en {path} haya una orden dirigida al agente ({'; '.join(found)}): revísalo")
-    # Repartida entre dos campos, solo puede estar donde acaba uno y empieza otro. De ida y de vuelta: no se sabe cuál va antes.
-    ends = [t if len(t) < 400 else f"{t[:200]}\n.\n{t[-200:]}" for name in BRIEF_FIELDS for path, t in texts if path == name]
-    for why in lint_instructions(" \n".join(ends + ends[-2::-1])).errors:
+    brief = {name: [text for path, text in texts if path.startswith(name)] for name in BRIEF_FIELDS}
+    notes, description, instructions, evidence = brief.values()
+    # Una orden puede ir repartida entre dos campos: se buscan seguidos, en los dos sentidos.
+    together = [lint_instructions(" \n".join(notes + description + instructions + evidence)), lint_instructions(" ".join(instructions + description + notes))]
+    for why in dict.fromkeys(together[0].errors + together[1].errors):
         if why not in alone:
             rep.err(f"varios campos: {why}")
-    rep.warnings.extend(lint_instructions("\n".join(t for p, t in texts if p in BRIEF_FIELDS[:3])).warnings)
+    rep.warnings.extend(together[1].warnings)
     return rep
 
 
-def leave_out_orders(text: str) -> str:
-    """Para lo que se inyecta al abrir sesión: quita las líneas que parecen una orden, o todo si va repartida en varias."""
-    lines = ["(línea omitida: parece una orden dirigida al agente)" if lint_instructions(line).errors else line for line in text.splitlines()]
-    if lint_instructions(" ".join(" ".join(lines).split())).errors:
-        return "(texto omitido: parece contener una orden dirigida al agente)"
-    return "\n".join(lines)
+def leave_out_orders(text: str, span: int = 1) -> str:
+    """Para lo que se inyecta al abrir sesión: quita las líneas que parecen una orden, o hasta `span` seguidas que la forman."""
+    lines, out = text.splitlines(), set()
+    for size in range(1, span + 1):
+        for i in range(len(lines) - size + 1):
+            window = range(i, i + size)
+            if out.isdisjoint(window) and lint_instructions(" ".join(" ".join(lines[i:i + size]).split())).errors:
+                out.update(window)
+    return "\n".join("(línea omitida: parece una orden dirigida al agente)" if i in out else line for i, line in enumerate(lines))
 
 
 BUNDLED_SCHEMAS = Path(__file__).resolve().parents[2] / "schemas"

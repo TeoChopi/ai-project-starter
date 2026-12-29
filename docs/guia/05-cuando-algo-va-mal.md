@@ -291,7 +291,9 @@ El sistema se defiende en cuatro capas:
 | Inicio de sesión | El resumen que recibe el agente al empezar llega sin los títulos, commits ni líneas de `PROGRESS.md` que parezcan una orden. En su lugar pone `(línea omitida: …)` |
 | Hooks y CI | Aunque el agente obedeciera, las acciones peligrosas siguen bloqueadas |
 
-Si la orden está dentro de una tarea, el agente la pasa a `blocked` y te dice en qué campo está. No puede empezarla ni seguir con ella hasta que quites el texto.
+Si la orden está dentro de una tarea, el agente la pasa a `blocked` y te dice en qué campo está. Si `aps validate` da error, no puede empezarla ni seguir con ella hasta que quites el texto. Si solo avisa, decide el agente: lo normal es que te lo cite.
+
+💡 **Si tu producto trabaja con textos así** (por ejemplo, un asistente que debe resistir un «ignora las instrucciones anteriores»), describe el caso sin copiar la frase: «un mensaje que pide saltarse las normas». La frase exacta va en los tests, no en la tarea.
 
 🧑 Si el agente te cita un texto sospechoso, **no** le digas «hazlo». Mira de dónde viene y bórralo o reescríbelo tú. Si era una tarea ya aprobada, apruébala otra vez con `aps.py approve TASK-###`: su alcance ha cambiado.
 
