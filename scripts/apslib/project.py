@@ -36,7 +36,11 @@ DEFAULT_CONFIG = {
     "project_id": "PROJECT-KEY",
     "approval": {"mode": "solo", "approvers": [], "label": "human-approved", "min_approvals": 1},
     "protected_paths": ["AGENTS.md", "CLAUDE.md", "ai-project.json", ".claude/**", ".github/**", "schemas/**", "scripts/**"],
-    "secret_globs": [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.jks", "*.keystore", "local.properties"],
+    "secret_globs": [
+        ".env", ".env.*", "*.pem", "*.key", "*.p8", "*.p12", "*.pfx", "*.jks", "*.keystore", "*.mobileprovision",
+        "local.properties", "keystore.properties", "secrets.properties", "service-account*.json", "*credentials*.json",
+        "*.tfstate", "*.tfstate.*", "id_rsa*", "id_ed25519*", ".netrc", ".npmrc", ".pypirc",
+    ],
     "test_globs": ["**/test/**", "**/tests/**", "**/*.test.*", "**/*.spec.*", "**/test_*.py"],
     "skip_markers": ["@Ignore", "@Disabled", ".skip(", "xit(", "@pytest.mark.skip"],
     "task_dirs": ["docs/06-delivery/tasks", "specs/*/tasks"],

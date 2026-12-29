@@ -138,6 +138,22 @@ class GithubTest(unittest.TestCase):
             with self.subTest(found), mock.patch.object(gitutil, "version", lambda: found):
                 self.assertEqual(github.git_check().level, level)
 
+    def test_doctor_says_which_secrets_the_agent_can_read(self):
+        def warning():
+            return [c for c in github.local_checks(Project.load(self.tp.dir)) if "puede leer" in c.text]
+
+        cfg = json.loads((self.tp.dir / "ai-project.json").read_text(encoding="utf-8"))
+        self.tp.write_json("ai-project.json", {**cfg, "secret_globs": [".env", "*.secreto"]})
+        self.tp.write_json(".claude/settings.json", {"permissions": {"deny": ["Read(.env)", "Read(*.secreto)"]}})
+        self.assertEqual(warning(), [])
+        self.tp.write_json(".claude/settings.json", {"permissions": {"deny": ["Read(.env)"]}})
+        (check,) = warning()
+        self.assertEqual(check.level, "warn")
+        self.assertIn("Read(*.secreto)", check.fix)
+        for broken in ("{roto", '{"permissions": {"deny": null}}'):
+            self.tp.write(".claude/settings.json", broken)
+            self.assertIn(".env", warning()[0].text)
+
     def test_doctor_detects_private_free_repo(self):
         fake = FakeGh([
             ("api repos/ana/mi-app/rules/branches/main", (1, "", "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)")),

@@ -148,6 +148,15 @@ def git_check() -> Check:
     return Check("warn", f"git {found[0]}.{found[1]}: `aps gate` necesita la 2.38 para analizar ramas que no están al día (en CI ya la hay)", "brew install git")
 
 
+def readable_secrets(project: Project) -> List[str]:
+    """Patrones de secret_globs que Claude Code deja leer: su herramienta de lectura no pasa por hooks, solo por permisos."""
+    try:
+        deny = json.loads((project.root / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]["deny"] or []
+    except (OSError, ValueError, KeyError, TypeError):
+        deny = []
+    return [g for g in project.cfg("secret_globs") if f"Read({g})" not in deny]
+
+
 def local_checks(project: Project) -> List[Check]:
     out: List[Check] = []
     root = project.root
@@ -182,6 +191,10 @@ def local_checks(project: Project) -> List[Check]:
     leftovers = [p for p in (".template", "copier.yml") if (root / p).exists()] if cfg.get("project_id") not in (None, "", "PROJECT-KEY") else []
     if leftovers:
         out.append(Check("warn", f"Quedan ficheros de la plantilla: {leftovers}", "bórralos en una PR"))
+    readable = readable_secrets(project)
+    if readable:
+        out.append(Check("warn", f"El agente puede leer ficheros que ai-project.json considera secretos: {readable}",
+                         "añade " + ", ".join(f'"Read({g})"' for g in readable) + " a permissions.deny en .claude/settings.json, antes de las reglas con !"))
     rep = rules.validate_project(project)
     out.append(Check("ok", f"aps validate: sin errores ({len(rep.warnings)} aviso(s))") if not rep.errors
                else Check("fail", f"aps validate: {len(rep.errors)} error(es)", "python3 scripts/aps.py validate"))
