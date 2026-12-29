@@ -991,6 +991,25 @@ class HiddenByGitTest(unittest.TestCase):
                 self.assertIn(("human_gate", "protected", rel), self.found(add=False))
                 self.p.git("reset", "-q", "--hard", "base")
 
+    def test_a_task_or_document_that_the_system_stops_reading(self):
+        """En Linux, con otras mayúsculas, `aps validate` ya no lo encuentra y saldría en verde."""
+        self.p.write_task(task())
+        self.p.write("docs/02-product/prd.md", "---\nstatus: draft\n---\n# PRD\n")
+        self.start()
+        cases = (("docs/06-delivery/tasks", "docs/06-delivery/Tasks", "docs/06-delivery/Tasks/TASK-001.json"),
+                 ("docs/06-delivery/tasks/TASK-001.json", "docs/06-delivery/tasks/TASK-001.JSON", "docs/06-delivery/tasks/TASK-001.JSON"),
+                 ("docs/02-product/functional-requirements.md", "docs/02-product/functional-requirements.MD", "docs/02-product/functional-requirements.MD"),
+                 ("docs/06-delivery/epics.json", "docs/06-delivery/Epics.json", "docs/06-delivery/Epics.json"),
+                 ("docs/02-product", "docs/02-Product", "docs/02-Product/functional-requirements.md"))
+        for old, new, expected in cases:
+            with self.subTest(new):
+                self.p.git("mv", old, "temporal")
+                self.p.path(new).parent.mkdir(parents=True, exist_ok=True)
+                self.p.git("mv", "temporal", new)
+                self.assertIn(("human_gate", "name", expected), self.found())
+                self.p.git("reset", "-q", "--hard", "base")
+                self.p.git("clean", "-fdq")
+
     def test_changing_only_the_case_of_a_name_is_not_a_clash(self):
         self.p.write("src/vista.kt", "class Vista\n" * 5)
         self.p.write("src/nuevo.kt", "class Nuevo\n")

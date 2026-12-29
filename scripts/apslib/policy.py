@@ -59,6 +59,15 @@ def _rel(project: Project, file_path: str) -> Optional[str]:
     return project.locate(project.root / file_path)
 
 
+def _is_test(project: Project, rel: str, written: str) -> bool:
+    """Los patrones de test distinguen mayúsculas: vale el nombre del disco o el que se ha escrito."""
+    try:
+        typed = (project.root / written.strip().strip("'\"")).resolve().relative_to(project.root).as_posix()
+    except (OSError, ValueError):
+        typed = rel
+    return project.is_test_path(rel) or project.is_test_path(typed)
+
+
 def _apply_edit(old: str, old_s: str, new_s: str, replace_all: bool) -> Optional[str]:
     if old_s == "":
         return None if old.strip() else new_s  # así escribe Edit un fichero nuevo o vacío
@@ -104,7 +113,7 @@ def _locks(project: Project) -> List[Tuple[str, str]]:
     Los de una tarea terminada ya no cuentan: las siguientes pueden cambiarlos, y la puerta de CI avisará.
     """
     tasks = [t.data for t in project.load_tasks() if t.data and t.data.get("status") != "done"]
-    return [(str(d.get("id")), pattern) for d in tasks for pattern in locked_patterns(d)]
+    return [(str(d.get("id")), project.on_disk(pattern)) for d in tasks for pattern in locked_patterns(d)]
 
 
 def _locked_test(rel: str, locks: List[Tuple[str, str]]) -> Optional[Decision]:
@@ -151,7 +160,7 @@ def decide_file_edit(project: Project, tool_name: str, tool_input: dict, env: Op
     if rel == EPICS_FILE and new_text is not None:
         return _decide_epics_edit(rel, old_text or "", new_text)
 
-    if project.is_test_path(rel) and new_text is not None:
+    if new_text is not None and _is_test(project, rel, file_path):
         markers = project.cfg("skip_markers")
         old_count = sum((old_text or "").count(m) for m in markers)
         new_count = sum(new_text.count(m) for m in markers)
@@ -326,6 +335,11 @@ ASK_PATTERNS = [
 ]
 
 
+# En un Mac, Git y APS.py ejecutan git y aps.py. Solo se igualan los nombres de programa: en las opciones, «-n» y «-N» no son lo mismo.
+_PROGRAMS = re.compile(r"\b(git|gh|aps\.py|curl|wget|sudo|(?:ba|z|da)?sh|rm|npm|pnpm|yarn|bun|gradlew?|fastlane|twine|cargo|pod|docker|firebase|vercel|terraform|"
+                       r"kubectl|claude|pip3?|uv|poetry|go|gem|brew|bundle|swift|python3?|node|ruby|perl|deno)\b", re.I)
+
+
 def _segments(command: str) -> List[List[str]]:
     segs = []
     for part in _SEP.split(command):
@@ -337,8 +351,8 @@ def _segments(command: str) -> List[List[str]]:
         except ValueError:
             toks = part.split()
         # quita prefijos de entorno (VAR=x cmd) y envoltorios habituales
-        while toks and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[0]) or toks[0] in {"sudo", "env", "command", "builtin", "time", "nice", "nohup", "timeout"}):
-            if toks[0] == "timeout" and len(toks) > 1:
+        while toks and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[0]) or toks[0].lower() in {"sudo", "env", "command", "builtin", "time", "nice", "nohup", "timeout"}):
+            if toks[0].lower() == "timeout" and len(toks) > 1:
                 toks = toks[2:]
             else:
                 toks = toks[1:]
@@ -430,11 +444,12 @@ def _on_protected_branch(project: Project) -> bool:
 
 def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> Optional[Decision]:
     cmd = command or ""
+    known = _PROGRAMS.sub(lambda m: m.group().lower(), cmd)
     for rx, why in DENY_PATTERNS:
-        if re.search(rx.pattern, cmd, re.I):  # en un Mac, APS.py y GH ejecutan aps.py y gh
+        if rx.search(known):
             return Decision("deny", f"{why} {HUMAN_HINT}")
 
-    if re.search(r"\bgit\s+commit\b", cmd) and _on_protected_branch(project):
+    if re.search(r"\bgit\s+commit\b", known) and _on_protected_branch(project):
         return Decision("deny", "Estás en una rama protegida: crea la rama de la fase antes de hacer commit "
                                 "(docs/WORKFLOW.md → Ramas y PR), p. ej. `git switch -c spec/001-slug`.")
 
@@ -469,7 +484,7 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> O
             return Decision("deny", f"El comando ({prog}) modifica {rel}, que es una ruta protegida. {HUMAN_HINT}")
         if project.is_governed(rel):
             return Decision("deny", f"El comando ({prog}) modifica {rel}. Edita tareas, épicas y documentos gobernados con las herramientas de edición, para que se apliquen las reglas de estado y aprobación.")
-        if prog in {"rm", "unlink", "shred", "git rm", "mv", "git mv"} and project.is_test_path(rel):
+        if prog in {"rm", "unlink", "shred", "git rm", "mv", "git mv"} and _is_test(project, rel, raw):
             return Decision("deny", f"Borrar o mover tests ({rel}) requiere aprobación humana. Marca la tarea blocked y explica el motivo.")
         locks = _locks(project) if locks is None else locks
         locked = _locked_test(rel, locks)
@@ -477,7 +492,7 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> O
             return locked
 
     # 3) scripts en línea que escriben en ficheros gobernados (python -c, node -e...)
-    if re.search(r"\b(python3?|node|ruby|perl|deno|bun)\b[^;&|\n]*\s-(c|e|p)\b", cmd) and re.search(r"(open\(|write|writeFile|unlink|remove|rename|copy|replace)", cmd):
+    if re.search(r"\b(python3?|node|ruby|perl|deno|bun)\b[^;&|\n]*\s-(c|e|p)\b", known) and re.search(r"(open\(|write|writeFile|unlink|remove|rename|copy|replace)", cmd):
         for toks in segs:
             for tok in toks:
                 for rel in _word_paths(project, tok):
@@ -486,7 +501,7 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> O
 
 
     for rx, why in ASK_PATTERNS:
-        if re.search(rx.pattern, cmd, re.I):
+        if rx.search(known):
             return Decision("ask", why)
     return None
 

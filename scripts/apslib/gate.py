@@ -224,6 +224,8 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
         clash = _case_clash(path, before, after) if code in "ARC" else None
         if clash:
             findings.append(Finding("human_gate", "name", path, f"solo se diferencia de {clash} en las mayúsculas: en macOS y Windows es el mismo nombre"))
+        elif code in "ARC" and project.is_lost_by_case(path):
+            findings.append(Finding("human_gate", "name", path, "con estas mayúsculas, en Linux el sistema no lo encuentra y sus reglas dejan de aplicarse"))
 
         if "\\" in path and code != "D":
             findings.append(Finding("human_gate", "name", path, "barra invertida en el nombre: en Windows sería una carpeta y en Linux o macOS no"))
