@@ -76,12 +76,12 @@ Al terminar verás un mensaje como `Proyecto MI-APP inicializado (aprobación: s
 
 ```bash
 cd mi-proyecto
-git init
+git init -b main
 git add -A
 git commit -m "chore: proyecto desde AI Project Starter"
 ```
 
-`git init` crea el repositorio local; los otros dos comandos guardan todos los ficheros en un primer commit.
+`git init -b main` crea el repositorio local, con `main` como rama principal; los otros dos comandos guardan todos los ficheros en un primer commit.
 
 ### Paso 4. Súbelo a GitHub
 
@@ -132,6 +132,7 @@ A partir de aquí, el README de tu proyecto explica el trabajo del día a día.
 | `init cambia la configuración protegida y solo lo ejecuta una persona` | Has lanzado Copier desde dentro de Claude Code. | Ejecútalo en una terminal normal, fuera de Claude Code. |
 | `project-id debe ir en MAYÚSCULAS` | La clave tiene minúsculas o espacios. | Repite el paso 2 con una clave como `MI-APP`. |
 | `git push` rechazado | El repositorio de GitHub no estaba vacío. | Crea otro repositorio sin README, .gitignore ni licencia. |
+| `error: src refspec main does not match any` | Tu rama se llama `master`: creaste el repositorio con `git init`, sin `-b main`. | `git branch -M main` y repite el `push`. |
 | La ejecución **governance** sale en rojo | Abre la ejecución en **Actions** y lee el paso que falla. | Si no lo entiendes, pide a Claude Code que lo revise con el enlace. |
 
 ### Alternativa sin Copier
