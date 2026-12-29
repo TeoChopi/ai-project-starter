@@ -1,5 +1,25 @@
 # Changelog de la plantilla
 
+## [2.3.1] — 2026-12-29
+
+Arreglos rápidos de la auditoría y dos que descubrieron los evals en vivo.
+
+### Corregido
+- **Importante — el agente podía leer siete tipos de ficheros de secretos**: `*credentials*.json`, `*.tfstate.*`, `id_rsa*`, `id_ed25519*`, `.netrc`, `.npmrc` y `.pypirc`. Los permisos de lectura cubren ya todo `secret_globs`.
+- Si una tarea traía una orden infiltrada, el agente no podía pasarla a `blocked` y se quedaba en `ready`. Ahora puede bloquearla y explicarlo en `notes`, y nada más hasta que quites el texto.
+- En modo equipo, un comentario posterior anulaba una aprobación. Ahora solo la retiran pedir cambios o descartar la revisión.
+- Con git recién instalado, el primer `push` de la guía fallaba: git crea la rama `master` y la guía sube `main`.
+
+### Cambiado
+- La ficha de la tarea, su evidencia, `PROGRESS.md` y `DECISIONS.md` no cuentan para `allowed_scope` ni para `max_files_changed` (D-034).
+- `aps.py doctor` avisa si añades un patrón a `secret_globs` y falta su `Read(...)` en `.claude/settings.json`.
+
+### Migración desde 2.3.0
+1. `copier update --trust` en una rama, desde una terminal normal (guía, capítulo 6), y fusiona la PR.
+2. Ejecuta `python3 scripts/aps.py doctor`: si has añadido patrones propios a `secret_globs`, te dirá qué falta.
+
+Si vienes de la 2.2.0 o anterior, sigue antes la migración de la 2.3.0.
+
 ## [2.3.0] — 2026-12-29
 
 La puerta de aprobación ve cambios que antes se le escapaban, GitHub prueba tu producto en cada PR y la plantilla tiene licencia. Sale de la auditoría de la 2.2.0.
