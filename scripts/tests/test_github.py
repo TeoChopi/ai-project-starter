@@ -25,7 +25,7 @@ class FakeGh:
         for prefix, resp in self.responses:
             if key.startswith(prefix):
                 return resp
-        return (1, "", "Not Found")
+        return (1, "", "gh: Not Found (HTTP 404)")  # así lo escribe gh
 
 
 class GithubTest(unittest.TestCase):
@@ -100,6 +100,11 @@ class GithubTest(unittest.TestCase):
                 self.assertEqual("product" in [c["context"] for c in checks], on_main)
                 self.assertEqual(len(checks), 5 if on_main else 4)
                 self.assertEqual("product.yml" in out.getvalue(), not on_main)
+
+    def test_a_404_in_the_name_of_the_repository_is_not_an_answer(self):
+        for err, expected in (("gh: Not Found (HTTP 404)", False), ("Get repos/ana/app-404/contents: i/o timeout", None), ("gh: Bad Gateway (HTTP 502)", None)):
+            with self.subTest(err):
+                self.assertIs(github.product_on_main("ana/app-404", lambda args, stdin=None: (1, "", err))[0], expected)
 
     def test_an_api_error_does_not_relax_the_protection(self):
         fake = FakeGh([(self.PRODUCT, (1, "", "gh: Bad Gateway (HTTP 502)")), ("api repos/ana/mi-app/labels/", (0, "{}", "")),

@@ -38,7 +38,7 @@ def explain_failure(tasks: List[dict], only_last_failed: bool) -> Tuple[bool, st
     if waiting:
         why = "; ".join(f"los tests de {test} esperan a {', '.join(pending)}" for test, pending in waiting.items())
         if not only_last_failed:
-            return False, f"Hay tests en rojo a propósito ({why}), pero solo se acepta que falle el último comando de verify.commands, que debe ser el de los tests, y sin agotar su tiempo."
+            return False, f"Hay tests en rojo a propósito ({why}), pero solo se acepta que falle el último comando de verify.commands, y sin agotar su tiempo. Pon ahí los tests. Si lo que falla antes también mira los tests (tsc, mypy), únelo al último con &&."
         claims = [str(t.get("id")) for t in tasks if t.get("status") in FINISHED - {"done"} and not _delivered_red(t)]
         text = f"Han fallado los tests y se acepta porque {why}. Comprueba en el log que solo fallan esos."
         return True, text + "".join(f" {task} dice que ha terminado: comprueba que no falla nada suyo." for task in claims)

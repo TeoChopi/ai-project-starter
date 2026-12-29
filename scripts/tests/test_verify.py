@@ -113,6 +113,14 @@ class VerifyTest(unittest.TestCase):
                 code, last, out = self.verify()
                 self.assertEqual((code, last), (expected, "Resultado: FAIL" if expected else "Resultado: ROJO ESPERADO"))
                 self.assertEqual("solo se acepta que falle el último comando" in out, bool(expected), out)
+                self.assertEqual("únelo al último con &&" in out, bool(expected), out)
+
+    def test_type_checking_the_tests_goes_with_them(self):
+        # Un test que usa una función que aún no existe tampoco pasa la comprobación de tipos (tsc, mypy).
+        self.task(1, "done", "test", evidence=[RED])
+        self.task(2, "backlog", depends=[1])
+        self.commands("exit 0", "exit 2 && exit 1")
+        self.assertEqual(self.verify()[:2], (0, "Resultado: ROJO ESPERADO"))
 
     def test_running_out_of_time_is_never_expected(self):
         self.commands("los tests")

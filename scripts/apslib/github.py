@@ -68,7 +68,7 @@ def product_on_main(slug: str, runner: Runner) -> Tuple[Optional[bool], str]:
     code, _, err = runner(["api", f"repos/{slug}/contents/{PRODUCT_WORKFLOW}"])  # sin ref, GitHub mira la rama principal
     if code == 0:
         return True, ""
-    return (False, "") if "404" in err or "Not Found" in err else (None, err.strip()[:120])
+    return (False, "") if "HTTP 404" in err else (None, err.strip()[:120])
 
 
 def ruleset_payload(mode: str, min_approvals: int = 1, product: bool = True) -> dict:
