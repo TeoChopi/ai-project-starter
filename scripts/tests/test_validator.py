@@ -2,6 +2,7 @@
 import csv
 import json
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -44,6 +45,68 @@ class ValidatorTest(unittest.TestCase):
         self.p.write_task(task(type=["task"]))
         rep = self.run_rules()
         self.assertTrue(rep.errors)
+
+    def test_malformed_data_gives_an_error_that_names_the_file(self):
+        """Nunca una traza de Python: no dice qué fichero hay que corregir."""
+        done = task(status="done", approvals=READY_APPROVAL + [{"gate": "done", "by": "teo", "at": "2026-12-17"}])
+        cfg = json.loads((REPO / "ai-project.json").read_text(encoding="utf-8"))
+        rel = "docs/06-delivery/tasks/TASK-001.json"
+        cases = {
+            "configuración rota": ("ai-project.json", "{"),
+            "configuración que no es un objeto": ("ai-project.json", "[]"),
+            "approval como lista": ("ai-project.json", json.dumps({**cfg, "approval": []})),
+            "task_dirs numérico": ("ai-project.json", json.dumps({**cfg, "task_dirs": 5})),
+            "task_dirs con una ruta absoluta": ("ai-project.json", json.dumps({**cfg, "task_dirs": ["/docs/tareas"]})),
+            "governed_docs con un nombre imposible": ("ai-project.json", json.dumps({**cfg, "governed_docs": ["a\u0000b"]})),
+            "risk_policy como lista": ("ai-project.json", json.dumps({**cfg, "risk_policy": []})),
+            "épicas como lista": ("docs/06-delivery/epics.json", "[]"),
+            "epics numérico": ("docs/06-delivery/epics.json", '{"project_id": "X", "epics": 5}'),
+            "ID de épica como lista": ("docs/06-delivery/epics.json", '{"project_id": "X", "epics": [{"id": ["EP-001"], "title": "t", "status": "approved"}]}'),
+            "risk como lista": (rel, json.dumps({**done, "risk": ["low"]})),
+            "requirement_ids numérico": (rel, json.dumps({**done, "requirement_ids": 5})),
+            "dependency_ids numérico": (rel, json.dumps({**done, "dependency_ids": 5})),
+            "ID de criterio como lista": (rel, json.dumps({**done, "acceptance_criteria": [{"id": ["AC-001"], "given": "a", "when": "b", "then": "c"}]})),
+            "gate como lista": (rel, json.dumps({**done, "approvals": [{"gate": ["ready"], "by": "teo", "at": "2026-12-16"}]})),
+            "evidence numérico": (rel, json.dumps({**done, "evidence": 5})),
+            "ac_ids numérico": (rel, json.dumps({**done, "evidence": [{"type": "manual_check", "ref": "x", "ac_ids": 5}]})),
+            "allowed_scope numérico": (rel, json.dumps({**done, "execution": {**done["execution"], "allowed_scope": 5}})),
+            "evidencia con un nombre imposible": (rel, json.dumps({**done, "evidence": [{"type": "test_report", "ref": "a\u0000b", "summary": "x"}]})),
+            "tarea en Latin-1": (rel, json.dumps(task(title="Añadir"), ensure_ascii=False).encode("latin-1")),
+            "documento en Latin-1": ("docs/02-product/prd.md", "---\nstatus: draft\n---\n# Visión\n".encode("latin-1")),
+            "requisitos en Latin-1": ("docs/02-product/functional-requirements.md", "| FR-101 | Añadir | Must | Aprobado |\n".encode("latin-1")),
+            "spec en Latin-1": ("specs/001-vision/spec.md", "---\nid: SPEC-001\nstatus: draft\n---\n# Visión\n".encode("latin-1")),
+        }
+        for name, (path, content) in cases.items():
+            with self.subTest(name):
+                p = TempProject()
+                self.addCleanup(p.cleanup)
+                target = p.write(path, "")
+                target.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+                rep = rules.validate_project(Project.load(p.dir))
+                self.assertTrue([e for e in rep.errors if path in e or path.rsplit("/", 1)[0] in e], rep.errors)
+                out = subprocess.run([sys.executable, str(REPO / "scripts/aps.py"), "--root", str(p.dir), "validate"], capture_output=True, text=True)
+                self.assertEqual((out.returncode, "Traceback" in out.stderr), (1, False), out.stderr[-400:])
+
+    def test_a_document_that_is_a_folder_or_a_broken_link(self):
+        (self.p.dir / "docs/02-product/vision.md").mkdir()
+        os.symlink("/no/existe", self.p.dir / "docs/02-product/roto.md")
+        rep = self.run_rules()
+        self.assertError(rep, "docs/02-product/roto.md")
+
+    def test_the_rest_is_still_checked_when_one_task_is_malformed(self):
+        self.p.write_task(task(id="TASK-001", evidence=5))
+        self.p.write_task(task(id="TASK-002", requirement_ids=["FR-999"], dependency_ids=["TASK-001"]))
+        rep = self.run_rules()
+        self.assertError(rep, "TASK-001.json: evidence")
+        self.assertError(rep, "TASK-002.json: el requisito FR-999")
+        self.assertFalse([e for e in rep.errors if "dependencia inexistente" in e], rep.errors)
+
+    def test_a_file_name_cannot_forge_a_line_of_the_log(self):
+        """En GitHub Actions, una línea que empieza por ::error es una orden."""
+        self.p.write("docs/02-product/a\n::error file=x::falso.md", "---\nstatus: listo\n---\n")
+        out = subprocess.run([sys.executable, str(REPO / "scripts/aps.py"), "--root", str(self.p.dir), "validate"], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 1)
+        self.assertFalse([line for line in (out.stdout + out.stderr).splitlines() if line.startswith("::")], out.stderr)
 
     def test_long_dependency_chain_no_recursion_error(self):
         n = 1500
@@ -213,6 +276,15 @@ class LinksTest(unittest.TestCase):
         (d / "docs/guia/b.md").write_text("## Sección\n")
         problems = links.check(d, ["docs/guia/*.md"])
         self.assertEqual(len(problems), 2, problems)
+
+    def test_a_document_that_is_not_utf8_is_reported(self):
+        p = TempProject()
+        self.addCleanup(p.cleanup)
+        p.write("docs/guia/a.md", "[b](b.md#visión)\n")
+        p.write("docs/guia/b.md", "").write_bytes("# Visión\n".encode("latin-1"))
+        from apslib import links
+        problems = links.check(p.dir)
+        self.assertTrue([x for x in problems if x.startswith("docs/guia/b.md") and "UTF-8" in x], problems)
 
     def test_repository_docs_have_no_broken_links(self):
         from apslib import links

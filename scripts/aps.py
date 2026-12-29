@@ -46,9 +46,9 @@ def _project(args) -> Project:
 
 def _print_report(rep: rules.Report, ok_msg: str) -> int:
     for w in rep.warnings:
-        print(f"AVISO: {w}")
+        print(gate_mod.printable(f"AVISO: {w}"))
     for e in rep.errors:
-        print(f"ERROR: {e}", file=sys.stderr)
+        print(gate_mod.printable(f"ERROR: {e}"), file=sys.stderr)
     if rep.errors:
         print(f"Validación fallida: {len(rep.errors)} error(es), {len(rep.warnings)} aviso(s).", file=sys.stderr)
         return 1
@@ -63,8 +63,7 @@ def cmd_validate(args) -> int:
     if args.json:
         print(json.dumps({"errors": rep.errors, "warnings": rep.warnings}, ensure_ascii=False, indent=2))
         return 1 if rep.errors else 0
-    n = len(proj.load_tasks())
-    return _print_report(rep, f"OK: {n} tarea(s) válidas")
+    return _print_report(rep, "" if rep.errors else f"OK: {len(proj.load_tasks())} tarea(s) válidas")
 
 
 def cmd_export(args) -> int:
@@ -464,7 +463,7 @@ def cmd_links(args) -> int:
 
     problems = links.check(_project(args).root)
     for pr in problems:
-        print(f"ERROR: {pr}", file=sys.stderr)
+        print(gate_mod.printable(f"ERROR: {pr}"), file=sys.stderr)
     if problems:
         print(f"Enlaces: {len(problems)} problema(s).", file=sys.stderr)
         return 1
