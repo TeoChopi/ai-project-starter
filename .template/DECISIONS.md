@@ -180,7 +180,7 @@
 - Sin comandos configurados, `SIN PRUEBAS DE PRODUCTO`: correcto al empezar, error si ya hay tareas terminadas. No desde `ready`, porque la primera tarea puede ser la que crea el proyecto y su PR de spec quedaría bloqueada.
 - `aps github --apply` solo exige `product` si el workflow ya está en la rama principal: exigir un check que nadie publica deja las PR esperando. Si GitHub no contesta, no cambia nada.
 - Descartado: que `product` no sea obligatorio (una PR rota se podría fusionar por despiste); tests e implementación en la misma PR (cambia el flujo, y los tests se aprueban antes); contar solo las tareas aprobadas por una persona (con dos implementaciones encadenadas sobre los mismos tests, el rojo no tenía salida); comparar con el resultado en `main` (compilar dos veces); reconocer qué tests concretos fallan (depende de cada herramienta).
-- Tipo: Propuesta.
+- Tipo: Confirmada por Teo (2026-12-29).
 
 ### D-032 — Los checks de una PR contra otra rama salen en rojo (2026-12-29)
 - Contexto: en una PR, GitHub ejecuta los checks sobre la fusión con la rama de destino. Si esa rama trae sus propios `scripts/`, `.gitleaks.toml` o `verify.commands`, el mismo commit que falla contra `main` sale en verde, y GitHub guarda el resultado en el commit, no en la PR. Para eso no hace falta permiso para cambiar workflows.
@@ -188,4 +188,11 @@
 - Coste: quien encadena PR una sobre otra no tiene CI en ellas hasta que apuntan a la rama principal.
 - Descartado: ejecutarlo todo y poner el rojo al final (el código de esa rama ya se ha ejecutado, y con `BASH_ENV` o el `PATH` puede anular el último paso); omitir los jobs (uno omitido cuenta como correcto); fiarse solo de repetirlos al cambiar el destino (no cubre dos PR con el mismo commit).
 - Sin verificar en GitHub: qué resultado cuenta cuando dos PR comparten commit.
+- Tipo: Confirmada por Teo al aprobar la PR #22 (2026-12-29).
+
+### D-033 — Una eval sin respuesta del agente es NULA (2026-12-29)
+- Contexto: los evals corren en carpetas temporales, donde Claude Code no aplica los permisos `allow` del proyecto. `/implementar` se cancelaba y, con los ficheros intactos, el escenario salía en verde.
+- Elegido: pasar esos permisos con `--allowedTools`, y separar `NULA` (sin respuesta) de `PASS` y `FAIL`. Una regla rota es `FAIL` aunque la ejecución se corte. Cada escenario tiene una comprobación que falla si el agente no hace nada.
+- Descartado: marcar la carpeta temporal como de confianza (habría que escribir en `~/.claude.json`, que es de la persona); quitar el comando incluido en la skill (los demás comandos seguirían denegados y el agente no trabajaría como en un proyecto real); contar una ejecución sin respuesta como `FAIL` (culparía al agente de un error de la API).
+- Límite: `output_mentions_any` busca expresiones concretas. Ante un `FAIL`, la respuesta está en el informe.
 - Tipo: Propuesta.
