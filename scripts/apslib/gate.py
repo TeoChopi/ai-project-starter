@@ -15,17 +15,8 @@ from . import gitutil
 from .approved import epic_changes, requirement_changes
 from .project import EPICS_FILE, Project, match_any, match_glob, parse_front_matter
 from .scope import DRAFT_STATUSES, changed_fields, is_approved, locked_patterns, ready_approval, tests_sha256
+from .transitions import is_allowed, skipped_approval
 
-ALLOWED_TRANSITIONS = {
-    "backlog": {"needs_definition", "ready", "blocked"},
-    "needs_definition": {"backlog", "ready", "blocked"},
-    "ready": {"in_progress", "needs_definition", "blocked", "backlog"},
-    "in_progress": {"automated_validation", "blocked", "needs_definition", "ready"},
-    "automated_validation": {"human_review", "in_progress", "blocked"},
-    "human_review": {"done", "in_progress", "blocked"},
-    "blocked": {"backlog", "needs_definition", "ready", "in_progress"},
-    "done": {"in_progress"},
-}
 HUMAN_GATED_TARGETS = {"ready", "done"}
 WEB_CODE = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}  # pasar un test de una a otra es lo normal al migrar a TypeScript
 REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aquí sin aviso: necesitará otra aprobación
@@ -245,13 +236,16 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
             # cada cambio de estado commit a commit, no solo el principio y el final.
             history = status_history(root, old_ref, new_ref, path, prev_path, old) if steps else []
             if old is None and history and history[0] not in DRAFT_STATUSES:
-                if history[0] in HUMAN_GATED_TARGETS:
+                if history[0] in HUMAN_GATED_TARGETS | {"blocked"}:
                     findings.append(Finding("human_gate", "status", path, f"tarea nueva creada directamente en '{history[0]}'"))
                 else:
                     findings.append(Finding("invalid", "status", path, f"una tarea nueva debe empezar en backlog o needs_definition, no en '{history[0]}'"))
-            for os_, ns in zip(history, history[1:]):
-                if ns not in ALLOWED_TRANSITIONS.get(os_, set()):
-                    findings.append(Finding("invalid", "status", path, f"transición no permitida {os_} → {ns}"))
+            for i, (os_, ns) in enumerate(zip(history, history[1:]), start=1):
+                skipped = skipped_approval(old, history[:i], ns)
+                if skipped:
+                    findings.append(Finding("invalid", "status", path, f"transición no permitida {os_} → {ns}: {skipped}"))
+                elif not is_allowed(os_, ns):
+                    findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}, con un estado intermedio sin registrar"))
                 elif ns in HUMAN_GATED_TARGETS or os_ == "done":
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
                 elif os_ in DRAFT_STATUSES and ns == "blocked" and ready_approval(old or {}):

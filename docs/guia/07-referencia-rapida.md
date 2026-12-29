@@ -89,6 +89,8 @@ Se ejecutan en la terminal, desde la carpeta del proyecto: `python3 scripts/aps.
 | `done` | Terminada y aprobada | 🧑 **solo tú** | `in_progress`, solo tú; lo habitual es crear una tarea `bug` enlazada |
 | `blocked` | Necesita una decisión | 🤖 / 🧑 | `backlog`, `needs_definition`, `ready`, `in_progress` |
 
+Cada cambio de estado va en su propio commit: `approval-gate` los lee uno a uno. Si falta un estado de trabajo, te pide la etiqueta. Si el salto evita tu aprobación (`ready` o `done`), la PR no se puede aprobar (capítulo 5, apartado 5.3).
+
 El diagrama, en el [capítulo 1](01-conceptos.md#15-la-vida-de-una-tarea).
 
 ---

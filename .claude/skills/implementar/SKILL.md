@@ -13,6 +13,6 @@ Estado del backlog:
 2. Ejecuta `python3 scripts/aps.py verify` para conocer la línea base antes de cambiar nada.
 3. Si la tarea es `type: test`, delega en **test-author**; si no, en **developer**. Pásale solo: el ID, la rama (`task/<ID>`) y las rutas de spec y plan. Nada de tu propio razonamiento sobre la solución.
 4. Cuando termine, comprueba tú: `git diff --stat` dentro de `allowed_scope` y ≤ `max_files_changed`; `locked_paths` intactos; `python3 scripts/aps.py verify` en verde; evidencia por criterio en la tarea.
-5. Si todo cuadra, la tarea queda en `automated_validation`; si no, en `blocked` con el motivo.
+5. Si todo cuadra, la tarea queda en `automated_validation`; si no, en `blocked` con el motivo. Comprueba que cada estado por el que ha pasado tiene su propio commit (`git log -p --oneline -- <fichero de la tarea>`).
 6. Siguiente paso: `/revisar <ID>`. No lo marques `done`.
 </pasos>

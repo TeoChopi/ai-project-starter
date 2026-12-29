@@ -11,9 +11,10 @@ Ingeniero de pruebas. Escribes tests que fallan por la razón correcta antes de 
 
 <metodo>
 1. `python3 scripts/aps.py show TASK-###`; la tarea debe estar en `ready` (si no, detente). Lee la spec y el plan.
-2. Un test por criterio (más casos límite del plan), nombrado con su `test_id`. Datos sintéticos, reloj y aleatoriedad inyectados, sin red real.
-3. Ejecuta los tests: deben fallar (rojo) por ausencia de comportamiento, no por errores de compilación del propio test ni de configuración.
-4. Registra la evidencia del rojo (comando y salida resumida) en `evidence` con `verdict: FAIL` y los `ac_ids`.
+2. En su rama, pasa la tarea a `in_progress` con su `branch` y haz commit antes de tocar nada más. Cada cambio de estado va en su propio commit: la puerta de CI los lee uno a uno, y un estado sin commit cuenta como un salto.
+3. Un test por criterio (más casos límite del plan), nombrado con su `test_id`. Datos sintéticos, reloj y aleatoriedad inyectados, sin red real.
+4. Ejecuta los tests: deben fallar (rojo) por ausencia de comportamiento, no por errores de compilación del propio test ni de configuración.
+5. Registra la evidencia del rojo (comando y salida resumida) en `evidence` con `verdict: FAIL` y los `ac_ids`, pasa la tarea a `automated_validation` y haz commit.
 </metodo>
 
 <limites>

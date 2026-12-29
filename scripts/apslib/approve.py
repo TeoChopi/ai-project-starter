@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from . import gitutil, rules
-from .gate import ALLOWED_TRANSITIONS
 from .project import EPICS_FILE, FRONT_RE, REQ_ID_RE, Project, parse_front_matter, repeated_json_keys
 from .scope import ready_approval, scope_sha256, tests_sha256
+from .transitions import committed_status, is_allowed
 
 READY_FROM = {"backlog", "needs_definition", "blocked"}
 PROTECTED_BRANCHES = {"main", "master"}
@@ -173,13 +173,6 @@ def _committed_files(project: Project) -> Dict[str, str]:
         return {}  # sin repositorio o sin ningún commit
 
 
-def _committed_status(project: Project, rel: str) -> Optional[str]:
-    try:
-        return json.loads(gitutil.show(project.root, "HEAD", rel) or "{}").get("status")
-    except (ValueError, AttributeError):
-        return None
-
-
 def approve_task(plan: Plan, project: Project, path: Path, by: str, today: str,
                  pr: Optional[str], risk: Optional[str]) -> None:
     rel = project.rel(path)
@@ -215,11 +208,11 @@ def approve_task(plan: Plan, project: Project, path: Path, by: str, today: str,
         raise ApproveError(f"{tid} ya está en '{old}'")
     else:
         raise ApproveError(f"{tid} está en '{old}': el agente aún no ha terminado (para cerrarla tiene que llegar a human_review)")
-    if not stale and entry["gate"] in ("ready", "done") and entry["gate"] not in ALLOWED_TRANSITIONS.get(old, set()):
+    if not stale and entry["gate"] in ("ready", "done") and not is_allowed(old, entry["gate"]):
         raise ApproveError(f"{tid} está en '{old}': no puede pasar a '{entry['gate']}'")
-    committed = _committed_status(project, rel)
-    if not risk and committed not in (None, old) and entry["gate"] not in ALLOWED_TRANSITIONS.get(committed, set()):
-        # La puerta valida los estados commit a commit: un salto no se puede arreglar con más commits.
+    committed = committed_status(project.root, rel)
+    if not risk and committed not in (None, old) and not is_allowed(committed, entry["gate"]):
+        # La puerta valida los estados commit a commit: un salto no se arregla con más commits.
         raise ApproveError(f"En el último commit, {tid} está en '{committed}'. Haz commit del paso a '{old}' y repite.")
     data.setdefault("approvals", []).append(entry)
     plan.set(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
