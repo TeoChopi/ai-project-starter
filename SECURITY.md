@@ -10,7 +10,7 @@ Las instrucciones en prosa (AGENTS.md, skills) orientan al agente; **no** son co
 |---|---|---|---|
 | 1. Permisos | `.claude/settings.json` | `deny`/`ask` de herramientas y rutas; sin modo bypass | se ejecuta otro programa que lee o escribe por su cuenta |
 | 2. Hooks | `.claude/hooks/` + `scripts/apslib/policy.py` | rutas protegidas, secretos, estados humanos, alcance bloqueado, tests, comandos peligrosos, puerta de dependencias | el agente encuentra una vía de shell no prevista (son heurísticas) |
-| 3. CI | `.github/workflows/governance.yml` | validación, secretos (gitleaks), puerta de aprobación humana con código de la rama base | alguien fusiona sin las comprobaciones obligatorias |
+| 3. CI | `.github/workflows/`: `governance.yml` y `product.yml` | validación, secretos (gitleaks), puerta de aprobación humana con código de la rama base, compilación y tests del producto | alguien fusiona sin las comprobaciones obligatorias |
 | 4. Repositorio | protección de rama + CODEOWNERS | nadie fusiona sin PR, checks verdes y aprobación | un administrador las desactiva |
 
 Las capas 3 y 4 son la frontera real: cualquier cosa que un agente consiga en local aparece en la PR, y si toca algo aprobado o protegido, exige aprobación humana. El resto del código no la exige: lo ves tú al revisar la PR.
@@ -66,6 +66,8 @@ Para que Claude Code te ayude a cambiar los guardarraíles, lanza la sesión tú
 - En modo `solo`, quien aprueba es la misma persona que pide el trabajo; la etiqueta solo prueba que alguien con acceso la puso. Si el agente usa tus credenciales de GitHub con permisos de escritura, GitHub no distingue entre tú y él. Un token que pueda abrir PR también puede poner etiquetas: los hooks bloquean los comandos habituales, pero no todos.
 - Una PR que modifica `.github/workflows/` puede alterar los propios checks: por eso `.github/` está en CODEOWNERS y exige revisión humana atenta. Tampoco basta con mirar esa PR: GitHub asocia los checks al commit, y un workflow cambiado en otra rama podría publicar un check con el mismo nombre. Lo que lo impide es que el token del agente no tenga permiso para cambiar workflows.
 - `secrets` no ve lo que gitleaks excluye por defecto (`package-lock.json`, `go.sum`, `node_modules/`, `vendor/github.com/`, `.svg`, `.pdf`, `.bin`…) ni un secreto en un fichero UTF-16.
+- `product` ejecuta los comandos que decides tú en `ai-project.json`, pero sobre el código de la PR: un cambio en los ficheros de compilación (`build.gradle.kts`, `package.json`…) puede dejar tests sin ejecutar. Mira esos cambios con atención, o añade esos ficheros a `protected_paths`.
+- `ROJO ESPERADO` acepta el fallo de un comando entero, no de un test concreto: mientras dura, otro fallo del mismo comando no se ve en el check, solo en su log. Termina cuando la tarea que debe poner los tests en verde dice que ha acabado.
 - En un repositorio privado con GitHub Free no hay rulesets ni protección de ramas: las comprobaciones avisan, pero no impiden fusionar. `aps.py doctor` lo detecta.
 - Las escrituras que hace un MCP (por ejemplo, Pencil sobre un `.pen`) no pasan por los hooks de edición. Por eso `approval-gate` pide aprobación humana para cualquier cambio en un `.pen` (`design_files`).
 - `approval-gate` compara siempre con la rama principal de GitHub (*default branch*), aunque la PR vaya a otra. Si trabajas con una rama de integración como `develop`, ponla como rama principal: si no, volverá a pedirte aprobación de lo que ya aprobaste en ella.

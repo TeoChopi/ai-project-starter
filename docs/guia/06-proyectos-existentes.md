@@ -244,6 +244,13 @@ $ git push -u origin chore/plantilla-2.1.0
 
 Abre la PR. Como toca guardarraíles (`scripts/`, `AGENTS.md`…), `approval-gate` te pedirá la etiqueta. Antes de ponerla, lee qué trae la versión en el registro de cambios de la plantilla (`.template/CHANGELOG.md`, en su repositorio) y comprueba que `ai-project.json → approval.approvers` sigue teniendo a tu gente.
 
+**Si vienes de la 2.2.0 o anterior**, la actualización trae `.github/workflows/product.yml`, que compila y prueba tu producto en cada PR. Sigue este orden:
+
+1. En esta misma PR, comprueba que `verify.commands` tiene tus comandos y prepara en `product.yml` lo que necesiten (capítulo 2, paso 7). Desde ahora ese fichero es tuyo: Copier no lo vuelve a tocar.
+2. Fusiona la PR.
+3. Ejecuta `python3 scripts/aps.py github --apply`, para que `main` exija también el check `product`.
+4. En las PR que ya tuvieras abiertas, fusiona `main`. Si no, se quedarán esperando ese check.
+
 ⚠️ `copier update` necesita el árbol de trabajo limpio. Si tienes cambios sin commit, verás:
 
 ```text
@@ -323,7 +330,7 @@ $ git restore .gitignore
 
 Si tu `.gitignore` o tu `CODEOWNERS` tenían cosas importantes, combínalos a mano con los de la plantilla en lugar de elegir uno de los dos.
 
-**4 · Dile cómo se compila y se prueba.** Rellena `verify.commands` en `ai-project.json` (capítulo 2, paso 7) con los comandos que ya usáis.
+**4 · Dile cómo se compila y se prueba.** Rellena `verify.commands` en `ai-project.json` (capítulo 2, paso 7) con los comandos que ya usáis, y prepara en `.github/workflows/product.yml` lo que necesiten para ejecutarse en GitHub.
 
 ✅ `python3 scripts/aps.py verify` termina en `Resultado: PASS`.
 

@@ -52,7 +52,7 @@ Fusiona la PR de una fase antes de empezar la siguiente: las fases leen lo aprob
 | Desglosar | `/desglosar` → planner | Tareas JSON en `backlog`/`needs_definition`, con tareas de tests de aceptación primero | Cada tarea a `ready` con `aps.py approve TASK-###` |
 | Refinar | `/refinar TASK-###` | Lista de problemas y redacción propuesta | — |
 | Implementar | `/implementar TASK-###` → developer | Código, tests, evidencia; tarea en `automated_validation` y PR en borrador | — |
-| Validar | CI (`governance.yml`), en esa PR | Tests, validación, secretos, trazabilidad | Checks verdes |
+| Validar | CI (`governance.yml` y `product.yml`), en esa PR | Validación, secretos, trazabilidad; compilación y tests del producto con `aps verify` | Checks verdes |
 | Revisar | `/revisar TASK-###` → qa, code-reviewer, security-reviewer según riesgo | Veredictos en `evidence`; tarea en `human_review` y PR lista para revisar | Persona revisa la PR y marca `done` |
 
 ### Exploración (`/explorar`)

@@ -214,13 +214,24 @@ def cmd_new_task(args) -> int:
 
 
 def cmd_verify(args) -> int:
+    from apslib import verify
+    from apslib.gate import printable
+
     proj = _project(args)
     print("== aps validate")
     rc = cmd_validate(argparse.Namespace(root=args.root, strict=False, json=False))
     cmds = proj.cfg("verify").get("commands", [])
     timeout = proj.cfg("verify").get("timeout_seconds", 900)
+    tasks = [t.data for t in proj.load_tasks() if isinstance(t.data, dict)]
     if not cmds:
-        print("AVISO: ai-project.json → verify.commands está vacío; define build, lint y tests del proyecto.")
+        unproven = verify.finished(tasks)
+        if unproven:
+            print(printable(f"ERROR: ai-project.json → verify.commands está vacío y hay tareas terminadas sin nada que compruebe el producto: {', '.join(unproven)}."))
+        else:
+            print("AVISO: ai-project.json → verify.commands está vacío; define build, lint y tests del proyecto antes de terminar la primera tarea.")
+        print("Resultado: SIN PRUEBAS DE PRODUCTO")
+        return rc or (1 if unproven else 0)
+    failed = []
     for c in cmds:
         print(f"== {c}")
         try:
@@ -230,7 +241,16 @@ def cmd_verify(args) -> int:
             ok = False
             print(f"TIMEOUT tras {timeout}s")
         print(f"{'PASS' if ok else 'FAIL'}: {c}")
-        rc = rc or (0 if ok else 1)
+        if not ok:
+            failed.append(c)
+    red = verify.expected_red(tasks) if failed and rc == 0 else {}
+    if red:
+        why = "; ".join(f"los tests de {test} esperan a {', '.join(pending)}" for test, pending in red.items())
+        text = printable(f"Han fallado {len(failed)} comando(s) y se acepta porque {why}. Comprueba en el log que solo fallan esos tests.")
+        print(f"::warning title=Rojo esperado::{text}" if os.environ.get("GITHUB_ACTIONS") else f"AVISO: {text}")
+        print("Resultado: ROJO ESPERADO")
+        return 0
+    rc = rc or (1 if failed else 0)
     print("Resultado:", "PASS" if rc == 0 else "FAIL")
     return rc
 

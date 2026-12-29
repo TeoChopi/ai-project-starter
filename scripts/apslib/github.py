@@ -21,6 +21,7 @@ from .project import Project
 RULESET_NAME = "proteger-main"
 MERGE_METHODS = ["merge", "squash"]  # con «rebase», main no tiene por qué quedar como la analizó approval-gate
 REQUIRED_CHECKS = ["validate", "secrets", "approval-gate", "dependency-review"]
+PRODUCT_CHECK, PRODUCT_WORKFLOW = "product", ".github/workflows/product.yml"
 PRO_MESSAGE = "Upgrade to GitHub Pro"
 # App de GitHub Actions en github.com: así solo cuentan los checks que publica Actions, no un estado con el
 # mismo nombre creado por otra app o con un token personal. Otro workflow del repositorio sí podría publicarlo.
@@ -57,7 +58,16 @@ def repo_slug(root: Path) -> Optional[str]:
 # ---------------------------------------------------------------------------
 # Ruleset
 # ---------------------------------------------------------------------------
-def ruleset_payload(mode: str, min_approvals: int = 1) -> dict:
+def required_checks(product: bool = True) -> List[str]:
+    """`product` solo si su workflow está en la rama principal: exigir un check que nadie publica deja las PR esperando para siempre."""
+    return REQUIRED_CHECKS + ([PRODUCT_CHECK] if product else [])
+
+
+def product_on_main(slug: str, runner: Runner) -> bool:
+    return runner(["api", f"repos/{slug}/contents/{PRODUCT_WORKFLOW}"])[0] == 0  # sin ref, GitHub mira la rama principal
+
+
+def ruleset_payload(mode: str, min_approvals: int = 1, product: bool = True) -> dict:
     team = mode == "team"
     return {
         "name": RULESET_NAME,
@@ -78,13 +88,13 @@ def ruleset_payload(mode: str, min_approvals: int = 1) -> dict:
             }},
             {"type": "required_status_checks", "parameters": {
                 "strict_required_status_checks_policy": False,
-                "required_status_checks": [{"context": c, "integration_id": ACTIONS_APP_ID} for c in REQUIRED_CHECKS],
+                "required_status_checks": [{"context": c, "integration_id": ACTIONS_APP_ID} for c in required_checks(product)],
             }},
         ],
     }
 
 
-def evaluate_branch_rules(active: List[dict], mode: str, repo_allows_rebase: bool = True) -> List[Check]:
+def evaluate_branch_rules(active: List[dict], mode: str, repo_allows_rebase: bool = True, product: bool = True) -> List[Check]:
     """Compara las reglas activas de la rama principal con lo que necesita el sistema."""
     by_type = {}
     for r in active:
@@ -109,9 +119,14 @@ def evaluate_branch_rules(active: List[dict], mode: str, repo_allows_rebase: boo
     if prs and repo_allows_rebase and all("rebase" in (p.get("allowed_merge_methods") or ["rebase"]) for p in prs):
         out.append(Check("warn", "Rama principal: permite «Rebase and merge», que puede dejar main distinta de como la analizó approval-gate", fix))
     contexts = {c.get("context") for p in by_type.get("required_status_checks", []) for c in p.get("required_status_checks", [])}
-    missing = [c for c in REQUIRED_CHECKS if c not in contexts]
+    missing = [c for c in required_checks(product) if c not in contexts]
     out.append(Check("ok", "Rama principal: exige los checks del sistema") if not missing
                else Check("fail", f"Rama principal: faltan checks obligatorios {missing}", fix))
+    if not product:
+        get_it = "copier update --trust, fusiónalo y después aps.py github --apply (capítulo 6 de la guía)"
+        out.append(Check("fail", f"Exige el check {PRODUCT_CHECK}, pero {PRODUCT_WORKFLOW} no está en la rama principal: las PR se quedarán esperando", get_it)
+                   if PRODUCT_CHECK in contexts else
+                   Check("warn", f"CI no compila ni prueba el producto: falta {PRODUCT_WORKFLOW} en la rama principal", get_it))
     return out
 
 
@@ -205,7 +220,7 @@ def github_checks(project: Project, runner: Runner = None) -> List[Check]:
     if code != 0:
         out.append(Check("warn", f"No puedo leer las reglas de {default} ({err.strip()[:120]})"))
         return out
-    out.extend(evaluate_branch_rules(json.loads(out_s or "[]"), mode, repo.get("allow_rebase_merge", True)))
+    out.extend(evaluate_branch_rules(json.loads(out_s or "[]"), mode, repo.get("allow_rebase_merge", True), product_on_main(slug, runner)))
     return out
 
 
@@ -229,7 +244,10 @@ def apply_github(project: Project, apply: bool, runner: Runner = None) -> int:
         return 1
     approval = project.config.get("approval") or {}
     mode, label = approval.get("mode", "solo"), approval.get("label", "human-approved")
-    payload = ruleset_payload(mode, int(approval.get("min_approvals") or 1))
+    product = product_on_main(slug, runner)
+    if not product:
+        print(f"⚠️  {PRODUCT_WORKFLOW} no está en la rama principal: no exijo todavía el check {PRODUCT_CHECK}. Fusiónalo y repite este comando.")
+    payload = ruleset_payload(mode, int(approval.get("min_approvals") or 1), product)
     steps: List[Tuple[str, List[str], Optional[str]]] = []
 
     if mode == "solo":

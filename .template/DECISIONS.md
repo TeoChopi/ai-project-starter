@@ -170,3 +170,12 @@
 - Descartado: que el salto pase sin aviso (el historial de la tarea dejaría de ser fiable y nadie lo sabría); permitirlo también cuando evita `ready` o `human_review` (la etiqueta es una sola para toda la PR, y se perdería la aprobación del alcance).
 - Consecuencia: un salto inválido solo se arregla con una rama nueva. La guía explica cómo.
 - Tipo: Confirmada por Teo (2026-12-28).
+
+### D-031 — CI prueba el producto, con el rojo esperado como excepción (2026-12-29)
+- Contexto: ningún job ejecutaba `aps verify`, así que una PR con el producto roto salía en verde (AUD-006). Pero las tareas de tests van primero y se fusionan en rojo a propósito: un check obligatorio sin más las habría bloqueado.
+- Elegido: un workflow propio del proyecto, `product.yml`, que ejecuta `aps verify` y es obligatorio. Si los comandos fallan y hay una tarea de tests entregada en rojo cuya implementación no ha terminado, el resultado es `ROJO ESPERADO`: check en verde con un aviso en la PR. Cuando una tarea dice que ha terminado, tiene que estar en verde.
+- Sin comandos configurados, `SIN PRUEBAS DE PRODUCTO`: correcto al empezar, error si ya hay tareas terminadas. No desde `ready`, porque la primera tarea puede ser la que crea el proyecto y su PR de spec quedaría bloqueada.
+- Para que un agente no pueda disculpar un fallo creando otra tarea que dependa de los tests, después de la primera implementación solo cuentan las tareas que ha aprobado una persona.
+- `aps github --apply` solo exige `product` si el workflow ya está en la rama principal: exigir un check que nadie publica deja las PR esperando.
+- Descartado: que `product` no sea obligatorio (una PR rota se podría fusionar por despiste); tests e implementación en la misma PR (cambia el flujo, y los tests se aprueban antes); comparar con el resultado en `main` (compilar dos veces); reconocer qué tests concretos fallan (depende de cada herramienta).
+- Tipo: Propuesta.

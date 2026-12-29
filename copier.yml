@@ -30,6 +30,7 @@ _skip_if_exists:
   - "docs/06-delivery/epics.json"
   - "docs/06-delivery/tasks/*.json"
   - "docs/07-operations/*.md"
+  - ".github/workflows/product.yml"   # cómo se compila y se prueba cada producto
 _tasks:
   - >-
     python3 scripts/aps.py init --project-id {{ project_id }} --approval {{ approval_mode }}

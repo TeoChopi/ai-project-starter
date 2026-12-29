@@ -56,7 +56,7 @@ Se ejecutan en la terminal, desde la carpeta del proyecto: `python3 scripts/aps.
 | Comando | Para qué | Ejemplo |
 |---|---|---|
 | `validate` | Comprobar tareas, specs y documentos | `aps.py validate` · `--strict` (los avisos cuentan como errores) |
-| `verify` | `validate` + tus comandos de build y tests | `aps.py verify` |
+| `verify` | `validate` + tus comandos de build y tests. Es lo que ejecuta el check `product` | `aps.py verify` |
 | `status` | Resumen de tareas; `--write` actualiza el tablero de `PROGRESS.md` | `aps.py status --write` |
 | `show` | Ver una tarea entera | `aps.py show TASK-002` |
 | `next-id` | El siguiente ID libre | `aps.py next-id TASK` → `TASK-003` |

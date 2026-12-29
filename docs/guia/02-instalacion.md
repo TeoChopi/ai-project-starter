@@ -228,7 +228,7 @@ flowchart TD
     Q{"¿Quién aprueba<br/>en este proyecto?"}
     Q -- "Yo solo" --> S["0 aprobaciones en GitHub<br/>Apruebas con la etiqueta<br/>human-approved"]
     Q -- "Un equipo" --> T["≥ 1 aprobación<br/>+ revisión de code owners<br/>+ se descartan las antiguas"]
-    S --> C["En los dos casos:<br/>sin push forzado · sin borrar main<br/>checks: validate, secrets,<br/>approval-gate, dependency-review"]
+    S --> C["En los dos casos:<br/>sin push forzado · sin borrar main<br/>checks: validate, secrets, product,<br/>approval-gate, dependency-review"]
     T --> C
 
     classDef q fill:#fef3c7,stroke:#b45309,color:#0f172a
@@ -310,7 +310,7 @@ pre-commit installed at .git/hooks/pre-commit
 
 **b) Activar el sandbox de Claude Code.** Limita lo que pueden hacer los comandos del agente en tu ordenador. Dentro de Claude Code escribe `/sandbox` y actívalo. Más detalles en `SECURITY.md`.
 
-**c) Decir cómo se compila y se prueba tu proyecto.** Abre `ai-project.json` y rellena `verify.commands`. El agente ejecutará estos comandos antes de dar algo por bueno.
+**c) Decir cómo se compila y se prueba tu proyecto.** Abre `ai-project.json` y rellena `verify.commands`. El agente ejecutará estos comandos antes de dar algo por bueno, y GitHub los repetirá en cada PR (check `product`).
 
 ```json
 "verify": {
@@ -321,9 +321,13 @@ pre-commit installed at .git/hooks/pre-commit
 
 (Ese ejemplo es para Android; pon los comandos de tu proyecto.)
 
-⚠️ `ai-project.json` es un fichero protegido: lo editas **tú**. Si se lo pides al agente, un hook se lo impedirá.
+Si tus comandos necesitan instalar algo (un JDK, Node…), prepáralo en `.github/workflows/product.yml`. Trae los dos ejemplos comentados: quita las almohadillas del tuyo y pon tu versión.
+
+⚠️ `ai-project.json` y `.github/` están protegidos: los editas **tú**. Si se lo pides al agente, un hook se lo impedirá.
 
 ✅ `python3 scripts/aps.py verify` ejecuta tus comandos y termina en `Resultado: PASS`.
+
+**¿Aún no hay nada que compilar?** Déjalo vacío: `verify` dirá `SIN PRUEBAS DE PRODUCTO` y las PR no se bloquean. Rellénalo en la PR de la primera tarea que cree el proyecto, porque desde que haya una tarea terminada se considera un error.
 
 **d) Repaso final.** Un comando revisa todo lo de este capítulo:
 

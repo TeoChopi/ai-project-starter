@@ -46,7 +46,7 @@ Lo necesita la comprobación `dependency-review`, que avisa si una PR añade lib
      - **Allowed merge methods:** deja **Merge** y **Squash**, y quita **Rebase**. Con él, `main` puede no quedar como la analizó `approval-gate`.
      - Modo **solo**: deja **Required approvals** en `0`. Tu aprobación es la etiqueta.
      - Modo **team**: pon **Required approvals** en `1` o más, y marca **Require review from Code Owners** y **Dismiss stale pull request approvals when new commits are pushed**.
-   - **Require status checks to pass**. Pulsa **Add checks** y añade, uno a uno: `validate`, `secrets`, `approval-gate` y `dependency-review`. Si alguno no aparece al escribirlo, es que todavía no se ha ejecutado nunca: vuelve cuando haya pasado una PR.
+   - **Require status checks to pass**. Pulsa **Add checks** y añade, uno a uno: `validate`, `secrets`, `approval-gate`, `dependency-review` y `product`. Si alguno no aparece al escribirlo, es que todavía no se ha ejecutado nunca: vuelve cuando haya pasado una PR.
 7. Deja sin marcar el resto de opciones.
 8. Pulsa **Create** (o **Save changes**).
 
@@ -69,7 +69,7 @@ Si los tres resultados coinciden, el repositorio está protegido.
   pre-commit install
   ```
 - **Sandbox de Claude Code:** dentro de Claude Code, escribe `/sandbox` y actívalo. Limita lo que pueden hacer los comandos del agente. Más detalles en `SECURITY.md`.
-- **Comandos de verificación:** abre `ai-project.json` y pon en `verify.commands` los comandos con los que compilas y pruebas el proyecto. Por ejemplo, en Android: `["./gradlew lint testDebugUnitTest"]`. Este fichero está protegido: lo editas tú, no el agente.
+- **Comandos de verificación:** abre `ai-project.json` y pon en `verify.commands` los comandos con los que compilas y pruebas el proyecto. Por ejemplo, en Android: `["./gradlew lint testDebugUnitTest"]`. GitHub los ejecuta en cada PR con `.github/workflows/product.yml`: instala ahí lo que necesiten. Los dos ficheros están protegidos: los editas tú, no el agente.
 
 ## Si un agente abre PR por ti
 
