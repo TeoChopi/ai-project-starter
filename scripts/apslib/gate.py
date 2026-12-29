@@ -241,12 +241,11 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
                 else:
                     findings.append(Finding("invalid", "status", path, f"una tarea nueva debe empezar en backlog o needs_definition, no en '{history[0]}'"))
             for i, (os_, ns) in enumerate(zip(history, history[1:]), start=1):
-                if not is_allowed(os_, ns):
-                    skipped = skipped_approval(old, history[:i], ns)
-                    if skipped:
-                        findings.append(Finding("invalid", "status", path, f"transición no permitida {os_} → {ns}: {skipped}"))
-                    else:
-                        findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}, con un estado intermedio sin registrar"))
+                skipped = skipped_approval(old, history[:i], ns)
+                if skipped:
+                    findings.append(Finding("invalid", "status", path, f"transición no permitida {os_} → {ns}: {skipped}"))
+                elif not is_allowed(os_, ns):
+                    findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}, con un estado intermedio sin registrar"))
                 elif ns in HUMAN_GATED_TARGETS or os_ == "done":
                     findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
                 elif os_ in DRAFT_STATUSES and ns == "blocked" and ready_approval(old or {}):

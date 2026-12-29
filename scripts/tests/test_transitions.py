@@ -68,6 +68,16 @@ class GateStepsTest(unittest.TestCase):
         # Aprobada antes, pero devuelta a definición dentro de la rama: lo que cuenta es lo último.
         self.assertEqual(self.kinds("in_progress", "needs_definition", "blocked", "human_review")[-1], "invalid")
 
+    def test_blocked_is_not_a_way_around_the_approval(self):
+        # De blocked se vuelve a in_progress sin pasar por ready, pero una tarea nueva no puede estrenarse así.
+        steps = ("in_progress", "automated_validation", "human_review", "done")
+        for first in (("blocked",), ("backlog", "blocked")):
+            with self.subTest(" → ".join(first)):
+                found = self.walk(None, *first, *steps, approvals=None)
+                self.assertIn(("invalid", "transición no permitida blocked → in_progress: nadie ha aprobado su alcance"), found)
+        self.assertNotIn("invalid", self.kinds(None, "blocked", "ready", "blocked", "in_progress", approvals=None))
+        self.assertEqual(self.kinds("blocked", "in_progress"), [], "aprobada antes de bloquearse")
+
     def test_new_task(self):
         self.assertEqual(self.kinds(None, "blocked", approvals=None), ["human_gate"])
         self.assertEqual(self.kinds(None, "in_progress", approvals=None), ["invalid"])
@@ -143,6 +153,46 @@ class HookStepsTest(unittest.TestCase):
         self.write("blocked", notes="Falta una decisión")
         self.assertIsNone(self.try_status("in_progress"))
         self.assertIsNone(self.try_status("automated_validation"))
+
+    def test_an_approval_that_is_not_in_a_commit_yet(self):
+        # `aps approve --no-commit`: si el siguiente commit ya dice in_progress, nadie verá que pasó por ready.
+        for before in ("backlog", "blocked"):
+            for after in ("in_progress", "automated_validation"):
+                with self.subTest(f"{before}, ready → {after}"):
+                    self.commit(before, notes=f"antes de {after}")
+                    self.write("ready", notes=f"antes de {after}")
+                    self.assertDeny(self.try_status(after), f"en el último commit está en '{before}'; haz antes uno con el estado 'ready'")
+
+    def test_the_message_is_complete_even_if_there_is_no_single_step(self):
+        self.commit("backlog")
+        self.write("in_progress")  # cambiado por fuera del hook
+        self.assertDeny(self.try_status("human_review"), "desde 'backlog' no se puede llegar ahí en un paso")
+
+    def test_solving_a_merge_can_take_the_status_of_the_other_branch(self):
+        self.commit("in_progress")
+        self.p.git("switch", "-qc", "task/TASK-001")
+        self.commit("blocked", notes="Falta una decisión")
+        self.p.git("switch", "-q", "main")
+        self.commit("automated_validation")
+        self.p.git("switch", "-q", "task/TASK-001")
+        self.assertDeny(self.try_status("automated_validation"), "in_progress")
+        self.p.git("merge", "--no-commit", "-s", "ours", "main")
+        self.assertIsNone(self.try_status("automated_validation"))
+        self.assertDeny(self.try_status("human_review"), "in_progress")
+
+    def test_a_new_task_can_move_between_drafts_without_a_commit(self):
+        self.write("backlog", notes="Falta el criterio de vacío")
+        self.assertIsNone(self.try_status("needs_definition"))
+
+    def test_a_committed_status_that_does_not_exist_can_be_fixed(self):
+        self.commit("terminada")
+        self.write("in_progress")
+        self.assertIsNone(self.try_status("automated_validation"))
+
+    def test_an_uncommitted_jump_does_not_count_as_a_step(self):
+        self.commit("ready")
+        self.write("human_review")  # cambiado por fuera del hook
+        self.assertDeny(self.try_status("automated_validation"), "desde 'ready' tiene que pasar antes por in_progress")
 
     def test_task_that_is_not_in_any_commit(self):
         self.write("ready")

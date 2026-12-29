@@ -169,6 +169,7 @@
 - Elegido: solo es inválido el salto que evita una aprobación humana: llegar a `done` sin `human_review`, o trabajar en una tarea cuyo alcance no ha aprobado nadie. El resto pide la etiqueta y dice que falta un estado. El hook compara con el último commit y evita el salto antes de que llegue a la PR. Agentes y skills hacen un commit por estado.
 - Descartado: que el salto pase sin aviso (el historial de la tarea dejaría de ser fiable y nadie lo sabría); permitirlo también cuando evita `ready` o `human_review` (la etiqueta es una sola para toda la PR, y se perdería la aprobación del alcance).
 - Consecuencia: un salto inválido solo se arregla con una rama nueva. La guía explica cómo.
+- Límite: si una tarea que ya existía va de `backlog` a `blocked` y de ahí a `in_progress`, la puerta no lo marca. Lo detecta `aps validate`, que da error mientras nadie la apruebe.
 - Tipo: Confirmada por Teo (2026-12-28).
 
 ### D-031 — CI prueba el producto, con el rojo esperado como excepción (2026-12-29)
