@@ -318,7 +318,7 @@ DENY_PATTERNS = [
     (re.compile(r"\bgit\s+config\b(?![^;&|\n]*--(get|list)\b)"), "Cambiar la configuración de git es una acción humana."),
 ]
 ASK_PATTERNS = [
-    (re.compile(r"\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f|checkout\s+--\s+\.|restore\s+(--\S+\s+)*\.(\s|$)|stash\s+(drop|clear))"), "Operación de git destructiva: confirma que no pierdes trabajo."),
+    (re.compile(r"\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f|checkout\s+--\s+\.|restore\s+(?!--staged\s+\.(\s|$))(--\S+\s+)*\.(\s|$)|stash\s+(drop|clear))"), "Operación de git destructiva: confirma que no pierdes trabajo."),
     (re.compile(r"\bgit\s+(branch\b[^;&|\n]*\s(-[a-zA-Z]*[Df][a-zA-Z]*|--force)(\s|$)|(switch|checkout)\b[^;&|\n]*\s(--discard-changes|--force|-f)(\s|$)|worktree\s+remove\b[^;&|\n]*\s(--force|-f+)(\s|$))"), "Operación de git destructiva: confirma que no pierdes trabajo."),
     (re.compile(r"\bxargs\b[^;&|\n]*\s(rm|mv|cp|tee|unlink|shred|truncate|chmod|(sed|perl)\s+-\w*i|(ba|z|da)?sh)\b"), "`xargs` cambia ficheros que no se ven en el comando: confirma cuáles son."),
     (re.compile(r"\bgh\s+api\b[^;&|\n]*(-X|--method)\s*(POST|PUT|PATCH|DELETE)\b"), "Llamada de escritura a la API de GitHub."),
@@ -327,6 +327,10 @@ ASK_PATTERNS = [
      "Puerta de dependencias: antes de añadir un paquete verifica que existe, su antigüedad, mantenedores, descargas y licencia (los agentes inventan nombres de paquetes: slopsquatting) y justifícalo en DECISIONS.md."),
 ]
 
+
+# Señales de que un script en línea escribe. `open('x')` solo lee; `texto.replace(a, b)` no toca ningún fichero.
+_INLINE_WRITE = re.compile(r"open(Sync)?\([^\n;]{0,200}?,\s*(mode\s*=\s*)?(['\"][rbtU]*[wax+][rbt+]*['\"]|['\"]\s*\+?>)|\.open\(\s*(mode\s*=\s*)?['\"][rbt]*[wax+]"
+                           r"|[wW]rite|unlink|remove|rename|rmtree|truncate|copy|move\(|os\.replace|\.replace\([^,()]*\)")
 
 # En un Mac, Git y APS.py ejecutan git y aps.py. Solo se igualan los nombres de programa: en las opciones, «-n» y «-N» no son lo mismo.
 _PROGRAMS = re.compile(r"\b(git|gh|aps\.py|curl|wget|sudo|(?:ba|z|da)?sh|rm|npm|pnpm|yarn|bun|gradlew?|fastlane|twine|cargo|pod|docker|firebase|vercel|terraform|"
@@ -564,7 +568,7 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None, cwd:
 
     # 3) scripts en línea que escriben en ficheros gobernados (python -c, node -e...)
     inline = re.search(r"\b(python3?|node|ruby|perl|deno|bun)\b[^;&|\n]*\s-(c|e|p)\b", known) or any(cmd.script for cmd in cmds)
-    if inline and re.search(r"(open\(|write|writeFile|unlink|remove|rename|copy|replace)", raw):
+    if inline and _INLINE_WRITE.search(raw):
         for cmd in cmds:
             for word in [*cmd.words, cmd.script]:
                 for rel in _word_paths(project, word):

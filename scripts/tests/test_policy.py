@@ -664,6 +664,15 @@ class ShellGapsTest(unittest.TestCase):
         # Una comilla suelta en un comentario o en un texto no puede esconder el comando siguiente.
         self.check("deny", ["cat <<EOF\ndon't\nEOF\nrm AGENTS.md", "cat <<EOF\nit's\nEOF\nrm AGENTS.md; echo 'x'", "# don't\nrm AGENTS.md\necho 'x'", "echo don't; rm AGENTS.md"])
 
+    def test_inline_scripts(self):
+        self.check("deny", ["python3 -c \"open('AGENTS.md', 'a').write('x')\"", "python3 -c \"import os; open(os.path.join('.', 'AGENTS.md'), mode='w')\"",
+                            "python3 -c \"from pathlib import Path; Path('AGENTS.md').open('w')\"", "python3 -c \"import os; os.replace('/tmp/x', 'AGENTS.md')\"",
+                            "python3 -c \"from pathlib import Path; Path('/tmp/x').replace('AGENTS.md')\"", "perl -e \"open(F, '>AGENTS.md')\"",
+                            "node -e \"require('fs').openSync('AGENTS.md', 'w')\"", "node -e \"require('fs').createWriteStream('AGENTS.md')\"", "ruby -e \"File.write('AGENTS.md', 'x')\""])
+        self.check(None, ["python3 -c \"import json; print(json.load(open('docs/06-delivery/epics.json')))\"", "python3 -c \"print(open('AGENTS.md', 'r', encoding='utf-8').read().replace('a', 'b'))\"",
+                          "python3 - <<'EOF'\nimport json\nprint(json.load(open('ai-project.json'))['project_id'])\nEOF"])
+        self.check("deny", ["python3 -c \"print(open('.env').read())\""])
+
     def test_diffs(self):
         self.check("deny", ["git apply < agents.diff", "git am agents.diff", "git apply acento.diff", "patch -p1 < acento.diff"])
 
@@ -684,7 +693,8 @@ class ShellGapsTest(unittest.TestCase):
         self.check("deny", ["cat --exclude=x .env", "cat ':!.env' .env", "rg TOKEN -g '.env'", "grep TOKEN --exclude=x .env", "diff <(cat .env) <(echo x)"])
 
     def test_unstaging_a_locked_test_does_not_change_it(self):
-        self.check(None, ["git restore --staged tests/acceptance/login/a_test.py"])
+        self.check(None, ["git restore --staged tests/acceptance/login/a_test.py", "git restore --staged ."])
+        self.check("ask", ["git restore .", "git restore --staged --worktree .", "git restore --source=HEAD~1 ."])
         self.check("deny", ["git restore tests/acceptance/login/a_test.py", "git restore --staged --worktree tests/acceptance/login/a_test.py"])
 
     def test_odd_text_does_not_break_the_hook(self):
