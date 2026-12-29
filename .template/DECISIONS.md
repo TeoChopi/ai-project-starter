@@ -216,4 +216,12 @@
 - Coste: el job necesita `statuses: write`; reabrir una PR obliga a poner la etiqueta otra vez; en una PR desde un fork no se puede guardar el estado, y la aprobación solo vale hasta el siguiente evento. Si pones la etiqueta con otro `approval-gate` en marcha y llega un tercer evento, GitHub cancela el tuyo y hay que ponerla otra vez.
 - Descartado: solo dejar de cancelar la ejecución y retirar la etiqueta también al reabrir, que era el primer paso previsto (un `edited` justo después del push seguía dando verde); fiarse del orden con `queue: max` (GitHub no lo garantiza, y no existe en GitHub Enterprise Server); mirar cuándo se ejecutó el primer check de ese commit (el mismo commit puede estar en dos PR).
 - Límite: la huella resume los avisos (categoría, ruta y texto), no el contenido: si la PR y `main` cambian el mismo fichero protegido, no lo nota. En modo equipo la revisión ya va ligada al commit, pero no a la huella.
+- Tipo: Confirmada por Teo al aprobar la PR #35 (2026-12-29).
+
+### D-037 — El hook lee el comando, no solo busca palabras (2026-12-29)
+- Contexto: el hook partía el texto del comando por `;` y `|` y miraba la primera palabra. `git -C . push origin main`, `cd scripts && rm aps.py`, `rm -rf docs`, `find … -delete`, `curl -o AGENTS.md` o `bash -c "rm AGENTS.md"` no se reconocían (AUD-010).
+- Elegido: un módulo, `apslib/shell.py`, separa el comando como lo haría la shell (comillas, redirecciones, `<<EOF`, subcomandos) y dice qué ficheros cambia. `policy.py` aplica las reglas de siempre a esas rutas, con los enlaces resueltos y desde la carpeta en la que se ejecuta. Al borrar o mover una carpeta, mira lo que contiene, sin lo que git ignora.
+- Borrar una rama sin fusionar, descartar cambios o usar `xargs` para escribir pide confirmación. `python3 -m unittest` deja de estar permitido sin preguntar, salvo la orden exacta de los tests del sistema: podía ejecutar cualquier fichero.
+- Consecuencia: dejan de bloquearse los comentarios, los textos de `cat <<EOF`, las comillas de un mensaje de commit que citan un comando y las opciones que excluyen `.env`.
+- Descartado: añadir una expresión regular por cada caso (eran más de sesenta, y cada una abría otro hueco); una librería que analice la shell (sería la primera dependencia de los hooks); resolver variables o abrir los scripts que se ejecutan (no se puede saber sin ejecutarlos: para eso está el sandbox).
 - Tipo: Propuesta.

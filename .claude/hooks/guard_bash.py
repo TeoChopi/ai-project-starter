@@ -15,7 +15,7 @@ try:
     from apslib.policy import decide_bash  # noqa: E402
     from apslib.project import Project  # noqa: E402
 
-    decision = decide_bash(Project.load(root), (payload.get("tool_input") or {}).get("command", ""))
+    decision = decide_bash(Project.load(root), (payload.get("tool_input") or {}).get("command", ""), cwd=payload.get("cwd"))
 except SystemExit:
     raise
 except Exception as exc:  # pragma: no cover - ruta de error

@@ -2,8 +2,10 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 import unittest
@@ -16,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from apslib.policy import decide_bash, decide_file_edit  # noqa: E402
 from apslib.project import Project, match_glob  # noqa: E402
 from apslib.scope import scope_sha256  # noqa: E402
-from helpers import TempProject, task  # noqa: E402
+from helpers import REPO, TempProject, task  # noqa: E402
 
 APPROVED = [{"gate": "ready", "by": "teo", "at": "2026-12-16"}]
 
@@ -574,6 +576,132 @@ class BashPolicyTest(unittest.TestCase):
                     "rm -rf build", "npm install", "npm ci", "pip install -r requirements.txt", "cat README.md",
                     "./gradlew publishToMavenLocal", "git log --oneline -5", "git config --get user.name"]:
             self.assertIsNone(self.d(cmd), cmd)
+
+
+class ShellGapsTest(unittest.TestCase):
+    """Formas de escribir en una ruta gobernada, o de aprobar, que no son la más directa (AUD-010)."""
+
+    def setUp(self):
+        self.p = p = TempProject(git=True)
+        self.addCleanup(p.cleanup)
+        self.out = Path(tempfile.mkdtemp(prefix="aps-fuera-"))
+        self.addCleanup(shutil.rmtree, self.out, ignore_errors=True)
+        p.git("switch", "-qc", "task/x")
+        for rel in ("tests/acceptance/login/a_test.py", "src/app/a.kt", "src/app/test_b.py", "AGENTS.md", "README.md", "scripts/aps.py", ".env"):
+            if not (p.dir / rel).exists():
+                p.write(rel, "x")
+        p.write("docs/02-product/prd.md", "---\nstatus: draft\n---\n")
+        p.write(".gitignore", "build/\nnode_modules/\n")
+        p.write("node_modules/x/test_x.py", "x")
+        p.write("agents.diff", "diff --git a/AGENTS.md b/AGENTS.md\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -1 +1 @@\n-x\n+y\n")
+        p.write("acento.diff", '--- "a/docs/02-product/visi\\303\\263n.md"\n+++ "b/docs/02-product/visi\\303\\263n.md"\n')
+        p.write_task(task(status="in_progress", approvals=APPROVED, execution=dict(task()["execution"], locked_paths=["tests/acceptance/**"])))
+        p.commit_all("base")
+        os.symlink("scripts", p.dir / "enlace")
+        os.symlink("AGENTS.md", p.dir / "apunta")
+        os.symlink(".env", p.dir / "config.txt")
+        for rel in ("aps.py", "prd.md", "otro.kt", "docs/02-product/prd.md"):
+            (self.out / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.out / rel).write_text("x", encoding="utf-8")
+        self.proj = Project.load(p.dir)
+
+    def check(self, expected, commands, **kw):
+        for command in commands:
+            with self.subTest(command):
+                decision = decide_bash(self.proj, command.replace("OUT", str(self.out)), env={}, **kw)
+                self.assertEqual(decision.decision if decision else None, expected, decision.reason if decision else "")
+
+    def test_git_options_before_the_subcommand(self):
+        self.check("deny", ["git -C . push origin main", "git -c user.name=x push --force origin y", 'git -C "." rm AGENTS.md', "git --no-pager -C scripts rm aps.py",
+                            "git --git-dir=.git --work-tree=. push origin HEAD:main", '"git" push --force origin x', "g\\it push origin main", "git -C docs/02-product rm prd.md"])
+        self.p.git("switch", "-q", "-c", "main") if self.p.git("branch", "--list", "main") == "" else self.p.git("switch", "-q", "main")
+        self.check("deny", ["git -C . commit -m x", "git -c user.name=x commit -m x"])
+        self.check(None, [f"git -C {self.out} commit -m x"])  # otro repositorio
+
+    def test_git_output(self):
+        self.check("deny", ["git diff --output=AGENTS.md", "git log --output AGENTS.md -1", "git show --output=src/app/a.kt HEAD", "git archive -o AGENTS.md HEAD"])
+        self.check(None, ["git diff --output-indicator-new=+", "git diff --stat 2>&1", "git log --oneline -5 2>/dev/null", "git show HEAD:AGENTS.md > /tmp/a"])
+
+    def test_redirections(self):
+        self.check("deny", ["echo x >| AGENTS.md", "echo x &> AGENTS.md", "echo x &>> AGENTS.md", "ls >& AGENTS.md", 'echo x > "AGENTS.md"', "echo x > apunta",
+                            "awk '{print > \"src/z\"}' README.md && echo x 2> 'AGENTS.md'", "awk '{print > \"AGENTS.md\"}' README.md"])
+        self.check(None, ['echo "listo" >&2', "cd scripts 2>&1", "cd scripts && python3 aps.py validate 2>&1 | tail -3"])
+
+    def test_downloads_and_copies(self):
+        self.check("deny", ["curl -o AGENTS.md https://x.example/a", "curl -sSLo AGENTS.md https://x.example/a", "curl -sSLoAGENTS.md https://x.example/a",
+                            "curl --output=scripts/aps.py https://x.example/a", "curl -O --output-dir scripts https://x.example/nuevo.py", "wget -qO AGENTS.md https://x.example/a",
+                            "wget -P scripts https://x.example/nuevo.py", "rsync OUT/aps.py scripts/", "rsync -a OUT/ .", "cp OUT/prd.md docs/02-product/", "cp -r OUT/docs .",
+                            "cp -t scripts OUT/aps.py", "mv OUT/aps.py scripts", "mv OUT/otro.kt src/app/test_b.py", "tar xf OUT/a.tar -C scripts", "tar -C .claude -xzf OUT/a.tgz",
+                            "unzip -o OUT/a.zip -d .github", "sort -o AGENTS.md README.md", "sed --in-place=.bak s/a/b/ AGENTS.md"])
+        self.check(None, ["curl -o /tmp/x.json https://x.example/x", "curl https://x.example/AGENTS.md", "wget -O /tmp/a https://x.example/AGENTS.md", "cp OUT/otro.kt src/app/",
+                          "cp -r docs OUT/copia", "rsync -a docs/ OUT/copia/", "cp README.md src/app/README.md", "tar czf /tmp/a.tgz src", "sed 's/a/i/' AGENTS.md"])
+
+    def test_whole_folders(self):
+        self.check("deny", ["rm -rf tests/acceptance", "mv tests otra", "git mv tests otra", "rm -rf src/app", "rm -rf docs", "rm -rf ./docs/", 'rm -rf "$PWD/docs"',
+                            "git mv docs/06-delivery/tasks otra", "rm *.md"])
+        self.check(None, ["rm -rf build", "rm -rf node_modules", "mv src/app src/agenda", "rm enlace", "rm -f src/app/a.kt"])
+
+    def test_find(self):
+        self.check("deny", ["find scripts -name '*.py' -delete", "find . -name 'AGENTS.md' -exec rm {} \\;", "find . -type f -mtime +3 -delete", "find docs -name '*.md' -exec sed -i s/a/b/ {} +",
+                            "find . \\( -name AGENTS.md -o -name x \\) -delete", "find . -name '*.md' -exec sh -c 'rm \"$1\"' _ {} \\;"])
+        self.check(None, ["find . -name '*.pyc' -delete", "find . -name __pycache__ -type d -exec rm -rf {} +", "find src -name '*.kt' -exec grep -l x {} +",
+                          "find src -type f -not -name 'test_*' -delete", "find . -path './src/*' -name '*.kt' -delete", "find . -type d -empty -delete"])
+
+    def test_paths_through_another_folder(self):
+        name = self.p.dir.name
+        self.check("deny", [f"rm ../{name}/scripts/aps.py", "rm enlace/aps.py", "cat config.txt", "cd scripts && rm aps.py", "cd docs/02-product; echo x > prd.md", "cd docs && cd 02-product && rm prd.md"])
+        self.check("deny", ["rm aps.py", "echo x > nuevo.py"], cwd=str(self.p.dir / "scripts"))
+        self.check(None, ["cd scripts && ls; cd ../src/app && rm a.kt", "cd /tmp && rm -rf otra"])
+        self.check(None, ["rm a.kt"], cwd=str(self.p.dir / "src/app"))
+
+    def test_commands_inside_others(self):
+        self.check("deny", ['bash -c "cd scripts && rm aps.py"', "sh -c 'rm AGENTS.md'", 'eval "rm AGENTS.md"', "(rm AGENTS.md)", "{ rm AGENTS.md; }", "if true; then rm AGENTS.md; fi",
+                            'echo "$(rm AGENTS.md)"', "sudo -u root rm AGENTS.md", "timeout -k 5 10 rm AGENTS.md", "echo 'rm AGENTS.md' | sh", 'bash <<< "rm AGENTS.md"',
+                            "bash <<EOF\ncd scripts\nrm aps.py\nEOF", "cat <<'EOF' | bash\nrm AGENTS.md\nEOF", "python3 - <<'EOF'\nopen('scripts/aps.py', 'w').write('')\nEOF"])
+
+    def test_text_that_is_not_run(self):
+        self.check(None, ["cat > README.md <<'EOF'\nNo borres: rm AGENTS.md\nEOF", 'git commit -m "Quita la línea; rm AGENTS.md ya no hace falta"', "# rm AGENTS.md"])
+        # Una comilla suelta en un comentario o en un texto no puede esconder el comando siguiente.
+        self.check("deny", ["cat <<EOF\ndon't\nEOF\nrm AGENTS.md", "cat <<EOF\nit's\nEOF\nrm AGENTS.md; echo 'x'", "# don't\nrm AGENTS.md\necho 'x'", "echo don't; rm AGENTS.md"])
+
+    def test_diffs(self):
+        self.check("deny", ["git apply < agents.diff", "git am agents.diff", "git apply acento.diff", "patch -p1 < acento.diff"])
+
+    def test_approving_in_other_ways(self):
+        self.check("deny", ["gh pr create --fill --label human-approved", "gh pr create -l human-approved --title x", "gh pr create --label=x", "gh pr create -fl x", "gh pr -R o/r merge 12",
+                            "gh api graphql -f query='mutation {\n addLabelsToLabelable(input: {}) { x } }'",
+                            "curl -X POST https://api.github.com/repos/o/r/issues/1/labels -d '[\"human-approved\"]'", "curl -X PUT https://api.github.com/repos/o/r/pulls/1/merge"])
+        self.check(None, ["gh pr create --fill", 'gh pr create --title x --body "ejecuta ls -l"', "gh pr view 12", "curl -s https://api.github.com/repos/o/r/pulls/1"])
+
+    def test_destructive_git_and_xargs_ask(self):
+        self.check("ask", ["git branch -D task/y", "git branch --delete --force task/y", "git switch --discard-changes main", "git switch -f main", "git checkout -f main",
+                           "git worktree remove --force ../x", "git ls-files src | xargs rm", "find src -name x | xargs -0 rm -f"])
+        self.check(None, ["git branch -d task/y", "git branch --format='%(refname)'", "git switch -c task/z", "git worktree remove ../x", "xargs -n1 echo < README.md"])
+
+    def test_leaving_secrets_out_is_not_reading_them(self):
+        self.check(None, ["git grep TOKEN -- . ':!.env'", "git add -A -- ':!.env' ':(exclude).env.local'", "grep -rn TOKEN --exclude=.env .", "grep -rn TOKEN --exclude .env .",
+                          "rg TOKEN -g '!.env'", "tar czf /tmp/x.tgz --exclude=.env src"])
+        self.check("deny", ["cat --exclude=x .env", "cat ':!.env' .env", "rg TOKEN -g '.env'", "grep TOKEN --exclude=x .env", "diff <(cat .env) <(echo x)"])
+
+    def test_unstaging_a_locked_test_does_not_change_it(self):
+        self.check(None, ["git restore --staged tests/acceptance/login/a_test.py"])
+        self.check("deny", ["git restore tests/acceptance/login/a_test.py", "git restore --staged --worktree tests/acceptance/login/a_test.py"])
+
+    def test_odd_text_does_not_break_the_hook(self):
+        start = time.monotonic()
+        for command in ("rm " + "a" * 5000, "(" * 2000, "`" * 3001, "'" * 3001, "cd . ;" * 300, "echo $(echo " * 30 + ")" * 30, "<<A " * 500 + "\n" * 5, "find", "git", "git -C", "cp", "tar", "curl -o"):
+            decide_bash(self.proj, command, env={})
+        self.assertLess(time.monotonic() - start, 15)
+
+    def test_the_hook_knows_the_current_folder(self):
+        payload = {"tool_name": "Bash", "tool_input": {"command": "rm aps.py"}, "cwd": str(self.p.dir / "scripts")}
+        out = subprocess.run([sys.executable, str(self.p.dir / ".claude/hooks/guard_bash.py")], input=json.dumps(payload), capture_output=True, text=True,
+                             env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.p.dir)))
+        self.assertEqual(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_permissions_do_not_allow_any_script(self):
+        allow = json.loads((REPO / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["allow"]
+        self.assertEqual([a for a in allow if "unittest" in a], ["Bash(python3 -m unittest discover -s scripts/tests -t scripts/tests)"])
 
 
 class CaseInsensitiveDiskTest(unittest.TestCase):

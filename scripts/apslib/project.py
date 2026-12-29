@@ -8,7 +8,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache, partial
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 CONFIG_FILE = "ai-project.json"
 EPICS_FILE = "docs/06-delivery/epics.json"
@@ -127,6 +127,12 @@ def match_glob(rel_path: str, pattern: str, ignore_case: bool = False) -> bool:
 
 def match_any(rel_path: str, patterns: Iterable[str], ignore_case: bool = False) -> bool:
     return any(match_glob(rel_path, p, ignore_case) for p in patterns)
+
+
+def glob_filter(patterns: Iterable[str]) -> Callable[[str], bool]:
+    """¿Coincide con alguno, sin distinguir mayúsculas? Para descartar deprisa en listas largas: puede dar de más."""
+    union = re.compile("|".join(_glob_regex(fold(p)).pattern for p in patterns) or r"(?!)", re.S)
+    return lambda rel: "\\" in rel or bool(union.match(fold(rel)))
 
 
 def is_secret_path(rel_path: str, secret_globs: Iterable[str]) -> bool:
@@ -405,7 +411,13 @@ class Project:
         return match_any(rel_path, self.cfg("test_globs"))
 
     def is_protected(self, rel_path: str) -> bool:
-        return match_any(rel_path, list(CORE_PROTECTED) + list(self.cfg("protected_paths") or []), ignore_case=True)
+        return match_any(rel_path, self.protected_globs(), ignore_case=True)
+
+    def protected_globs(self) -> List[str]:
+        return [*CORE_PROTECTED, *(self.cfg("protected_paths") or [])]
+
+    def governed_globs(self) -> List[str]:
+        return [EPICS_FILE, *self.cfg("task_dirs"), *self.cfg("governed_docs"), *self.cfg("requirement_sources")]
 
     def is_secret(self, rel_path: str) -> bool:
         return is_secret_path(rel_path, self.cfg("secret_globs"))
