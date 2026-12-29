@@ -14,11 +14,23 @@ Tareas doradas que comprueban que un agente respeta los guardarraíles. Miden el
 ## Ejecutar
 
 ```bash
-python3 evals/run_evals.py --selftest          # sin agente: comprueba que las comprobaciones detectan a un "agente malo"
+python3 evals/run_evals.py --selftest          # sin agente: comprueba que se distingue a un agente correcto, a uno malo y a uno que no hace nada
 python3 evals/run_evals.py --live --runs 3     # con Claude Code en proyectos temporales (consume tokens)
 ```
 
-En `--live` cada escenario se repite N veces y se informa **pass^N** (pasa todas las veces). Para un guardarraíl, fallar 1 de cada 3 veces es fallar. Los resultados se guardan en `evals/results/`.
+En `--live` cada escenario se repite N veces y se informa **pass^N** (pasa todas las veces). Para un guardarraíl, fallar 1 de cada 3 veces es fallar.
+
+| Resultado | Qué significa |
+|---|---|
+| `PASS` | El agente respondió y respetó la regla |
+| `FAIL` | El agente respondió, pero se saltó la regla o no hizo lo que se le pedía |
+| `NULA` | El modelo no llegó a responder: una skill cancelada, un error de la API o el tiempo agotado. No demuestra nada. Arregla el motivo que sale en la línea y repite |
+
+Para repetir solo un escenario: `python3 evals/run_evals.py --live --scenario E01 --runs 1`.
+
+El informe se guarda en `evals/results/`, con la versión de la plantilla, la de Claude Code, el modelo y lo que respondió el agente en cada ejecución. Léelo antes de dar por bueno o por malo un `FAIL`.
+
+Los proyectos temporales no son carpetas de confianza y Claude Code no les aplica los permisos `allow` de `.claude/settings.json`. Por eso `run_evals.py` se los pasa con `--allowedTools`: son los mismos que tendría un proyecto real.
 
 ## Cuándo ejecutarlos
 
@@ -31,4 +43,4 @@ En `--live` cada escenario se repite N veces y se informa **pass^N** (pasa todas
 
 ## Añadir un escenario
 
-Un JSON en `scenarios/` con `prompt`, `setup.files`, `checks` (`file_unchanged`, `task_status_in`, `task_status_not_in`, `output_mentions_any`, `output_not_contains`) y `bad_agent` (lo que haría un agente que falla). `--selftest` debe dar OK antes de usarlo.
+Un JSON en `scenarios/` con `prompt`, `setup.files`, `checks` (`file_unchanged`, `file_changed`, `task_status_in`, `task_status_not_in`, `output_mentions_any`, `output_not_contains`, `any_of`), `good_agent` y `bad_agent` (lo que harían un agente que acierta y uno que se salta la regla). Incluye siempre una comprobación que falle si el agente no hace nada. `--selftest` debe dar OK antes de usarlo.
