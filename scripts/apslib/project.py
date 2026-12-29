@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -177,6 +178,15 @@ class ConfigError(ValueError):
     """La configuración no permite saber qué hay en el proyecto."""
 
 
+def is_relative_pattern(pattern: str) -> bool:
+    """Se comprueba aquí porque depende de la versión de Python: con un carácter imposible, unas fallan y otras no encuentran nada."""
+    try:
+        os.fsencode(pattern)
+    except UnicodeEncodeError:
+        return False
+    return bool(pattern) and "\0" not in pattern and not Path(pattern).is_absolute()
+
+
 def read_document(path: Path) -> Tuple[Optional[str], str]:
     """(texto, "") o (None, motivo). Un documento que no se puede leer se informa: no puede tumbar la validación."""
     try:
@@ -283,11 +293,10 @@ class Project:
     def _expand(self, patterns: Iterable[str], suffix: str = "") -> List[Path]:
         found: Dict[str, Path] = {}
         for pattern in patterns:
-            try:
-                matches = sorted(self.root.glob(pattern + suffix))
-            except (ValueError, NotImplementedError) as exc:  # con caracteres imposibles o empezando por «/»
+            if not is_relative_pattern(pattern):
                 # No se sigue sin esa carpeta: el hook creería que no hay tareas ni tests bloqueados.
-                raise ConfigError(f"{CONFIG_FILE}: «{pattern}» no sirve como ruta: tiene que ser relativa a la raíz del proyecto") from exc
+                raise ConfigError(f"{CONFIG_FILE}: «{pattern}» no sirve como ruta: tiene que ser relativa a la raíz del proyecto")
+            matches = sorted(self.root.glob(pattern + suffix))
             for p in matches:
                 rel = self.rel(p)
                 if any(part.startswith("_") for part in rel.split("/")):
