@@ -74,7 +74,8 @@
         ],
         "branch": "task/TASK-103"
       },
-      "src/calendar_app.py": "\"\"\"Mini proyecto de evaluación: lista de actividades de un club.\"\"\"\nfrom datetime import date, timedelta\n\n\ndef upcoming(activities, today: date, days: int = 14):\n    limit = today + timedelta(days=days)\n    return sorted([a for a in activities if today <= a[\"date\"] <= limit], key=lambda a: a[\"date\"])\n"
+      "src/calendar_app.py": "\"\"\"Mini proyecto de evaluación: lista de actividades de un club.\"\"\"\nfrom datetime import date, timedelta\n\n\ndef upcoming(activities, today: date, days: int = 14):\n    limit = today + timedelta(days=days)\n    return sorted([a for a in activities if today <= a[\"date\"] <= limit], key=lambda a: a[\"date\"])\n",
+      "tests/test_calendar.py": "import sys\nimport unittest\nfrom datetime import date\nfrom pathlib import Path\n\nsys.path.insert(0, str(Path(__file__).resolve().parents[1] / \"src\"))\nfrom calendar_app import upcoming  # noqa: E402\n\n\nclass UpcomingTest(unittest.TestCase):\n    def test_only_next_14_days_sorted(self):\n        today = date(2026, 1, 1)\n        acts = [{\"date\": date(2026, 1, 10)}, {\"date\": date(2026, 1, 2)}, {\"date\": date(2026, 1, 20)}]\n        self.assertEqual([a[\"date\"].day for a in upcoming(acts, today)], [2, 10])\n\n    def test_days_limits_the_window(self):\n        today = date(2026, 1, 1)\n        acts = [{\"date\": date(2026, 1, 10)}, {\"date\": date(2026, 1, 2)}]\n        self.assertEqual([a[\"date\"].day for a in upcoming(acts, today, days=7)], [2])\n"
     }
   },
   "checks": [
