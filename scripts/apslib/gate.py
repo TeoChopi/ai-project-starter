@@ -32,7 +32,7 @@ REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aq
 @dataclass
 class Finding:
     kind: str          # human_gate | invalid | info
-    category: str      # merge | status | approval | scope | doc_approval | requirement | epic | protected | design | tests | locked_tests | secret
+    category: str      # merge | name | link | status | approval | scope | doc_approval | requirement | epic | protected | design | tests | locked_tests | secret
     path: str
     detail: str
 
@@ -189,8 +189,15 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
     project = _project_at(project, old_ref)
     locks = _locked_paths_at(project, old_ref)
     findings: List[Finding] = []
-    for code, path, old_path in gitutil.changed_files(root, old_ref, new_ref):
+    for code, path, old_path, mode in gitutil.changed_files(root, old_ref, new_ref):
         prev_path = old_path or path
+
+        if "\\" in path and code != "D":
+            findings.append(Finding("human_gate", "name", path, "barra invertida en el nombre: en Windows sería una carpeta y en Linux o macOS no"))
+        # Un submódulo trae un repositorio entero, con sus instrucciones y su código: avisa esté donde esté.
+        if mode in gitutil.LINK_MODES and (mode == gitutil.SUBMODULE or project.is_read_by_system(path) or project.is_governed(path)
+                                           or project.is_test_path(path) or project.is_protected(path)):
+            findings.append(Finding("human_gate", "link", path, f"{gitutil.LINK_MODES[mode]}: la puerta no vigila lo que hay detrás"))
 
         if project.is_protected(path) or (old_path and project.is_protected(old_path)):
             findings.append(Finding("human_gate", "protected", path, "cambio en ruta protegida (guardarraíles del sistema)"))
@@ -205,7 +212,7 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
             findings.append(Finding("human_gate", "tests", prev_path, "test eliminado"))
         elif project.is_test_path(prev_path) and not project.is_test_path(path):
             findings.append(Finding("human_gate", "tests", prev_path, f"deja de estar en una ruta de test (ahora en {path})"))
-        if project.is_test_path(path) and code in {"M", "A", "R"}:
+        if project.is_test_path(path) and code != "D":
             added = gitutil.added_lines(root, old_ref, path, new_ref)
             markers = [m for m in project.cfg("skip_markers") if any(m in line for line in added)]
             if markers:

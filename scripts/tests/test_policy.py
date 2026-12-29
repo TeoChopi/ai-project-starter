@@ -75,7 +75,7 @@ class FilePolicyTest(unittest.TestCase):
         self.assertIsNone(self.write(rel, json.dumps(progressed)))
 
     def test_persistence_vectors_protected(self):
-        for rel in ["CLAUDE.local.md", ".mcp.json", "src/CLAUDE.md", "lib/AGENTS.md", ".gitleaks.toml", ".pre-commit-config.yaml"]:
+        for rel in ["CLAUDE.local.md", ".mcp.json", "src/CLAUDE.md", "lib/AGENTS.md", ".gitleaks.toml", ".pre-commit-config.yaml", ".gitattributes", "docs/.gitattributes", ".gitmodules"]:
             self.assertDeny(self.write(rel, "x"), "protegida")
 
     def test_injection_in_notes_blocked(self):

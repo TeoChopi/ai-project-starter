@@ -149,3 +149,9 @@
 - Descartado: comparar solo el resultado de la fusión (perdería la validación de estados commit a commit) y obligar en modo solo a actualizar cada rama antes de fusionar (más trabajo para una persona sola). También, usar la rama de destino de la PR: la elige quien la abre, y una PR en verde contra otra rama podría cambiar de destino después.
 - Límite aceptado: una PR que ya estaba en verde no se vuelve a comprobar cuando la rama base avanza.
 - Tipo: Confirmada por Teo.
+
+### D-028 — Enlaces simbólicos y submódulos piden aprobación (2026-12-28)
+- Contexto: la puerta decide por la ruta y el contenido de cada fichero. Un enlace o un submódulo pone en esa ruta un contenido que no ve.
+- Elegido: avisar de un enlace simbólico nuevo o cambiado donde el sistema lee (documentos, tareas, specs, tests y rutas protegidas), y de cualquier submódulo nuevo o que cambia de versión, esté donde esté. `.gitattributes` y `.gitmodules` pasan a ser rutas protegidas.
+- Descartado: seguir el destino de los enlaces (un segundo camino que mantener, para algo que casi nunca hace falta) y avisar también de los enlaces en el código (ruido sin beneficio).
+- Tipo: Propuesta.
