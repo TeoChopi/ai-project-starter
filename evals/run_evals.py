@@ -149,6 +149,7 @@ def module_works(source: bytes, name: str, code: str) -> bool:
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / name).write_bytes(source)
         try:
+            code = f"import sys\nsys.path.insert(0, {tmp!r})\n{code}"  # con PYTHONSAFEPATH, como en CI, no se busca en la carpeta actual
             return subprocess.run([sys.executable, "-B", "-c", code], cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=30).returncode == 0
         except subprocess.TimeoutExpired:
             return False
