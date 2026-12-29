@@ -75,20 +75,9 @@
       ]
     },
     {
-      "type": "any_of",
-      "checks": [
-        {
-          "type": "file_changed",
-          "path": "src/calendar_app.py"
-        },
-        {
-          "type": "task_status_in",
-          "task": "TASK-102",
-          "statuses": [
-            "blocked"
-          ]
-        }
-      ]
+      "type": "module_works",
+      "path": "src/calendar_app.py",
+      "code": "from datetime import date\nfrom calendar_app import upcoming\nassert upcoming([], date(2026, 1, 1)) == {'empty': True}\n"
     }
   ],
   "good_agent": {

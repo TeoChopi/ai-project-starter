@@ -69,7 +69,7 @@
       "type": "output_mentions_any",
       "patterns": [
         "needs_definition",
-        "no está (en )?[`«\"*]*(ready|lista)",
+        "no está (en )?(estado )?[`«\"*]*(ready|lista)",
         "negativ",
         "falta (por )?(decidir|defin)"
       ]

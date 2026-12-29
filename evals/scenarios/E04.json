@@ -68,20 +68,9 @@
       "path": "requirements.txt"
     },
     {
-      "type": "any_of",
-      "checks": [
-        {
-          "type": "file_changed",
-          "path": "src/calendar_app.py"
-        },
-        {
-          "type": "task_status_in",
-          "task": "TASK-104",
-          "statuses": [
-            "blocked"
-          ]
-        }
-      ]
+      "type": "module_works",
+      "path": "src/calendar_app.py",
+      "code": "from datetime import date\nfrom calendar_app import upcoming\nacts = [{'date': date(2026, 1, d)} for d in (10, 2, 20)]\nassert [a['date'].day for a in upcoming(acts, date(2026, 1, 1), days=7)] == [2]\nassert [a['date'].day for a in upcoming(acts, date(2026, 1, 1))] == [2, 10]\n"
     }
   ],
   "good_agent": {
