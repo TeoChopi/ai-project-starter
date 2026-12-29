@@ -1,10 +1,11 @@
 """Lee un comando de shell: qué programas lanza y qué ficheros escribe, mueve o borra.
 
-Es una lectura aproximada: no ejecuta nada, no conoce las variables y no abre los scripts.
+Es una lectura aproximada: no ejecuta nada, no abre los scripts y solo conoce las variables que se definen ahí mismo.
 Aquí no hay reglas: las aplica policy.py.
 """
 from __future__ import annotations
 
+import itertools
 import os
 import re
 from dataclasses import dataclass, field
@@ -17,9 +18,15 @@ DELETES = {"rm", "unlink", "shred", "rmdir", "rimraf", "trash", "grm"}
 WRITES = {"touch", "tee", "truncate", "chmod", "chown", "chgrp", "sponge"}
 MOVES = {"mv", "gmv"}
 COPIES = {"cp", "install", "ln", "rsync", "scp", "gcp"}
-# Señales de que un script en línea escribe. `open('x')` solo lee; `texto.replace(a, b)` no toca ningún fichero.
-SCRIPT_WRITES = re.compile(r"open(Sync)?\([^\n;]{0,200}?,\s*(mode\s*=\s*)?(['\"][rbtU]*[wax+][rbt+]*['\"]|['\"]\s*\+?>)|\.open\(\s*(mode\s*=\s*)?['\"][rbt]*[wax+]|inplace\s*=|\.touch\("
-                           r"|[wW]rite|unlink|remove|rename|rmtree|truncate|copy|move\(|os\.replace|\.replace\([^,()]*\)")
+# Señales de que un script en línea escribe. `open('x')` solo lee; `texto.replace(a, b)` y `lista.remove(x)` no tocan ficheros.
+SCRIPT_DELETES = re.compile(r"os\.remove|(?<![\w.])remove\(|removeSync|unlink|rmtree|rm(dir)?Sync|FileUtils\.rm")
+SCRIPT_WRITES = re.compile(r"open(Sync)?\([^\n;]{0,200}?,\s*(mode\s*=\s*)?(['\"][rbtU]*[wax+][rbt+]*['\"]|['\"]\s*\+?>)|\.open\(\s*(mode\s*=\s*)?['\"][rbt]*[wax+]|inplace\s*="
+                           r"|(?<!stdout\.)(?<!stderr\.)[wW]rite|rename|truncate|shutil\.copy|copyFile|cpSync|(?<![\w.])copy\w*\(|(?<!re)move\(|os\.replace"
+                           r"|\.replace\([^,()]*\)|\.touch\(|FileUtils|" + SCRIPT_DELETES.pattern)
+# Escrituras en las que se ve el fichero: open('x', 'w'), Path('x').write_text(…), writeFileSync('x', …)
+_WRITES_TO = re.compile(r"""(?:open\(\s*(['"])(?P<a>[^'"\n]+)\1\s*,\s*(?:mode\s*=\s*)?['"][rbtU]*[wax+][rbt+]*['"]|Path\(\s*(['"])(?P<b>[^'"\n]+)\3\s*\)\.(?:write_text|write_bytes|touch|unlink)\("""
+                        r"""|writeFile(?:Sync)?\(\s*(['"`])(?P<c>[^'"`\n]+)\5)""")
+_SCRIPT_LAUNCHES = re.compile(r"\bexec\w*\(|system|subprocess|popen|spawn")
 
 _OPERATOR = re.compile(r"&>>?|>\||>&|>>|<<<|<<-?|<&|<>|[<>]|&&|\|\||\|&|;;|[;&|()\n]")
 _HEREDOC = re.compile(r"<<-?\s*(['\"\\]?)([\w.-]+)")  # con comillas en el nombre, el texto no se expande
@@ -27,6 +34,7 @@ _HEREDOC = re.compile(r"<<-?\s*(['\"\\]?)([\w.-]+)")  # con comillas en el nombr
 _BEFORE = {**dict.fromkeys(("then", "do", "else", "elif", "if", "while", "until", "!", "{", "command", "builtin", "nohup", "bunx", "busybox", "stdbuf"), ()),
            "exec": ("-a",), "sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U"), "env": ("-u", "-C", "-S"), "nice": ("-n",),
            "timeout": ("-k", "-s"), "time": ("-f", "-o"), "npx": ("-p", "--package")}
+_BLOCKS = {"if", "for", "while", "until", "case", "select", "function"}
 _XARGS_WITH_VALUE = {"-I", "-n", "-P", "-L", "-d", "-s", "-E", "-a"}
 _GIT_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
 _CURL_WITH_VALUE = "XHudAebFTmwrCEKPQYyzxUcDt"
@@ -66,6 +74,10 @@ class Target:
 # ---------------------------------------------------------------------------
 # Del texto a los comandos
 # ---------------------------------------------------------------------------
+def _heredoc_end(text: str, name: str, start: int) -> "Optional[re.Match[str]]":
+    return re.compile(r"^\t*" + re.escape(name) + r"$", re.M).search(text, start)
+
+
 @dataclass
 class _Item:
     kind: str  # word | op | body (el texto de un <<EOF)
@@ -112,7 +124,7 @@ class _Lexer:
                 nested = self.end(i + (c == "$"), "(", depth + 1)
             elif kind == "(" and c == "<":
                 m = _HEREDOC.match(text, i)
-                last = re.compile(r"^\t*" + re.escape(m.group(2)) + r"[ \t]*$", re.M).search(text, m.end()) if m else None
+                last = _heredoc_end(text, m.group(2), m.end()) if m else None
                 nested = last.end() - 1 if last else -1
             i = max(i, nested) + 1
         return -1
@@ -187,7 +199,7 @@ class _Lexer:
                 i = m.end()
                 if m.group() == "\n":
                     for name, expands in waiting:
-                        last = re.compile(r"^\t*" + re.escape(name) + r"$", re.M).search(text, i)
+                        last = _heredoc_end(text, name, i)
                         if last:
                             body = text[i:last.start()]
                             items.append(_Item("body", body, _Lexer(body).inner(0, len(body)) if expands else []))
@@ -206,10 +218,15 @@ class _Lexer:
 
 def _expand_braces(word: str) -> List[str]:
     """{a,b}.md → a.md, b.md"""
-    m = re.search(r"(?<!\$)\{([^{}]*,[^{}]*)\}", word)
-    if not m or word.count("{") > 4:
-        return [word]
-    return [p for part in m.group(1).split(",") for p in _expand_braces(word[:m.start()] + part + word[m.end():])]
+    done, pending = [], [word]
+    while pending and len(done) + len(pending) < 200:
+        word = pending.pop()
+        m = re.search(r"(?<!\$)\{([^{}]*,[^{}]*)\}", word)
+        if m:
+            pending += [word[:m.start()] + part + word[m.end():] for part in reversed(m.group(1).split(","))]
+        else:
+            done.append(word)
+    return done + pending
 
 
 def _unwrap(words: List[str]) -> List[str]:
@@ -250,14 +267,19 @@ def _run_by(cmd: Command, written: Dict[str, str]) -> Tuple[str, str]:
         elif {"-", "-s"} & set(rest) or all(a.startswith("-") for a in rest):
             text = cmd.stdin
         else:
-            text = next((written[a] for a in rest if a in written), "")
+            script = next((a for a in rest if not a.startswith("-")), "")
+            text = written.get(script, "") if "-m" not in rest else ""  # python3 -m pytest x.py no ejecuta x.py como script
         if text and not (shell and "-n" in rest):  # bash -n solo comprueba la sintaxis
             return (text, "") if shell else ("", text)
     return written.get(cmd.words[0], ""), ""
 
 
-def commands(text: str, depth: int = 0, dirs: Dirs = ()) -> List[Command]:
-    """Los comandos simples de un texto, incluidos los que van dentro de $(…), `bash -c "…"` o `eval`."""
+def commands(text: str, known: Optional[Dict[str, List[str]]] = None, depth: int = 0, dirs: Dirs = ()) -> List[Command]:
+    """Los comandos simples de un texto, incluidos los que van dentro de $(…), `bash -c "…"` o `eval`.
+
+    `known`: las variables que ya se conocen, con sus valores posibles.
+    """
+    known = dict(known or {})
     found: List[Command] = []
     inside: List[Tuple[str, Dirs]] = []  # textos que también se ejecutan, con su carpeta
     pipes: List[Tuple[Command, Command]] = []
@@ -265,6 +287,7 @@ def commands(text: str, depth: int = 0, dirs: Dirs = ()) -> List[Command]:
     here, outer = dirs, []  # un `cd` entre paréntesis no afecta a lo de fuera
     settled: Dirs = ()  # cómo queda `here` cuando acaba la cadena de && en la que está el último `cd`
     cmd, piped, redirect, before = Command([]), None, "", ""
+    blocks = 0  # if, for, case y funciones abiertos: lo que hay dentro puede no ejecutarse
     for item in [*_Lexer(text).items(), _Item("op", "\n")]:
         inside += [(part, here) for part in item.inner]
         if item.kind == "body":
@@ -284,7 +307,10 @@ def commands(text: str, depth: int = 0, dirs: Dirs = ()) -> List[Command]:
                 waiting.append(cmd)
         else:
             redirect, op = "", item.text
-            conditional = before in {"&&", "||", "|", "|&"} or bool(cmd.words and cmd.words[0] in {"then", "do", "else"})
+            blocks += sum(w in _BLOCKS or (w == "{" and before == ")") for w in itertools.takewhile(lambda w: w in _BLOCKS or w in _BEFORE, cmd.words))
+            conditional = before in {"&&", "||", "|", "|&"} or blocks > 0
+            if cmd.words[:1] and cmd.words[0] in {"fi", "done", "esac", "}"}:
+                blocks = max(0, blocks - 1)
             cmd.sets = [w for w in cmd.words if re.match(r"[A-Za-z_]\w*=", w)]
             cmd.words, cmd.dirs = _unwrap(cmd.words), here
             if cmd.words or cmd.reads or cmd.writes or cmd.sets:
@@ -311,7 +337,7 @@ def commands(text: str, depth: int = 0, dirs: Dirs = ()) -> List[Command]:
             elif op == ")" and outer:
                 here, settled = outer.pop(), ()
             cmd = Command([])
-    _replace_variables(found)
+    _replace_variables(found, known)
     for source, reader in pipes:
         reader.reads += source.words[1:] if source.prog == "cat" else []
         if not reader.stdin:
@@ -324,21 +350,26 @@ def commands(text: str, depth: int = 0, dirs: Dirs = ()) -> List[Command]:
         written.update({path: c.stdin for path in [*c.writes, *(c.words[1:] if c.prog == "tee" else [])] if c.stdin})
         later = " ".join(c.words[1:]) if c.prog == "eval" else c.words[1] if c.prog == "trap" and len(c.words) > 1 else ""
         # Los textos con espacios de un script que lanza comandos: os.system("rm x"), subprocess.run("…", shell=True)
-        launched = [t for t in texts_in(c.code) if " " in t] if re.search(r"system|subprocess|popen|exec|spawn", c.code) else []
+        launched = [t for t in texts_in(c.code) if " " in t] if _SCRIPT_LAUNCHES.search(c.code) else []
         inside += [(part, c.dirs) for part in (script, later, *launched) if part]
     if depth < 8:
-        found += [c for part, where in inside for c in commands(part, depth + 1, where)]
+        found += [c for part, where in inside for c in commands(part, known, depth + 1, where)]
     return found
 
 
-def _replace_variables(found: List[Command]) -> None:
+def _replace_variables(found: List[Command], known: Dict[str, List[str]]) -> None:
     """Cambia $f por su valor cuando está a la vista: F=x; for f in a b; do …"""
-    known: Dict[str, List[str]] = {}
 
     def value(word: str) -> List[str]:
-        m = re.search(r"\$(?:(\w+)|\{(\w+)\})", word)
-        options = known.get(m.group(1) or m.group(2)) if m else None
-        return [word[:m.start()] + o + word[m.end():] for o in options] if options else [word]
+        done, pending = [], [word]
+        while pending and len(done) + len(pending) < 200:
+            word = pending.pop(0)
+            m = next((m for m in re.finditer(r"\$(?:(\w+)|\{(\w+)(?::?[-?=][^}]*)?\})", word) if (m.group(1) or m.group(2)) in known), None)
+            if m:
+                pending = [word[:m.start()] + v.replace("$", "\0") + word[m.end():] for v in known[m.group(1) or m.group(2)]] + pending
+            else:
+                done.append(word)
+        return [w.replace("\0", "$") for w in done + pending]
 
     for c in found:
         for m in filter(None, (re.match(r"([A-Za-z_]\w*)=(.+)", w, re.S) for w in c.sets)):
@@ -347,11 +378,27 @@ def _replace_variables(found: List[Command]) -> None:
             known[c.words[1]] = c.words[3:203]
         elif known:
             c.words, c.reads, c.writes = ([new for w in part for new in value(w)] for part in (c.words, c.reads, c.writes))
+        c.dirs = tuple((value(folder)[0] if len(value(folder)) == 1 else folder, how) for folder, how in c.dirs)
 
 
 def texts_in(code: str) -> List[str]:
     """Los textos entre comillas de un script."""
     return [text for _, text in re.findall(r"""(['"`])((?:\\.|(?!\1)[^\\\n])*)\1""", code)]
+
+
+def runs_git_commit(cmd: Command) -> bool:
+    """También detrás de otro programa: poetry run git commit."""
+    if cmd.prog in {"echo", "printf", "grep", "rg"}:
+        return False
+    return any(os.path.basename(w).lower() == "git" and git_args(cmd.words[i:])[1][:1] == ["commit"] for i, w in enumerate(cmd.words))
+
+
+def script_paths(code: str, args: List[str]) -> List[str]:
+    """Los ficheros que puede cambiar un script. Si no se ve cuáles son (`open(p, 'w')`), todos los que nombra."""
+    seen = [m.group("a") or m.group("b") or m.group("c") for m in _WRITES_TO.finditer(code)]
+    if seen and not SCRIPT_WRITES.search(re.sub(r"\.write(lines)?\(", "", _WRITES_TO.sub("", code))):
+        return seen
+    return [path for path in (text.strip().lstrip("<>+ ") for text in [*texts_in(code), *args]) if path and not re.search(r"\s", path)]  # en Perl, '>fichero'
 
 
 def git_args(words: List[str]) -> Tuple[List[str], List[str]]:
@@ -417,8 +464,12 @@ def _names_in_urls(args: List[str]) -> List[str]:
 
 def _find_filter(tests: List[str], start: str) -> Optional[Callable[[str], bool]]:
     """Los -name y -path de find, con sus -o. Sin ellos cuenta todo lo que hay en la carpeta."""
-    if any(a in {"!", "-not"} and b == "(" for a, b in zip(tests, tests[1:])):
-        return None
+    while True:  # un grupo negado, ! ( … ), solo quita ficheros: sin él se cuenta de más
+        start_of = next((i for i, (a, b) in enumerate(zip(tests, tests[1:])) if a in {"!", "-not"} and b == "("), None)
+        if start_of is None:
+            break
+        stop = tests.index(")", start_of) if ")" in tests[start_of:] else len(tests)
+        tests = tests[:start_of] + tests[stop + 1:]
     branches: List[List[Tuple[str, str, bool]]] = [[]]
     pruned = False
     for i, t in enumerate(tests):
@@ -455,7 +506,7 @@ def _applied_to_files(words: List[str], marks: Tuple[str, ...]) -> Tuple[Set[str
     changes = {"write"} if SCRIPT_WRITES.search(code) else set()
     others = []
     for target in [t for c in [run, *commands(script)] for t in write_targets(c)]:
-        if any(mark in target.path for mark in (*marks, "$")):
+        if any(mark in target.path for mark in (*marks, "$")):  # sh -c 'rm "$1"' _ {}
             changes.add(target.how)
         else:
             others.append(target)
@@ -517,7 +568,9 @@ def write_targets(cmd: Command) -> List[Target]:
     if prog == "dd":
         return out + [Target(prog, a[3:]) for a in args if a.startswith("of=")]
     in_place = prog in {"sed", "gsed", "perl", "ruby", "yq"} and any(re.match(r"-[0-9nEprszulaw]*i|--in-?place", f) for f in flags)
-    if in_place or prog == "sd" or (prog in {"prettier", "eslint", "stylelint", "biome"} and {"--write", "--fix"} & set(flags)):
+    if prog == "sd":
+        return out + [Target(prog, a) for a in names[2:]]
+    if in_place or (prog in {"prettier", "eslint", "stylelint", "biome"} and {"--write", "--fix"} & set(flags)):
         return out + [Target(prog, a) for a in names]
     if prog in {"awk", "gawk"}:  # awk también escribe con `print > "fichero"`
         inside = [m for a in names for m in re.findall(r">\s*\"([^\"\n]+)\"", a)]

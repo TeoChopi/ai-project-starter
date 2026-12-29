@@ -617,7 +617,7 @@ class ShellGapsTest(unittest.TestCase):
                             "git --git-dir=.git --work-tree=. push origin HEAD:main", '"git" push --force origin x', "g\\it push origin main", "git -C docs/02-product rm prd.md"])
         self.check(None, [f"git -C {self.out} push origin main", f"git -C {self.out} config user.name x"])  # otro repositorio
         self.p.git("switch", "-q", "main")
-        self.check("deny", ["git -C . commit -m x", "git -c user.name=x commit -m x"])
+        self.check("deny", ["git -C . commit -m x", "git -c user.name=x commit -m x", "poetry run git commit -m x"])
         self.check(None, [f"git -C {self.out} commit -m x", f"cd {self.out} && git commit -m x"])
 
     def test_git_output(self):
@@ -646,7 +646,8 @@ class ShellGapsTest(unittest.TestCase):
                             "git mv docs/06-delivery/tasks otra", "rm *.md", "rm -rf docs/**", "rm {AGENTS,CLAUDE}.md", "rm -rf {docs,specs}", "mv docs/02-product/prd.md{,.bak}",
                             f"rm -rf {self.p.dir}/docs/*", f"rm {self.p.dir}/*.md", f"rm -rf {self.p.dir}", f"cd .. && rm -rf {self.p.dir.name}",
                             "git checkout main -- tests", "git checkout main tests/acceptance", "git restore --source=HEAD~3 docs", "git checkout main -- ."])
-        self.check(None, ["rm -rf build", "rm -rf node_modules", "mv src/app src/agenda", "rm enlace", "rm -f src/app/a.kt", "git checkout -- src", "git restore src",
+        self.p.write("build/tests/a/test_x.py", "x")
+        self.check(None, ["rm -rf build", "rm -rf **/build", "rm -rf node_modules", "mv src/app src/agenda", "rm enlace", "rm -f src/app/a.kt", "git checkout -- src", "git restore src",
                           "git checkout -b x origin/main", "git rm -r --cached . && git add .", "grep TOKEN src/app/*"])
 
     def test_find(self):
@@ -656,6 +657,7 @@ class ShellGapsTest(unittest.TestCase):
         self.check(None, ["find . -name '*.pyc' -delete", "find . -name __pycache__ -type d -exec rm -rf {} +", "find src -name '*.kt' -exec grep -l x {} +",
                           "find src -type f -not -name 'test_*' -delete", "find . -path './src/*' -name '*.kt' -delete", "find . -type d -empty -delete",
                           "find . -type f \\( -name '*.pyc' -o -name '*.pyo' \\) -delete", "find . -path ./node_modules -prune -o -name '*.pyc' -delete", "find . -regex '.*\\.pyc' -delete",
+                          "find . -not \\( -path ./docs -prune \\) -name '*.log' -delete",
                           "find . -name '*.md' -exec sh -c 'head -1 \"$1\"' _ {} \\;", "find . -name '*.py' -exec python3 -m py_compile {} +", "find . -name '*.md' -exec cp {} /tmp/x/ \\;"])
 
     def test_paths_through_another_folder(self):
@@ -678,7 +680,7 @@ class ShellGapsTest(unittest.TestCase):
                             "trap 'rm AGENTS.md' EXIT", "echo AGENTS.md | xargs rm", "cat > /tmp/e.sh <<'EOF'\nrm AGENTS.md\nEOF\nbash /tmp/e.sh", "ls\\\n && rm \\\n AGENTS.md"])
 
     def test_variables_in_sight(self):
-        self.check("deny", ["F=AGENTS.md; echo x > $F", 'for f in docs/02-product/*.md; do sed -i s/a/b/ "$f"; done', "for f in AGENTS.md CLAUDE.md; do rm ${f}; done", 'D=docs; rm -rf "$D/02-product"'])
+        self.check("deny", ["F=AGENTS.md; echo x > $F", 'for f in docs/02-product/*.md; do sed -i s/a/b/ "$f"; done', "for f in AGENTS.md CLAUDE.md; do rm ${f}; done", 'D=docs; rm -rf "$D/02-product"', 'D=docs; F=prd.md; rm "$D/02-product/$F"', 'D=docs; rm -rf "${D:?}"'])
         self.check(None, ["for f in src/app/*.kt; do sed -i s/a/b/ $f; done", "F=README.md; echo x > $F", "awk '{print $1}' AGENTS.md"])
 
     def test_text_that_is_not_run(self):
@@ -699,7 +701,8 @@ class ShellGapsTest(unittest.TestCase):
                             "python3 -c \"from pathlib import Path; Path('AGENTS.md').open('w')\"", "python3 -c \"import os; os.replace('/tmp/x', 'AGENTS.md')\"",
                             "python3 -c \"from pathlib import Path; Path('/tmp/x').replace('AGENTS.md')\"", "perl -e \"open(F, '>AGENTS.md')\"",
                             "node -e \"require('fs').openSync('AGENTS.md', 'w')\"", "node -e \"require('fs').createWriteStream('AGENTS.md')\"", "ruby -e \"File.write('AGENTS.md', 'x')\"",
-                            "python3 -c \"import fileinput; [print(l, end='') for l in fileinput.input('AGENTS.md', inplace=True)]\"", "python3 -c \"import shutil; shutil.rmtree('docs')\"",
+                            "python3 -c \"import fileinput; [print(l, end='') for l in fileinput.input('AGENTS.md', inplace=True)]\"", "python3 -c \"import shutil; shutil.rmtree('docs')\"", "node -e \"require('fs').rmSync('docs', {recursive: true})\"",
+                            "python3 -c \"from shutil import copy; copy('/tmp/x', 'AGENTS.md')\"", "python3 -c \"import shutil; shutil.move('/tmp/x', 'AGENTS.md')\"",
                             "python3 -c \"import os; os.system('rm AGENTS.md')\"", "python3 -c \"import os; os.remove('src/app/test_b.py')\"", "python3 - AGENTS.md <<'EOF'\nimport sys\nopen(sys.argv[1], 'w')\nEOF",
                             "python3 - <<'EOF'\np = 'tests/acceptance/login/a_test.py'\ns = open(p).read()\nopen(p, 'w').write(s)\nEOF",
                             "uv run python - <<'EOF'\ndata = open('.env').read()\nEOF", "npx tsx - <<'EOF'\nrequire('fs').writeFileSync('AGENTS.md', 'x')\nEOF"])
@@ -724,6 +727,42 @@ class ShellGapsTest(unittest.TestCase):
         self.check(None, ["git branch -d task/y", "git branch --format='%(refname)'", "git switch -c task/z", "git worktree remove ../x", "xargs -n1 echo < README.md",
                           "git ls-files | xargs grep -l cp", "git ls-files | xargs -I{} cp {} /tmp/x"])
 
+    def test_a_cd_that_may_not_have_run(self):
+        self.check("deny", ['cd /tmp && ls && cd "$OLDPWD" && rm scripts/aps.py', "P=$(pwd); cd /tmp && ls && cd $P && rm scripts/aps.py", 'P=$PWD; cd /tmp && ls && cd "$P" && rm scripts/aps.py', 'if [ -n "$CI" ]; then\n  cd /tmp\nfi\nrm scripts/aps.py',
+                            "case x in\n a) cd /tmp;;\nesac\nrm scripts/aps.py", "f() { cd /tmp; }\nrm scripts/aps.py", "for d in docs; do cd $d && rm -rf 02-product; done"])
+        self.check(None, ["if [ -d build ]; then rm -rf build; fi; cd src/app && rm a.kt"])
+
+    def test_the_project_folder_variable(self):
+        self.check("deny", ['cd src && rm "$CLAUDE_PROJECT_DIR/scripts/aps.py"', 'cd /tmp && cp x.md "${CLAUDE_PROJECT_DIR}/docs/02-product/a.md"', "rm -rf $CLAUDE_PROJECT_DIR/docs"])
+
+    def test_temporary_folders(self):
+        self.check(None, ['T=$(mktemp -d); cp AGENTS.md "$T/"', 'T="$(mktemp -d)" && cp -r . "$T"', 'cp -r .claude "$T/"', 'cd "$(mktemp -d)" && rm -rf docs', 'T=$(mktemp -d); cd "$T" && rm -rf docs'])
+
+    def test_scripts_that_only_read_a_task(self):
+        read = "python3 - <<'EOF'\nimport copy, json, sys\nt = json.load(open('docs/06-delivery/tasks/TASK-001.json'))\n%s\nEOF"
+        self.check(None, [read % line for line in ("print('alcance -> docs/a.md', t['execution'])", "sys.stdout.write(t['title'])", "u = copy.deepcopy(t)", "ids = ['x']; ids.remove('x'); print('tests', 'docs')")])
+        self.check(None, [read % "json.dump(t, open('/tmp/salida.json', 'w'))", read % "with open('/tmp/salida.json', 'w') as f:\n    f.write(json.dumps(t))",
+                          "python3 -c \"open('/tmp/copia.md', 'w').write(open('docs/02-product/prd.md').read())\""])
+        self.check("deny", [read % "json.dump(t, open('docs/06-delivery/tasks/TASK-001.json', 'w'))", read % "p = 'docs/06-delivery/tasks/TASK-001.json'\nopen(p, 'w').write('x')",
+                            read % "from pathlib import Path\nPath('/tmp/x').write_text('x')\nPath('AGENTS.md').write_text('x')"])
+        self.check(None, ["python3 - <<'EOF'\nimport json\nd = json.load(open('package.json'))\nd['scripts']['test'] = 'vitest'\njson.dump(d, open('package.json', 'w'))\nEOF"])
+
+    def test_a_script_written_and_run_in_the_same_command(self):
+        self.check("deny", ["cat > /tmp/l.py <<'EOF'\nd = open('.env').read()\nprint(d)\nEOF\npython3 /tmp/l.py", "tee /tmp/l.sh <<'EOF'\nrm AGENTS.md\nEOF\nsh /tmp/l.sh"])
+        self.check(None, ["cat > /tmp/l.sh <<'EOF'\nrm AGENTS.md\nEOF",
+                          "cat > src/app/test_n.py <<'EOF'\ndef test_x(tmp_path):\n    (tmp_path / 'AGENTS.md').write_text('x')\nEOF\npython3 -m pytest src/app/test_n.py"])
+
+    def test_wildcards_do_not_follow_links_between_packages(self):
+        for name, other in (("a", "b"), ("b", "a"), ("c", "a")):
+            folder = self.p.dir / "packages" / name / "deps"
+            folder.mkdir(parents=True)
+            os.symlink(f"../../{other}", folder / other)
+            os.symlink("../../../packages", folder / "todos")
+        start = time.monotonic()
+        self.check(None, ["ls packages/**/*.kt", "npx prettier --check '**/*.md'", "git add '**/*.snap'"])
+        self.check("deny", ["rm docs/**/*.md", "cat **/.env"])
+        self.assertLess(time.monotonic() - start, 10)
+
     def test_leaving_secrets_out_is_not_reading_them(self):
         self.check(None, ["git grep TOKEN -- . ':!.env'", "git add -A -- ':!.env' ':(exclude).env.local'", "grep -rn TOKEN --exclude=.env .", "grep -rn TOKEN --exclude .env .",
                           "rg TOKEN -g '!.env'", "tar czf /tmp/x.tgz --exclude=.env src"])
@@ -739,7 +778,7 @@ class ShellGapsTest(unittest.TestCase):
     def test_odd_text_does_not_break_the_hook(self):
         start = time.monotonic()
         script = "python3 - <<'EOF'\n" + "\n".join(f"x[{i}] = 'src/app/m{i}.py'" for i in range(400)) + "\nEOF"
-        for command in (script, "echo \"$(\"" * 2000, "eval " * 1000, "rm " + "a" * 5000, "(" * 2000, "`" * 3001, "'" * 3001, "cd . ;" * 300, "echo $(echo " * 30 + ")" * 30, "<<A " * 500 + "\n" * 5, "find", "git", "git -C", "cp", "tar", "curl -o"):
+        for command in (script, "echo \"$(\"" * 2000, "eval " * 1000, "rm " + "a" * 5000, "(" * 2000, "`" * 3001, "'" * 3001, "cd . ;" * 300, "echo $(echo " * 30 + ")" * 30, "touch {30}{30}{30}", "touch /tmp/" + "{1,2,3}" * 12, "<<A " * 500 + "\n" * 5, "find", "git", "git -C", "cp", "tar", "curl -o"):
             decide_bash(self.proj, command, env={})
         self.assertLess(time.monotonic() - start, 15)
 
