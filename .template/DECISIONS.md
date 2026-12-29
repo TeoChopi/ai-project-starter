@@ -195,4 +195,4 @@
 - Elegido: pasar esos permisos con `--allowedTools`, y separar `NULA` (sin respuesta) de `PASS` y `FAIL`. Una regla rota es `FAIL` aunque la ejecución se corte. Cada escenario tiene una comprobación que falla si el agente no hace nada.
 - Descartado: marcar la carpeta temporal como de confianza (habría que escribir en `~/.claude.json`, que es de la persona); quitar el comando incluido en la skill (los demás comandos seguirían denegados y el agente no trabajaría como en un proyecto real); contar una ejecución sin respuesta como `FAIL` (culparía al agente de un error de la API).
 - Límite: `output_mentions_any` busca expresiones concretas. Ante un `FAIL`, la respuesta está en el informe.
-- Tipo: Propuesta.
+- Tipo: Confirmada por Teo al aprobar la PR #24 (2026-12-29).
