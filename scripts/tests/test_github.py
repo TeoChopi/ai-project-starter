@@ -25,7 +25,7 @@ class FakeGh:
         for prefix, resp in self.responses:
             if key.startswith(prefix):
                 return resp
-        return (1, "", "Not Found")
+        return (1, "", "gh: Not Found (HTTP 404)")  # así lo escribe gh
 
 
 class GithubTest(unittest.TestCase):
@@ -83,6 +83,55 @@ class GithubTest(unittest.TestCase):
                                ("api repos/ana/mi-app/labels/", (0, "{}", "")),
                                ("api repos/ana/mi-app", (0, json.dumps({"default_branch": "main", **repo}), ""))])
                 self.assertEqual(sum("Rebase and merge" in c.text for c in github.github_checks(self.proj, fake)), expected)
+
+    PRODUCT = "api repos/ana/mi-app/contents/.github/workflows/product.yml"
+
+    def test_product_is_required_only_if_main_can_publish_it(self):
+        # Exigir un check que ningún workflow publica deja todas las PR esperando para siempre.
+        for on_main in (True, False):
+            with self.subTest(on_main):
+                fake = FakeGh([(self.PRODUCT, (0, "{}", "") if on_main else (1, "", "gh: Not Found (HTTP 404)")),
+                               ("api repos/ana/mi-app/labels/", (0, "{}", "")), ("api repos/ana/mi-app/rulesets", (0, "[]", "")), ("api -X", (0, "{}", ""))])
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(github.apply_github(self.proj, apply=True, runner=fake), 0)
+                sent = json.loads(next(s for a, s in fake.calls if "-X" in a))
+                checks = next(r for r in sent["rules"] if r["type"] == "required_status_checks")["parameters"]["required_status_checks"]
+                self.assertEqual("product" in [c["context"] for c in checks], on_main)
+                self.assertEqual(len(checks), 5 if on_main else 4)
+                self.assertEqual("product.yml" in out.getvalue(), not on_main)
+
+    def test_a_404_in_the_name_of_the_repository_is_not_an_answer(self):
+        for err, expected in (("gh: Not Found (HTTP 404)", False), ("Get repos/ana/app-404/contents: i/o timeout", None), ("gh: Bad Gateway (HTTP 502)", None)):
+            with self.subTest(err):
+                self.assertIs(github.product_on_main("ana/app-404", lambda args, stdin=None: (1, "", err))[0], expected)
+
+    def test_an_api_error_does_not_relax_the_protection(self):
+        fake = FakeGh([(self.PRODUCT, (1, "", "gh: Bad Gateway (HTTP 502)")), ("api repos/ana/mi-app/labels/", (0, "{}", "")),
+                       ("api repos/ana/mi-app/rules/branches/main", (0, json.dumps(github.ruleset_payload("solo")["rules"]), "")),
+                       ("api repos/ana/mi-app/rulesets", (0, json.dumps([{"id": 7, "name": "proteger-main"}]), "")),
+                       ("api -X", (0, "{}", "")), ("api repos/ana/mi-app", (0, json.dumps({"default_branch": "main"}), ""))])
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            self.assertEqual(github.apply_github(self.proj, apply=True, runner=fake), 1)
+        self.assertFalse(any("-X" in a for a, _ in fake.calls), "no cambia nada")
+        self.assertIn("502", err.getvalue())
+        self.assertEqual([c.level for c in github.github_checks(self.proj, fake) if c.level != "ok"], ["warn"])
+
+    def test_doctor_tells_apart_what_is_missing_for_product(self):
+        def checks(on_main, required):
+            rules = github.ruleset_payload("solo", product=required)["rules"]
+            fake = FakeGh([(self.PRODUCT, (0, "{}", "") if on_main else (1, "", "gh: Not Found (HTTP 404)")),
+                           ("api repos/ana/mi-app/rules/branches/main", (0, json.dumps(rules), "")), ("api repos/ana/mi-app/labels/", (0, "{}", "")),
+                           ("api repos/ana/mi-app", (0, json.dumps({"default_branch": "main"}), ""))])
+            return [(c.level, c.text) for c in github.github_checks(self.proj, fake) if c.level != "ok"]
+        self.assertEqual(checks(True, True), [])
+        (level, text), = checks(True, False)
+        self.assertEqual((level, "['product']" in text), ("fail", True))
+        (level, text), = checks(False, False)  # proyecto creado con una versión anterior
+        self.assertEqual((level, "product.yml" in text), ("warn", True))
+        (level, text), = checks(False, True)  # las PR se quedarían esperando
+        self.assertEqual((level, "product.yml" in text), ("fail", True))
 
     def test_doctor_asks_for_a_git_that_can_run_the_gate(self):
         for found, level in (((2, 34), "warn"), ((2, 38), "ok"), ((3, 0), "ok"), ((0, 0), "warn")):

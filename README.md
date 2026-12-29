@@ -17,7 +17,7 @@ _Describe en 2 o 3 frases qué problema resuelve, para quién y en qué platafor
 - [ ] El proyecto está subido a GitHub y la ejecución **governance** de la pestaña **Actions** está en verde.
 - [ ] La rama `main` está protegida y existe la etiqueta `human-approved`: `python3 scripts/aps.py github --apply` (el repositorio debe ser público o de un plan de pago).
 - [ ] El grafo de dependencias está activado (**Settings → Advanced Security**).
-- [ ] `ai-project.json → verify.commands` tiene los comandos reales del proyecto (compilar, lint, tests).
+- [ ] `ai-project.json → verify.commands` tiene los comandos reales del proyecto (compilar, lint, tests), y `.github/workflows/product.yml` instala lo que necesitan.
 
 ---
 

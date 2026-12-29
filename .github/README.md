@@ -171,7 +171,7 @@ Copier no toca tu trabajo: el brief, los requisitos, la arquitectura, las tareas
 | Imposición | Permisos y hooks que bloquean lo que un agente no debe hacer | `.claude/settings.json`, `.claude/hooks/` |
 | Validador | Comprueba tareas, requisitos, aprobaciones y evidencias | `scripts/aps.py` |
 | Continuidad | Cada sesión empieza sabiendo en qué punto se quedó la anterior | `PROGRESS.md`, `DECISIONS.md` |
-| CI | Tests, validación, búsqueda de secretos y la puerta de aprobación humana | `.github/workflows/governance.yml` |
+| CI | Validación, búsqueda de secretos, la puerta de aprobación humana, y la compilación y los tests de tu producto | `.github/workflows/governance.yml` y `product.yml` |
 | Medición | Escenarios que comprueban que los agentes respetan las reglas | `evals/` |
 
 ## Seguridad

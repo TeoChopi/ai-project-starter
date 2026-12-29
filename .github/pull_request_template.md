@@ -4,8 +4,8 @@
 
 ## Evidencia
 
-- [ ] `python3 scripts/aps.py verify` en local: PASS
-- [ ] Cada criterio de aceptación tiene evidencia PASS en la tarea (`evidence`)
+- [ ] `python3 scripts/aps.py verify` en local: PASS, o ROJO ESPERADO (digo qué tests fallan y qué tarea los espera)
+- [ ] Cada criterio de aceptación tiene evidencia en la tarea (`evidence`): PASS, o FAIL si es una tarea de tests
 - [ ] Revisiones exigidas por el riesgo registradas (code-reviewer / qa / security-reviewer)
 
 ## Para la persona que aprueba

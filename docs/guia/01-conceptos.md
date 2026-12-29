@@ -163,7 +163,7 @@ flowchart TD
 |---|---|---|
 | 1. Permisos | Las llaves que tiene o no tiene un empleado | `.claude/settings.json` |
 | 2. Hooks | El control de seguridad de la puerta, que revisa cada bolsa | `.claude/hooks/` |
-| 3. CI | El auditor que revisa todo lo que entra | `.github/workflows/governance.yml` |
+| 3. CI | El auditor que revisa todo lo que entra | `.github/workflows/`: `governance.yml` (las reglas) y `product.yml` (tu producto) |
 | 4. Protección de rama | La caja fuerte: solo se abre con tu firma | Configuración del repositorio en GitHub |
 
 Cuando un hook bloquea algo, el agente recibe un mensaje claro y se detiene. Por ejemplo, este es el mensaje **real** cuando un agente intenta aprobar su propia tarea:

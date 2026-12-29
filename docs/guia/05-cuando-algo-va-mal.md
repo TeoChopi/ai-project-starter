@@ -131,10 +131,24 @@ En la PR, baja hasta la lista de checks y pulsa **Details** en el que esté en r
 |---|---|---|
 | `validate` | Tests del sistema, `aps validate`, enlaces de la documentación | Lee el log: es la misma salida que en tu terminal (5.2) |
 | `secrets` | Que no se suba ninguna contraseña ni clave (gitleaks) | **Para.** Lee el apartado 5.7 antes de hacer nada más |
+| `product` | Que el producto compila y pasa sus tests: ejecuta `aps verify` con tus comandos | Mira la última línea del log, «Resultado» (justo debajo) |
 | `dependency-review` | Que las librerías nuevas no tengan vulnerabilidades conocidas | Cambia de versión o de librería. Pídele al agente alternativas |
 | `approval-gate` | Que tú hayas aprobado lo que requiere aprobación | Mira la tabla siguiente |
 
 ⚠️ **¿Los checks salen en rojo pero GitHub te deja fusionar igualmente?** Entonces la rama principal no está protegida. Ejecuta `python3 scripts/aps.py doctor`: si dice `Repositorio privado con GitHub Free`, tu cuenta no permite proteger ramas en repositorios privados (hazlo público o usa un plan de pago); si no, `python3 scripts/aps.py github --apply` crea la protección.
+
+`product` y `aps verify` terminan siempre con una de estas líneas:
+
+| Resultado | Qué significa | Qué haces |
+|---|---|---|
+| `PASS` | Todo compila y pasa | Nada |
+| `FAIL` | Algún comando ha fallado, o `aps validate` da errores | Que el agente lo arregle. Si solo falla en GitHub, seguramente falta instalar algo en `.github/workflows/product.yml` |
+| `ROJO ESPERADO` | Falla el último comando, el de los tests, y es normal: los escribió una tarea de tests, y alguna de las que deben hacerlos pasar aún no ha terminado. El check queda en verde con un aviso | Mira en el log que solo fallan esos tests. Si el aviso dice que otra tarea ha terminado, comprueba que los suyos pasan |
+| `SIN PRUEBAS DE PRODUCTO` | `verify.commands` está vacío en `ai-project.json` | Al empezar es normal. Sale en rojo si ya hay alguna tarea terminada (pon tus comandos: capítulo 2, paso 7) o si `aps validate` da errores |
+
+Si unos tests entregados en rojo no cuentan como esperados, el log dice por qué: ha fallado también otro comando, se ha agotado el tiempo, o ninguna tarea depende de ellos.
+
+⚠️ **¿`product` se queda en «Expected — Waiting for status to be reported»?** GitHub lo exige, pero no se ha ejecutado en esa PR, casi siempre porque es anterior a `.github/workflows/product.yml`. Que el agente fusione `main` en su rama y la suba.
 
 `approval-gate` siempre explica el motivo al final de su log. Estos son sus mensajes:
 

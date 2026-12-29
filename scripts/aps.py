@@ -214,23 +214,43 @@ def cmd_new_task(args) -> int:
 
 
 def cmd_verify(args) -> int:
+    from apslib import verify
+    from apslib.gate import printable
+
     proj = _project(args)
     print("== aps validate")
     rc = cmd_validate(argparse.Namespace(root=args.root, strict=False, json=False))
     cmds = proj.cfg("verify").get("commands", [])
     timeout = proj.cfg("verify").get("timeout_seconds", 900)
+    tasks = [t.data for t in proj.load_tasks() if isinstance(t.data, dict)]
     if not cmds:
-        print("AVISO: ai-project.json → verify.commands está vacío; define build, lint y tests del proyecto.")
+        unproven = verify.finished(tasks)
+        if unproven:
+            print(printable(f"ERROR: ai-project.json → verify.commands está vacío y hay tareas terminadas sin nada que compruebe el producto: {', '.join(unproven)}."))
+        else:
+            print("AVISO: ai-project.json → verify.commands está vacío; define build, lint y tests del proyecto antes de terminar la primera tarea.")
+        print("Resultado: SIN PRUEBAS DE PRODUCTO")
+        return rc or (1 if unproven else 0)
+    failed, timed_out = [], False
     for c in cmds:
         print(f"== {c}")
         try:
             proc = subprocess.run(c, shell=True, cwd=proj.root, timeout=timeout)
             ok = proc.returncode == 0
         except subprocess.TimeoutExpired:
-            ok = False
+            ok, timed_out = False, True
             print(f"TIMEOUT tras {timeout}s")
         print(f"{'PASS' if ok else 'FAIL'}: {c}")
-        rc = rc or (0 if ok else 1)
+        failed.append(not ok)
+    if any(failed) and rc == 0:
+        expected, text = verify.explain_failure(tasks, only_last_failed=not any(failed[:-1]) and not timed_out)
+        if text:
+            in_pr = "::warning title=Rojo esperado::" if expected else "::error title=Producto::"
+            print((in_pr if os.environ.get("GITHUB_ACTIONS") else "AVISO: ") + printable(text))
+        if expected:
+            print("Resultado: ROJO ESPERADO")
+            return 0
+    rc = rc or (1 if any(failed) else 0)
     print("Resultado:", "PASS" if rc == 0 else "FAIL")
     return rc
 
