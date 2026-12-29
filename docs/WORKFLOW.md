@@ -3,19 +3,25 @@
 Dos niveles. El **proyecto** se define una vez, de forma ligera, y fija el marco. Cada **funcionalidad** recorre su propio ciclo corto spec → plan → tareas → implementación → revisión. Así nunca hace falta especificar todo el producto antes de escribir código, y la spec se corrige cuando la implementación descubre algo.
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph Proyecto["Proyecto (una vez, ligero)"]
-    A[/iniciar/] --> B[/producto/] --> C[/diseno/] --> D[/arquitectura/]
+    direction LR
+    A["/iniciar"] --> B["/producto"] --> C["/diseno"] --> D["/arquitectura"]
   end
-  subgraph Funcionalidad["Por funcionalidad (repetible)"]
-    E[/especificar/] --> F{{Spec aprobada}} --> G[/planificar/] --> H{{Plan aprobado}} --> I[/desglosar/] --> J{{Tareas a ready}} --> K[/implementar/] --> L[CI] --> M[/revisar/] --> N{{done}}
+  subgraph Definir["Por funcionalidad (repetible)"]
+    direction LR
+    E["/especificar"] --> F{{Spec<br/>aprobada}} --> G["/planificar"] --> H{{Plan<br/>aprobado}} --> I["/desglosar"]
   end
-  D --> E
-  K -. hallazgo .-> E
-  X[/explorar/ spike] -. aprende .-> E
+  subgraph Construir["Por tarea"]
+    direction LR
+    J{{Tarea<br/>a ready}} --> K["/implementar"] --> L[CI] --> M["/revisar"] --> N{{done}}
+    K -. hallazgo .-> Z(["vuelve a /especificar"])
+  end
+  X["/explorar (spike)"] -. aprende .-> Definir
+  Proyecto --> Definir --> Construir
 ```
 
-`{{ }}` = puerta humana. Ningún agente puede cruzarla: lo impiden los hooks y la puerta de CI.
+Los hexágonos son puertas humanas. Ningún agente puede cruzarlas: lo impiden los hooks y la puerta de CI.
 
 ## Nivel proyecto
 

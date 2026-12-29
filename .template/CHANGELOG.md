@@ -1,5 +1,41 @@
 # Changelog de la plantilla
 
+## [2.3.0] — 2026-12-29
+
+La puerta de aprobación ve cambios que antes se le escapaban, GitHub prueba tu producto en cada PR y la plantilla tiene licencia. Sale de la auditoría de la 2.2.0.
+
+### Corregido
+- **Importante — cambios que no pedían aprobación.** `approval-gate` ahora ve:
+  - ficheros con tildes, ñ o caracteres raros en el nombre: un cambio en `.github/workflows/acción.yml` pasaba sin aviso;
+  - cambios en algo que ya habías aprobado: el alcance de una tarea, sus tests de `locked_paths` o un documento;
+  - lo que cambia al fusionar una rama antigua: analiza también cómo quedaría `main` (D-027);
+  - enlaces simbólicos, submódulos, `.gitattributes` y `.gitmodules` (D-028).
+- **Importante — un agente podía aprobar requisitos y épicas.** Ahora lo impiden el hook y la puerta.
+- **Importante — checks en verde sin merecerlo.** Un fichero de la propia PR podía sustituir a los tests del sistema o esconder un secreto a gitleaks. Y una PR contra otra rama podía dejar en verde un commit que falla contra `main` (D-029, D-032).
+- Si el agente se saltaba un estado de trabajo, la PR quedaba inválida sin arreglo. Ahora la apruebas con la etiqueta. Sigue sin poder aprobarse lo que evita una aprobación tuya: trabajar sin alcance aprobado o llegar a `done` sin `human_review` (D-030).
+- El diagrama de `docs/WORKFLOW.md` no se dibujaba en GitHub.
+
+### Añadido
+- **Check `product`**: GitHub compila y prueba tu producto en cada PR con tus `verify.commands`. Usa `.github/workflows/product.yml`, que es tuyo: `copier update` no lo vuelve a tocar (D-031).
+- `aps.py verify` distingue `ROJO ESPERADO` (tests entregados antes que su implementación) y `SIN PRUEBAS DE PRODUCTO` (no hay comandos configurados).
+- `aps.py approve` guarda la huella del alcance y de los tests que apruebas (`scope_sha256`, `tests_sha256`). Si después cambia el alcance, la tarea no avanza hasta que lo apruebas otra vez; si cambian los tests, la puerta te avisa (D-026).
+- **Licencia PolyForm Noncommercial 1.0.0**: uso personal y educativo permitido; uso comercial, no. Los proyectos la reciben como `LICENSE.ai-project-starter` (D-025).
+
+### Cambiado
+- `/implementar` abre la PR en borrador, para que CI la compruebe mientras se revisa, y `/revisar` la marca como lista.
+- `aps.py github` exige también el check `product` si su workflow ya está en `main`, y solo permite **Merge** y **Squash**. `doctor` avisa si el repositorio permite Rebase.
+- Cada cambio de estado de una tarea va en su propio commit.
+- `aps.py gate` necesita git 2.38 o posterior cuando la rama principal ha avanzado.
+
+### Migración desde 2.2.0
+1. `copier update --trust` en una rama, desde una terminal normal (guía, capítulo 6).
+2. En esa misma PR, revisa `verify.commands`: los tests van en el último comando; compilar y lint, en otro aparte. Prepara en `product.yml` lo que necesiten (JDK, Node…). Si está vacío y ya tienes tareas terminadas, `product` sale en rojo.
+3. Si tienes tests en rojo esperando su implementación, la tarea que debe hacerlos pasar tiene que citar la de tests en `dependency_ids`.
+4. Si usas comentarios `gitleaks:allow`, pasa esas excepciones a `.gitleaks.toml`: los comentarios ya no valen y `secrets` saldría en rojo.
+5. Fusiona la PR y, **después**, ejecuta `python3 scripts/aps.py github --apply` y `python3 scripts/aps.py doctor`.
+6. En las PR que ya tuvieras abiertas, fusiona `main`. Las que vayan contra otra rama saldrán en rojo hasta que apunten a la principal.
+7. Las tareas que aprobaste antes solo dan un aviso, porque no tienen huella. Las que sigan en `ready` puedes aprobarlas otra vez para que la tengan.
+
 ## [2.2.0] — 2026-12-18
 
 Menos ficheros a mano, ramas para cada fase y una corrección importante de la puerta de aprobación.
