@@ -8,6 +8,7 @@ Esta carpeta no se copia a los proyectos (excluida en `copier.yml`).
 python3 -m unittest discover -s scripts/tests -t scripts/tests
 python3 scripts/aps.py validate && python3 scripts/aps.py --root examples/rafal-running validate
 python3 evals/run_evals.py --selftest
+python3 .template/probar_proyecto.py nuevo      # y adaptado. CI hace los dos: check «proyecto-generado»
 python3 evals/run_evals.py --live --runs 3     # si cambiaste AGENTS.md, skills, subagentes, hooks o modelo
 ```
 
@@ -21,6 +22,7 @@ python3 evals/run_evals.py --live --runs 3     # si cambiaste AGENTS.md, skills,
 
 ## Reglas
 
+- Los tests de `scripts/tests/` también se ejecutan en los proyectos: no pueden depender de un fichero que el proyecto cambie. Si es inevitable, sáltalos cuando no exista `copier.yml`. Si cambias `ai-project.json`, cambia también `scripts/tests/fixtures/ai-project.json`.
 - Si una PR cambia el flujo, un comando o un mensaje del sistema, actualiza el capítulo de `docs/guia/` que lo explica, con salidas reales (genera un proyecto de prueba con Copier y copia lo que sale). CI comprueba los enlaces con `aps.py links`.
 - Antes de publicar, renderiza los diagramas Mermaid y míralos: si uno no se lee a tamaño normal, divídelo. Esta orden deja las imágenes en `/tmp/diagramas` y dice `ROTO` si alguno tiene un error de sintaxis:
 

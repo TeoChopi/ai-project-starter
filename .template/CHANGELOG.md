@@ -1,5 +1,19 @@
 # Changelog de la plantilla
 
+## [2.4.1] — 2026-12-31
+
+Actualiza si tu proyecto sale de la plantilla: `validate` podía quedarse en rojo en todas tus PR sin que hubiera nada mal.
+
+### Corregido
+- **Importante — los tests del sistema fallaban en los proyectos.** Uno esperaba el README de la plantilla y fallaba siempre. Otros usaban tu `ai-project.json`, y fallaban al pasar a modo equipo o cambiar listas como `test_globs` o `dependency_files`. Ahora llevan su propia configuración.
+- `aps.py validate` no avisaba de un documento o una tarea que fuera un enlace roto si el proyecto estaba dentro de una carpeta como `_work` o `build`. Tampoco miraba los que enlazan a una de esas carpetas dentro del proyecto.
+- Los tests de conflictos de fusión no se ejecutaban en los proyectos.
+
+### Migración desde 2.4.0
+`copier update --trust` en una rama, desde una terminal normal (guía, capítulo 6), y fusiona la PR. En ella, `validate` ya usa los tests corregidos.
+
+Si vienes de una versión anterior, sigue antes la migración de la 2.4.0.
+
 ## [2.4.0] — 2026-12-30
 
 Última fase de la auditoría. Si trabajas en equipo, actualiza: el Approve de otra persona no desbloqueaba la PR.
