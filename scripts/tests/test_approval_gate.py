@@ -85,9 +85,10 @@ class InitReadmeTest(unittest.TestCase):
         repo = P(__file__).resolve().parents[2]
         d = P(tempfile.mkdtemp())
         try:
-            for rel in ["ai-project.json", "README.md", "docs/06-delivery/epics.json"]:
+            for rel in ["ai-project.json", "docs/06-delivery/epics.json"]:
                 (d / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(repo / rel, d / rel)
+            (d / "README.md").write_text("# {{PROJECT_ID}}\n", encoding="utf-8")  # el de un proyecto ya lleva su nombre
             env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
             out = subprocess.run([sys.executable, str(repo / "scripts/aps.py"), "--root", str(d), "init", "--project-id", "MI-APP",
                                   "--approval", "solo", "--approver", "ana"], capture_output=True, text=True, env=env)

@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aps  # noqa: E402
 from apslib import gate, gitutil  # noqa: E402
 from apslib.project import Project  # noqa: E402
-from helpers import REPO, TempProject, task  # noqa: E402
+from helpers import TempProject, task  # noqa: E402
 
 
 class GateTest(unittest.TestCase):
@@ -769,7 +769,6 @@ class RenamedTestTest(unittest.TestCase):
     def setUp(self):
         self.p = TempProject(git=True)
         self.addCleanup(self.p.cleanup)
-        self.p.write("ai-project.json", (REPO / "ai-project.json").read_text(encoding="utf-8"))  # los patrones con los que nace un proyecto
 
     def warned(self, folder, renames):
         """Nombres antiguos de los que avisa la puerta."""

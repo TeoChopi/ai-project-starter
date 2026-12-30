@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from apslib import gate, schema  # noqa: E402
 from apslib.policy import decide_bash, decide_file_edit  # noqa: E402
 from apslib.project import DEFAULT_CONFIG, Project  # noqa: E402
-from helpers import REPO, TempProject, task  # noqa: E402
+from helpers import REPO, TempProject, default_config, task  # noqa: E402
 
 MANIFESTS = [
     "gradle/libs.versions.toml", "gradle/compose.versions.toml", "gradle/dependencies.gradle", "buildSrc/src/main/kotlin/Dependencies.kt",
@@ -23,7 +23,7 @@ OTHERS = ["src/a.kt", "src/build/Gradle.kt", "docs/notas/package.json.md", "tsco
 
 class ListTest(unittest.TestCase):
     def test_the_template_and_the_default_have_the_same_list(self):
-        config = json.loads((REPO / "ai-project.json").read_text(encoding="utf-8"))
+        config = default_config()
         self.assertEqual(config["dependency_files"], DEFAULT_CONFIG["dependency_files"])
         self.assertEqual(schema.validate(config, json.loads((REPO / "schemas/config.schema.json").read_text(encoding="utf-8"))), [])
 

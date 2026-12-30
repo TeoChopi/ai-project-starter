@@ -228,7 +228,6 @@ class FilePolicyTest(unittest.TestCase):
         self.assertIsNone(self.edit("src/calendar/Calendar.kt", "class Calendar", "class Calendar()"))
 
 
-@unittest.skipUnless((Path(__file__).resolve().parents[2] / "copier.yml").exists(), "un proyecto puede tener sus propias listas: las compara aps doctor")
 class TaskConflictTest(unittest.TestCase):
     """Con marcas de conflicto, el JSON de una tarea no se puede leer: sus reglas salen de los dos lados que guarda git."""
 
@@ -353,6 +352,7 @@ class NotebookTest(unittest.TestCase):
             self.assertEqual(decision.decision, "deny", rel)
 
 
+@unittest.skipUnless((REPO / "copier.yml").exists(), "un proyecto puede tener sus propias listas: las compara aps doctor")
 class SecretListsTest(unittest.TestCase):
     """La herramienta de lectura no pasa por hooks: solo la limitan los permisos, y tienen que cubrir lo mismo que secret_globs."""
 
