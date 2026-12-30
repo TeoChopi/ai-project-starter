@@ -7,7 +7,7 @@
   "title": "Prueba de la T-013: esta tarea da error a propósito",
   "type": "task",
   "status": "backlog",
-  "priority": "medium",
+  "priority": "esto-no-vale",
   "risk": "medium",
   "description": "Qué hay que hacer, por qué y qué queda expresamente fuera del alcance.",
   "user_story": null,
