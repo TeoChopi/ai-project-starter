@@ -1,5 +1,45 @@
 # Changelog de la plantilla
 
+## [2.4.0] — 2026-12-30
+
+Última fase de la auditoría. Si trabajas en equipo, actualiza: el Approve de otra persona no desbloqueaba la PR.
+
+### Corregido
+- **Importante — la etiqueta `human-approved` aprueba un commit, no la PR.** Antes podía seguir valiendo para un commit que no habías visto, por ejemplo si la PR se cerraba y se volvía a abrir (D-036).
+- **Importante — el hook lee el comando entero.** `cd scripts && rm aps.py`, `rm -rf docs` o `git -C . push origin main` se saltaban las reglas (D-037).
+- **Importante — en modo equipo**, aprobar la PR repite `approval-gate`. Antes, el rojo de cuando se abrió la PR seguía bloqueando la fusión (D-040).
+- Una orden infiltrada se detecta en cualquier texto de una tarea, también en el título y los criterios, y no llega al agente al abrir sesión.
+- Con un conflicto de fusión en una tarea, sus tests bloqueados quedaban sin protección. Además, los cuadernos (`.ipynb`) ya se pueden editar.
+- Mencionar un comando prohibido en un mensaje de commit, o buscar `.env` en `.gitignore`, ya no se bloquea (D-041).
+- `new-task` y `new-spec` rechazan una épica que no existe, y las tablas aguantan un `|` en un título.
+
+### Añadido
+- `dependency_files`: añadir una librería editando su fichero pide confirmación, y sale en `approval-gate` (D-038).
+- La evidencia se contrasta: `ci_run` tiene que ser una ejecución de tu repositorio, quien aprueba tiene que estar en la configuración y, después de cerrar la tarea, la evidencia no cambia (D-039).
+- Una tarea `critical` se cierra diciendo qué has comprobado: `aps.py approve TASK-### --comprobado "…"`.
+- `approval.former_approvers`: quien ya no aprueba, pero aprobó tareas antiguas.
+- `next-id`, `new-spec` y `new-task` saltan los números que usan las demás ramas que conoce tu ordenador. En modo equipo, el ruleset exige que la rama esté al día.
+- `.claude/aps-hooks.log`: qué han bloqueado los hooks, sin el comando ni su contenido. No se sube a git.
+
+### Cambiado
+- `python3 -m unittest …` pide permiso, salvo la orden exacta de los tests del sistema. También borrar una rama sin fusionar y descartar cambios.
+- `aps.py doctor` avisa si Claude Code es anterior a la 2.1.295.
+- Se elimina `scripts/build_backlog.py`: usa `aps.py export`.
+
+### Migración desde 2.3.2
+1. `copier update --trust` en una rama, desde una terminal normal (guía, capítulo 6), y fusiona la PR. Trae dos permisos nuevos en los workflows: `statuses: write` en `approval-gate` y `actions: write` en `review.yml`.
+2. Borra `VERSION` de la raíz si es el de la plantilla: los proyectos ya no lo reciben, y Copier no quita el que tenías. La versión está en `ai-project.json`.
+3. En las PR que ya estuvieran abiertas, fusiona `main` en su rama y pon la etiqueta después.
+4. Ejecuta `python3 scripts/aps.py doctor`. En **modo equipo**, una persona ejecuta además `python3 scripts/aps.py github --apply`, para exigir que la rama esté al día.
+5. Ejecuta `python3 scripts/aps.py validate`. Lo que puede salir nuevo:
+   - una tarea abierta que apruebe alguien que no está en `approval.approvers`: si ya no aprueba, ponlo en `former_approvers`;
+   - un `ci_run` que no es de tu repositorio: si tu CI no es GitHub Actions, guarda su informe y regístralo como `test_report`;
+   - un texto que parece una orden en una tarea abierta: descríbelo en lugar de copiarlo.
+
+   Las tareas que ya estaban en `done` solo avisan.
+
+Si vienes de la 2.2.0 o anterior, sigue antes la migración de la 2.3.0.
+
 ## [2.3.2] — 2026-12-29
 
 Si trabajas en un Mac, actualiza: cambiar las mayúsculas de una ruta se saltaba los hooks.
