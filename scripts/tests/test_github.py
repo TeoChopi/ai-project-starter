@@ -150,6 +150,16 @@ class GithubTest(unittest.TestCase):
             with self.subTest(found), mock.patch.object(gitutil, "version", lambda: found):
                 self.assertEqual(github.git_check().level, level)
 
+    def test_doctor_asks_for_a_claude_code_that_blocks_when_a_hook_fails(self):
+        for out, level in (("2.1.294 (Claude Code)", "warn"), ("1.9.999", "warn"), ("2.1.295 (Claude Code)", "ok"), ("2.1.355 (Claude Code)\n", "ok"),
+                           ("3.0.0", "ok"), ("sin versión", "ok"), ("", "ok"), (None, "ok")):
+            with self.subTest(out), mock.patch.object(github, "_claude_version_text", lambda: out):
+                check = github.claude_check()
+                self.assertEqual(check.level, level)
+                self.assertEqual("no se ha podido leer" in check.text, out in ("sin versión", "", None))
+        with mock.patch("subprocess.run", side_effect=OSError):
+            self.assertIsNone(github._claude_version_text())
+
     def test_doctor_says_which_secrets_the_agent_can_read(self):
         def warning():
             return [c for c in github.local_checks(Project.load(self.tp.dir)) if "puede leer" in c.text]

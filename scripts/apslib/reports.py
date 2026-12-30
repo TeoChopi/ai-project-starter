@@ -106,11 +106,14 @@ def board_markdown(project: Project) -> str:
         "| Tarea | Estado | Riesgo | Bloqueo / nota | Rama |",
         "|---|---|---|---|---|",
     ]
+    def cell(value, size: int) -> str:  # una «|» o un salto de línea romperían la tabla
+        return " ".join(str(value or "").split())[:size].replace("|", "\\|")
+
     for t in rows:
         if t.get("status") == "done":
             continue
         note = (t.get("notes") or "").replace("|", "/").replace("\n", " ")[:80] if t.get("status") in {"blocked", "needs_definition"} else ""
-        out.append(f"| {t.get('id')} — {t.get('title', '')[:50]} | {t.get('status')} | {t.get('risk', 'medium')} | {note} | {t.get('branch') or ''} |")
+        out.append(f"| {t.get('id')} — {cell(t.get('title'), 50)} | {t.get('status')} | {t.get('risk', 'medium')} | {note} | {cell(t.get('branch'), 200)} |")
     out.append(BOARD_END)
     return "\n".join(out)
 

@@ -48,7 +48,7 @@ $ claude --version
 2.x.x (Claude Code)
 ```
 
-Los números serán los de tu instalación; lo importante es que no salga un error. Python debe ser 3.9 o superior, y git, 2.38 o superior.
+Los números serán los de tu instalación; lo importante es que no salga un error. Python debe ser 3.9 o superior, y git, 2.38 o superior. Claude Code, 2.1.295 o superior: con una versión anterior, si un hook falla, la acción sigue adelante en lugar de bloquearse. Se actualiza con `claude update`.
 
 | Si falla… | Instálalo así (Mac) |
 |---|---|

@@ -84,7 +84,7 @@ Cada recuadro es una **skill**: un comando que escribes en Claude Code, empezand
 | **Plan** | Documento que dice **cómo** se va a construir | `specs/001-calendario/plan.md` |
 | **Tarea** | Un trozo de trabajo pequeño (menos de un día) que hace un agente | `TASK-002`: «Mostrar las actividades de los próximos 14 días» |
 | **Estado** | En qué punto está una tarea | `backlog`, `ready`, `in_progress`, `done`… |
-| **Evidencia** | La prueba de que algo funciona: un informe de tests, un enlace a CI | `build/test-results/TASK-001.xml` |
+| **Evidencia** | La prueba de que algo funciona: un informe de tests, un enlace a CI | `evidence/TASK-001/tests.xml` |
 | **Riesgo** | Cuánto daño puede hacer un error en esa tarea; decide cuántas revisiones hacen falta | `low`, `medium`, `high`, `critical` |
 | **PR** (pull request) | Petición en GitHub para incorporar cambios a la rama principal | «PR #3: Mostrar calendario» |
 | **Etiqueta `human-approved`** | La marca que pones en una PR cuando la has revisado (si trabajas solo) | — |

@@ -1,7 +1,9 @@
 # Matriz de trazabilidad y aceptación
 
-| Requirement ID | Tarea(s) | Test ID | Criterio | Evidencia | Estado |
-|---|---|---|---|---|---|
-| FR-001 | TASK-001 | TEST-001 | [...] | [...] | Pendiente |
+No se escribe a mano. Se genera a partir de los requisitos y las tareas:
 
-Cada requisito aprobado debe estar cubierto por tareas y pruebas, o tener una justificación explícita de por qué no aplica al MVP.
+```bash
+python3 scripts/aps.py trace
+```
+
+El resultado, `build/traceability.md`, muestra cada requisito con sus tareas, criterios y evidencia, y avisa de los requisitos aprobados que no tienen ninguna tarea. Si uno no se va a cubrir en el MVP, explica por qué en `docs/02-product/scope-and-release-plan.md`.

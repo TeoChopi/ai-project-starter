@@ -67,6 +67,16 @@ pasa a needs_definition y se vuelve a aprobar.
 
 ⚠️ **No le pidas al agente que «lo rodee».** Las reglas de `AGENTS.md` le dicen que no lo haga, y si lo intentara por otro camino, CI lo detectaría en la PR. Si el bloqueo te parece un error, es una conversación contigo, no con el hook.
 
+### Qué han bloqueado los hooks
+
+Cada bloqueo y cada petición de permiso dejan una línea en `.claude/aps-hooks.log`: fecha, herramienta, decisión y motivo. No guarda el comando ni el contenido, por si llevan un secreto. Está solo en tu ordenador, y git lo ignora.
+
+```text
+$ tail -3 .claude/aps-hooks.log
+```
+
+Si una regla salta a menudo sin motivo, cuéntalo en una incidencia del repositorio de la plantilla.
+
 ### Si el propio hook falla
 
 Si un hook tiene un error interno, **bloquea** la acción en lugar de dejarla pasar. El mensaje es este:

@@ -169,6 +169,9 @@ def _in_other_branches(proj: Project, kind: str, prefix: str) -> list:
     return [m.group(1) for p in paths if (m := name.search(p)) and proj.is_task_path(p)]
 
 
+ID_KINDS = ("FR", "NFR", "BR", "SPEC", "EP", "ADR", "TASK")
+
+
 def next_id(proj: Project, kind: str, prefix: str = "TASK") -> str:
     kind = kind.upper()
     taken = _in_other_branches(proj, kind, prefix)
@@ -192,12 +195,27 @@ def next_id(proj: Project, kind: str, prefix: str = "TASK") -> str:
 
 
 def cmd_next_id(args) -> int:
+    if args.kind.upper() not in ID_KINDS:
+        print(f"No conozco el tipo {args.kind}: usa {', '.join(ID_KINDS)}. Para tareas con otro prefijo: aps.py next-id TASK --prefix {args.kind.upper()}", file=sys.stderr)
+        return 1
     print(next_id(_project(args), args.kind, args.prefix))
     return 0
 
 
+def _unknown_epic(proj: Project, epic: str) -> bool:
+    data, error = proj.load_epics()
+    epics = data.get("epics") if isinstance(data, dict) else None
+    known = [str(e.get("id")) for e in epics if isinstance(e, dict)] if isinstance(epics, list) else []
+    if epic in known:
+        return False
+    print(error or f"No existe la épica {epic} en {EPICS_FILE}. Hay: {', '.join(known) or 'ninguna'}.", file=sys.stderr)
+    return True
+
+
 def cmd_new_spec(args) -> int:
     proj = _project(args)
+    if args.epic and _unknown_epic(proj, args.epic):
+        return 1
     slug = re.sub(r"[^a-z0-9-]+", "-", args.slug.lower()).strip("-")
     sid = next_id(proj, "SPEC")
     num = sid.split("-")[1]
@@ -217,10 +235,12 @@ def cmd_new_spec(args) -> int:
 
 def cmd_new_task(args) -> int:
     proj = _project(args)
+    if _unknown_epic(proj, args.epic):
+        return 1
     template = proj.root / "docs" / "06-delivery" / "tasks" / "TASK-000-template.json"
     data = json.loads(template.read_text(encoding="utf-8"))
     tid = next_id(proj, "TASK", args.prefix)
-    data.update({"id": tid, "epic_id": args.epic, "title": args.title, "status": "backlog"})
+    data.update({"id": tid, "epic_id": args.epic, "title": args.title, "status": "backlog", "requirement_ids": []})  # el de la plantilla es un ejemplo
     data.pop("approvals", None)
     data["evidence"] = []
     target_dir = proj.root / "docs" / "06-delivery" / "tasks"

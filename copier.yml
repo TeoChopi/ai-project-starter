@@ -9,6 +9,7 @@ _exclude:
   - "copier.yml"
   - ".github/README.md"   # README de la plantilla; el proyecto recibe el de la raíz
   - "/LICENSE"            # el proyecto elige su licencia; la de la plantilla viaja en LICENSE.ai-project-starter
+  - "/VERSION"            # la versión de la plantilla; en el proyecto está en ai-project.json → template_version
   - "evals/results"
   - "build"
   - "__pycache__"

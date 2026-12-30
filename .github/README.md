@@ -23,7 +23,7 @@ Abre una terminal y ejecuta estos comandos. Cada uno debería mostrar una versi�
 ```bash
 git --version        # git
 python3 --version    # Python 3.9 o superior
-claude --version     # Claude Code
+claude --version     # Claude Code 2.1.295 o posterior
 brew --version       # Homebrew (en Mac), para instalar lo demás
 ```
 
@@ -137,7 +137,7 @@ A partir de aquí, el README de tu proyecto explica el trabajo del día a día.
 
 ### Alternativa sin Copier
 
-Si no puedes instalar Copier, copia la carpeta de la plantilla **sin** `.git/`, `.template/`, `copier.yml` y `.github/README.md`. Después, desde una terminal normal (no desde Claude Code), ejecuta:
+Si no puedes instalar Copier, copia la carpeta de la plantilla **sin** `.git/`, `.template/`, `copier.yml`, `VERSION`, `LICENSE` y `.github/README.md`. Después, desde una terminal normal (no desde Claude Code), ejecuta:
 
 ```bash
 python3 scripts/aps.py init --project-id MI-APP --approval solo --approver <tu-usuario>
@@ -168,7 +168,7 @@ Copier no toca tu trabajo: el brief, los requisitos, la arquitectura, las tareas
 | Constitución | Reglas para cualquier agente: qué es fiable, qué solo hace una persona, cómo demostrar que algo funciona | `AGENTS.md` (Claude Code lo carga vía `CLAUDE.md`) |
 | Flujo por funcionalidad | Contexto del proyecto una vez; luego, por cada funcionalidad: spec → plan → tareas → implementación → revisión | `docs/WORKFLOW.md`, `specs/` |
 | Skills | `/iniciar`, `/producto`, `/diseno`, `/arquitectura`, `/especificar`, `/planificar`, `/desglosar`, `/refinar`, `/implementar`, `/revisar`, `/explorar`, `/traspaso`, `/preparar-release` | `.claude/skills/` |
-| Subagentes | Analista, UX, arquitecto, planificador, autor de tests, desarrollador y revisores independientes que no pueden editar | `.claude/agents/` |
+| Subagentes | Analista, UX, arquitecto, planificador, autor de tests, desarrollador y revisores independientes, sin herramientas de edición | `.claude/agents/` |
 | Imposición | Permisos y hooks que bloquean lo que un agente no debe hacer | `.claude/settings.json`, `.claude/hooks/` |
 | Validador | Comprueba tareas, requisitos, aprobaciones y evidencias | `scripts/aps.py` |
 | Continuidad | Cada sesión empieza sabiendo en qué punto se quedó la anterior | `PROGRESS.md`, `DECISIONS.md` |
