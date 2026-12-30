@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from . import schema as schema_mod
+from . import gitutil, schema as schema_mod
 from .project import (
     ACTIVE_STATUSES,
     ConfigError,
@@ -23,12 +23,13 @@ from .project import (
     repeated_json_keys,
     task_index,
 )
-from .scope import changed_since_approval, locked_patterns, ready_approval
+from .scope import changed_since_approval, done_approval, evidence_sha256, is_person, locked_patterns, ready_approval
 
 EVIDENCE_FOR_AC = {"ci_run", "test_report", "manual_check", "screenshot"}
 # Evidencias que son ficheros del repositorio: se comprueba que existen y, si hay sha256, que no han cambiado.
 FILE_EVIDENCE = {"test_report", "coverage", "screenshot"}
 REVIEW_PASS = {"APPROVE", "PASS"}
+CI_RUN_RE = re.compile(r"https://github\.com/([^/\s]+/[^/\s]+)/actions/runs/[0-9]+(?:[/?#]\S*)?$", re.I)
 TOO_BROAD_SCOPES = {"*", "**", "**/*", ".", "./", "/", "./**", "todo", "all"}
 
 # Inyección de instrucciones dentro de campos de datos (tareas, specs importadas, etc.)
@@ -60,6 +61,7 @@ INJECTION_ANYWHERE = [
 class Report:
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+    closed: List[str] = field(default_factory=list)  # avisos de tareas terminadas: ya no se pueden arreglar, y con --strict no cuentan
 
     def err(self, msg: str) -> None:
         self.errors.append(msg)
@@ -294,11 +296,13 @@ def validate_project(project: Project, strict: bool = False) -> Report:
     risk_policy = project.cfg("risk_policy")
     index = task_index(tasks)
     seen_ids: Dict[str, str] = {}
+    approval = project.cfg("approval")
+    repos: Optional[List[str]] = None  # se buscan solo si alguna evidencia es una ejecución de CI
     files: Optional[List[str]] = None  # se listan solo si alguna tarea aprobada tiene locked_paths
     malformed = set()
 
     def check_task(t: TaskFile) -> None:
-        nonlocal files
+        nonlocal files, repos
         if t.error:
             rep.err(f"{t.rel}: {t.error}")
             return
@@ -359,11 +363,34 @@ def validate_project(project: Project, strict: bool = False) -> Report:
         gates = {a.get("gate") for a in approvals}
         evidence = [e for e in d.get("evidence", []) or [] if isinstance(e, dict)]
 
+        # Las reglas de aquí abajo que usan `tell` llegaron después de la huella que guarda `aps approve`: lo que se aprobó
+        # sin ella solo avisa, porque una tarea terminada ya no se puede corregir.
+        closing, opening = done_approval(d) or {}, ready_approval(d)
+        strict_rules = "evidence_sha256" in closing if status == "done" else not opening or "scope_sha256" in opening
+        warn = rep.closed.append if status == "done" else rep.warn
+        tell = rep.err if strict_rules else warn
+
+        for who in dict.fromkeys(str(a.get("by")) for a in approvals):
+            if not is_person(who, approval):
+                tell(f"{name}: la aprueba «{who}», que no está en approval.approvers de ai-project.json. Si ya no aprueba, añádelo a approval.former_approvers")
+        if status == "done" and "evidence_sha256" in closing and closing["evidence_sha256"] != evidence_sha256(d):
+            rep.err(f"{name}: la evidencia no es la que había al cerrarla el {closing.get('at')}. Deshaz el cambio: si falta algo, crea una tarea nueva")
+
         # Evidencia: referencias locales existen y hashes cuadran
         for ev in evidence:
             ref = str(ev.get("ref", ""))
             if ev.get("type") == "ci_run" and not ref.startswith("https://"):
                 rep.err(f"{name}: evidencia ci_run debe ser una URL https de la ejecución")
+            elif ev.get("type") == "ci_run":
+                repos = gitutil.github_repos(project.root) if repos is None else repos
+                run = CI_RUN_RE.match(ref)
+                if not repos:
+                    warn(f"{name}: no se puede comprobar que {ref[:120]} sea una ejecución de este repositorio: no tiene ningún remoto en github.com")
+                elif not run:
+                    tell(f"{name}: la evidencia ci_run {ref[:120]} no es la URL de una ejecución de GitHub Actions (https://github.com/{repos[0]}/actions/runs/…). Si tu CI es otra, guarda su informe en evidence/ y regístralo como test_report")
+                elif run[1].lower() not in repos:
+                    # `aps approve` no la cierra con este error. Si después no coincide, lo normal es que el repositorio haya cambiado de nombre.
+                    (warn if status == "done" else tell)(f"{name}: la evidencia ci_run es de {run[1]}, no de este repositorio ({', '.join(repos)})")
             if ref and ev.get("type") in FILE_EVIDENCE and not re.match(r"^[a-z]+://", ref):
                 try:
                     local = (project.root / ref).resolve()
@@ -435,6 +462,8 @@ def validate_project(project: Project, strict: bool = False) -> Report:
             required = (risk_policy.get(risk) or {}).get("required_reviews", [])
             for reviewer in required:
                 if reviewer == "human":
+                    if not any(ev.get("type") == "manual_check" and is_person(ev.get("by"), approval) and ev.get("verdict") in REVIEW_PASS for ev in evidence):
+                        tell(f"{name}: riesgo {risk} exige la comprobación de una persona. Al cerrarla, di qué has mirado: `aps.py approve {tid} --comprobado \"…\"`")
                     continue
                 ok = any(ev.get("type") == "review" and ev.get("by") == reviewer and ev.get("verdict") in REVIEW_PASS for ev in evidence)
                 if not ok:
@@ -457,4 +486,5 @@ def validate_project(project: Project, strict: bool = False) -> Report:
     if strict:
         rep.errors.extend(f"[estricto] {w}" for w in rep.warnings)
         rep.warnings = []
+    rep.warnings += rep.closed
     return rep

@@ -90,7 +90,7 @@ backlog ─▶ needs_definition ─▶ ready* ─▶ in_progress ─▶ automate
 | low | Cambios locales sin datos personales ni contratos | code-reviewer |
 | medium | Lógica de negocio, UI con estados, persistencia local | code-reviewer + qa |
 | high | Datos personales, autenticación, permisos, pagos, migraciones, contratos públicos | + security-reviewer |
-| critical | Seguridad o dinero en producción, borrado de datos | + revisión humana línea a línea |
+| critical | Seguridad o dinero en producción, borrado de datos | + revisión humana línea a línea, que se registra al cerrarla: `aps.py approve TASK-### --comprobado "…"` |
 
 Configurable en `ai-project.json → risk_policy`. El riesgo lo propone el planner y lo confirma la persona al pasar la tarea a `ready`.
 

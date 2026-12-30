@@ -30,7 +30,9 @@ from .project import (
     parse_front_matter,
     repeated_json_keys,
 )
-from .scope import DRAFT_STATUSES, changed_fields, changed_since_approval, is_approved, locked_paths, locked_patterns, ready_approval
+from .scope import (
+    AGENTS, DRAFT_STATUSES, approvers, changed_fields, changed_since_approval, is_approved, locked_paths, locked_patterns, new_human_evidence, ready_approval,
+)
 from .transitions import commit_first
 
 MAINTENANCE_ENV = "APS_MAINTENANCE"
@@ -216,6 +218,9 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
     if not isinstance(old, dict):
         if new_status not in {"backlog", "needs_definition"}:
             return Decision("deny", f"Las tareas nuevas empiezan en backlog o needs_definition, no en '{new_status}'. Pasar a ready es una aprobación humana.")
+        signed = _signed_as_a_person(project, new, {})
+        if signed:
+            return signed
         if new.get("approvals"):
             return Decision("deny", "El campo approvals solo lo escribe una persona.")
         return _lint_task_text(new)
@@ -247,6 +252,11 @@ def _decide_task_change(project: Project, rel: str, old: dict, new: dict) -> Opt
         return Decision("deny", "Reabrir una tarea done es una decisión humana; crea una tarea de tipo bug enlazada.")
     if old.get("approvals") != new.get("approvals"):
         return Decision("deny", "El campo approvals solo lo escribe una persona.")
+    if old_status == "done" and old.get("evidence") != new.get("evidence"):
+        return Decision("deny", f"{tid} está terminada: su evidencia es la que vio la persona al cerrarla y ya no se cambia. Si has descubierto un fallo, propón una tarea de tipo bug.")
+    signed = _signed_as_a_person(project, new, old)
+    if signed:
+        return signed
     if old_status in LOCKED_STATUSES:
         changed = changed_fields(old, new)
         if changed:
@@ -271,6 +281,15 @@ def _decide_task_change(project: Project, rel: str, old: dict, new: dict) -> Opt
     if skip:
         return Decision("deny", f"{tid} no puede pasar a '{new_status}': {skip}. La puerta de CI lee los estados commit a commit.")
     return _lint_task_text(new, old)
+
+
+def _signed_as_a_person(project: Project, new: dict, old: dict) -> Optional[Decision]:
+    signed = new_human_evidence(old, new, project.cfg("approval"))
+    if not signed:
+        return None
+    names = "" if approvers(project.cfg("approval")) else f" (uno de estos: {', '.join(sorted(AGENTS))})"
+    return Decision("deny", f"Esa evidencia la firma {signed[0].get('by')}, que no eres tú. Pon en `by` el nombre del agente que ha hecho la comprobación{names}. "
+                            f"La de una persona la escribe ella al cerrar la tarea: `aps.py approve {new.get('id')} --comprobado \"…\"`.")
 
 
 def _lint_task_text(new: dict, old: Optional[dict] = None) -> Optional[Decision]:

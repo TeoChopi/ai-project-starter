@@ -14,7 +14,7 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 from . import gitutil
 from .approved import epic_changes, requirement_changes
 from .project import EPICS_FILE, Project, fold, match_any, match_glob, parse_front_matter
-from .scope import DRAFT_STATUSES, changed_fields, is_approved, locked_patterns, ready_approval, tests_sha256
+from .scope import DRAFT_STATUSES, approvers, changed_fields, done_approval, is_approved, locked_patterns, new_human_evidence, ready_approval, tests_sha256
 from .transitions import is_allowed, skipped_approval
 
 HUMAN_GATED_TARGETS = {"ready", "done"}
@@ -134,6 +134,14 @@ def _merged_status_finding(path: str, old: dict, new: dict) -> List[Finding]:
     if before != after and (before == "done" or after in HUMAN_GATED_TARGETS or leaves_draft):
         return [Finding("human_gate", "status", path, f"{before} → {after} al fusionar" + (" en una tarea ya aprobada, sin otra aprobación" if leaves_draft else ""))]
     return []
+
+
+def _not_an_approver(project: Project, old: dict, new: dict) -> str:
+    """Aprobaciones nuevas de alguien que no está en la lista de la base, aunque antes aprobara."""
+    known = {fold(name) for name in approvers(project.cfg("approval"))}
+    before, after = (task.get("approvals") if isinstance(task.get("approvals"), list) else [] for task in (old, new))
+    others = sorted({str(a.get("by")) for a in after if isinstance(a, dict) and a not in before and fold(str(a.get("by"))) not in known})
+    return f": {', '.join(others)} no está en approval.approvers" if known and others else ""
 
 
 def _tests_are_not_the_approved_ones(root, old_ref: str, new_ref: str, old: dict, new: dict) -> bool:
@@ -291,7 +299,15 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
             if _tests_are_not_the_approved_ones(root, old_ref, new_ref, old or {}, new):
                 findings.append(Finding("human_gate", "locked_tests", path, f"los tests de locked_paths no son los que había al aprobar {new.get('id')}"))
             if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
-                findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones"))
+                findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones" + _not_an_approver(project, old or {}, new)))
+            signed = sorted({str(e.get("by")) for e in new_human_evidence(old or {}, new, project.cfg("approval"))})
+            if signed:
+                findings.append(Finding("human_gate", "evidence", path, f"evidencia nueva firmada por {', '.join(signed)}: comprueba que la ha escrito esa persona"))
+            if new.get("status") == "done":
+                if (old or {}).get("status") != "done" and "evidence_sha256" not in (done_approval(new) or {"evidence_sha256": ""}):  # sin cierre, ya es un error
+                    findings.append(Finding("human_gate", "evidence", path, "se cierra sin la huella de su evidencia: no se ha hecho con `aps.py approve` de esta versión, y `aps validate` solo avisa de lo que falte"))
+                elif (old or {}).get("status") == "done" and (old.get("evidence") or []) != (new.get("evidence") or []):
+                    findings.append(Finding("human_gate", "evidence", path, "cambia la evidencia de una tarea terminada"))
             if old and is_approved(old):
                 changed = changed_fields(old, new)
                 if changed:

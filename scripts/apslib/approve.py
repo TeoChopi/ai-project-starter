@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from . import gitutil, rules
-from .project import EPICS_FILE, FRONT_RE, REQ_ID_RE, Project, parse_front_matter, repeated_json_keys
-from .scope import ready_approval, scope_sha256, tests_sha256
+from .project import EPICS_FILE, FRONT_RE, REQ_ID_RE, Project, fold, parse_front_matter, repeated_json_keys
+from .scope import evidence_sha256, ready_approval, scope_sha256, tests_sha256
 from .transitions import committed_status, is_allowed
 
 READY_FROM = {"backlog", "needs_definition", "blocked"}
@@ -74,9 +74,12 @@ def resolve_approver(project: Project, given: Optional[str]) -> str:
     by = given or (approvers[0] if len(approvers) == 1 else None) or detect_user(project.root)
     if not by:
         raise ApproveError("No sé quién aprueba: indícalo con --by <tu-usuario-de-GitHub>.")
-    if approvers and by not in approvers:
+    if not approvers:
+        return by
+    match = next((a for a in approvers if fold(a) == fold(by)), None)  # en GitHub, Ana y ana son el mismo usuario
+    if match is None:
         raise ApproveError(f"{by} no está en ai-project.json → approval.approvers {approvers}.")
-    return by
+    return match
 
 
 # ---------------------------------------------------------------------------
@@ -174,7 +177,7 @@ def _committed_files(project: Project) -> Dict[str, str]:
 
 
 def approve_task(plan: Plan, project: Project, path: Path, by: str, today: str,
-                 pr: Optional[str], risk: Optional[str]) -> None:
+                 pr: Optional[str], risk: Optional[str], checked: Optional[str] = None) -> None:
     rel = project.rel(path)
     repeated = repeated_json_keys(plan.text(path))
     if repeated:  # al reescribir el JSON desaparecería una de las dos, y no se sabe cuál has leído
@@ -182,6 +185,8 @@ def approve_task(plan: Plan, project: Project, path: Path, by: str, today: str,
     data = json.loads(plan.text(path))
     tid, old = data.get("id"), data.get("status")
     entry = {"by": by, "at": today}
+    if checked and (risk or old != "human_review"):
+        raise ApproveError(f"--comprobado es para cerrar una tarea que está en human_review, y {tid} está en '{old}'")
     fingerprint = scope_sha256(data)
     stale = old == "ready" and (ready_approval(data) or {}).get("scope_sha256") != fingerprint
     if risk:
@@ -201,8 +206,16 @@ def approve_task(plan: Plan, project: Project, path: Path, by: str, today: str,
         if not pr:
             plan.needs_pr.append(tid)
             return
+        wrong = [e for e in rules.validate_project(project).errors if e.startswith(f"{rel}:")]
+        if wrong:  # algunos, como una ejecución de CI de otro repositorio, en una tarea terminada solo son avisos
+            raise ApproveError("\n".join(f"ERROR: {e}" for e in wrong))
+        reviews = (project.cfg("risk_policy").get(data.get("risk", "medium")) or {}).get("required_reviews") or []
+        if "human" in reviews and not checked:  # aunque ya haya una comprobación con tu nombre: puede no ser tuya
+            raise ApproveError(f"{tid} es de riesgo {data.get('risk')}: di qué has comprobado tú con `aps.py approve {tid} --comprobado \"…\"`")
         data["status"] = "done"
-        entry = {"gate": "done", **entry, "ref": pr}
+        if checked:
+            data.setdefault("evidence", []).append({"type": "manual_check", "ref": pr, "summary": checked, "by": by, "verdict": "PASS", "created_at": today})
+        entry = {"gate": "done", **entry, "ref": pr, "evidence_sha256": evidence_sha256(data)}
         plan.lines.append(f"{tid}: human_review → done")
     elif old in ("ready", "done"):
         raise ApproveError(f"{tid} ya está en '{old}'")
@@ -236,7 +249,7 @@ def approve_epic(plan: Plan, project: Project, epic_id: str) -> None:
 # Orquestación
 # ---------------------------------------------------------------------------
 def build_plan(project: Project, targets: List[str], by: str, today: str,
-               pr: Optional[str], risk: Optional[str]) -> Plan:
+               pr: Optional[str], risk: Optional[str], checked: Optional[str] = None) -> Plan:
     plan = Plan()
     tasks = {}
     for t in (t for t in project.load_tasks() if t.data):
@@ -248,10 +261,12 @@ def build_plan(project: Project, targets: List[str], by: str, today: str,
     registry, _ = project.requirements()
     for target in targets:
         if target in tasks:
-            approve_task(plan, project, tasks[target].path, by, today, pr, risk)
+            approve_task(plan, project, tasks[target].path, by, today, pr, risk, checked)
             continue
         if risk:
             raise ApproveError("--riesgo solo vale para tareas (TASK-###)")
+        if checked:
+            raise ApproveError("--comprobado solo vale para tareas (TASK-###)")
         if target in specs:
             spec_path = project.root / specs[target].spec_rel
             approve_doc(plan, project, spec_path, by, today, pr)
