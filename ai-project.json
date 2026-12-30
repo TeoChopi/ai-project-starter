@@ -91,6 +91,23 @@
     "docs/**/*.md",
     "specs/**/*.md"
   ],
+  "dependency_files": [
+    "**/libs.versions.toml",
+    "**/build.gradle*",
+    "**/settings.gradle*",
+    "**/pom.xml",
+    "**/package.json",
+    "**/requirements*.txt",
+    "**/requirements/*.txt",
+    "**/pyproject.toml",
+    "**/Package.swift",
+    "**/Package.resolved",
+    "**/Podfile",
+    "**/Cargo.toml",
+    "**/go.mod",
+    "**/Gemfile",
+    "**/pubspec.yaml"
+  ],
   "design_files": [
     "**/*.pen"
   ],

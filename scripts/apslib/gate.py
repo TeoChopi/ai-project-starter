@@ -25,7 +25,7 @@ REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aq
 @dataclass
 class Finding:
     kind: str          # human_gate | invalid | info
-    category: str      # merge | name | link | status | approval | scope | doc_approval | requirement | epic | protected | design | tests | locked_tests | secret
+    category: str      # merge | name | link | status | approval | scope | doc_approval | requirement | epic | protected | dependencies | design | tests | locked_tests | secret
     path: str
     detail: str
 
@@ -236,6 +236,9 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
 
         if project.is_protected(path) or (old_path and project.is_protected(old_path)):
             findings.append(Finding("human_gate", "protected", path, "cambio en ruta protegida (guardarraíles del sistema)"))
+
+        if project.is_dependency_file(path) and code != "D":
+            findings.append(Finding("human_gate", "dependencies", path, "cambia un fichero que declara librerías: si hay alguna nueva, comprueba que existe y es de fiar"))
 
         if match_any(path, project.cfg("design_files") or []) or (old_path and match_any(old_path, project.cfg("design_files") or [])):
             findings.append(Finding("human_gate", "design", path, "cambio en un diseño (.pen): revisa que coincide con lo aprobado"))

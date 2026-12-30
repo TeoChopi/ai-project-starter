@@ -150,6 +150,7 @@ Algunas acciones no están prohibidas, pero el agente necesita tu «sí» para h
 |---|---|---|
 | `git push -u origin task/TASK-002` | `Publicar commits en el remoto: confirma la rama de destino.` | Si la rama es la de la tarea (`task/…`). Nunca a `main` (eso ya está prohibido) |
 | `npm install left-pad` | `Puerta de dependencias: antes de añadir un paquete verifica que existe, su antigüedad, mantenedores, descargas y licencia (los agentes inventan nombres de paquetes: slopsquatting) y justifícalo en DECISIONS.md.` | Solo después de comprobar el paquete (apartado 4.7) |
+| Editar `build.gradle.kts` | `build.gradle.kts declara las librerías del proyecto. Puerta de dependencias: …` | Mira el cambio: si no añade ni cambia ninguna librería, sí. Si lo hace, compruébala antes (apartado 4.7) |
 | `git reset --hard HEAD~1` | `Operación de git destructiva: confirma que no pierdes trabajo.` | Solo si sabes exactamente qué se va a perder |
 
 Además, Claude Code te pregunta sin dar motivo antes de abrir una PR (`gh pr create`), de llamar a la API de GitHub (`gh api`), de usar `docker` o de editar `.gitignore`. Están en la lista `ask` de `.claude/settings.json`.
@@ -292,7 +293,7 @@ Todo esto va en una rama y una PR nuevas (`spec/NNN-slug`), como la primera vez.
 
 ## 4.7 Añadir una librería nueva
 
-El agente puede **proponer** una dependencia, pero instalarla requiere tu permiso (apartado 4.4). Antes de decir que sí, comprueba en la web oficial del gestor de paquetes (npmjs.com, Maven Central, PyPI…):
+El agente puede **proponer** una dependencia, pero añadirla requiere tu permiso (apartado 4.4): al instalarla con un comando y al editar un fichero donde se declaran librerías, como `libs.versions.toml`, `build.gradle.kts`, `Package.swift` o `package.json`. La PR también lo avisa. La lista está en `ai-project.json` → `dependency_files`. Antes de decir que sí, comprueba en la web oficial del gestor de paquetes (npmjs.com, Maven Central, PyPI…):
 
 - [ ] Que el paquete **existe** y el nombre es exactamente ese.
 - [ ] Que tiene **historia**: no se publicó la semana pasada.

@@ -48,6 +48,10 @@ DEFAULT_CONFIG = {
     "task_dirs": ["docs/06-delivery/tasks", "specs/*/tasks"],
     "requirement_sources": ["docs/02-product/*.md", "specs/*/spec.md"],
     "governed_docs": ["docs/**/*.md", "specs/**/*.md"],
+    "dependency_files": [
+        "**/libs.versions.toml", "**/build.gradle*", "**/settings.gradle*", "**/pom.xml", "**/package.json", "**/requirements*.txt", "**/requirements/*.txt",
+        "**/pyproject.toml", "**/Package.swift", "**/Package.resolved", "**/Podfile", "**/Cargo.toml", "**/go.mod", "**/Gemfile", "**/pubspec.yaml",
+    ],
     "design_files": ["**/*.pen"],
     "verify": {"commands": [], "timeout_seconds": 900},
     "risk_policy": {
@@ -405,6 +409,10 @@ class Project:
         folders |= {_literal_folder(p) for p in content}  # aquí "" cuenta: puede haber documentos en cualquier carpeta
         rel_path, folders = fold(rel_path), {fold(f) for f in folders}
         return any(not f or f"{rel_path}/".startswith(f"{f}/") or f"{f}/".startswith(f"{rel_path}/") for f in folders)
+
+    def is_dependency_file(self, rel_path: str) -> bool:
+        """Declara librerías: en Gradle, Swift o Python se añaden editando este fichero, sin ningún comando de instalación."""
+        return match_any(rel_path, self.cfg("dependency_files"), ignore_case=True)
 
     def is_test_path(self, rel_path: str) -> bool:
         # Distingue mayúsculas: si no, «*Test.kt» coincidiría con Latest.kt.

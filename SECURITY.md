@@ -26,7 +26,7 @@ Las capas 3 y 4 son la frontera real: cualquier cosa que un agente consiga en lo
 - Borrar o desactivar tests, ni tocar `locked_paths` durante su tarea.
 - Push forzado o a ramas protegidas, `--no-verify`, fusionar o aprobar PR, poner etiquetas de aprobación.
 - Publicar o desplegar (stores, registros de paquetes, cloud).
-- Instalar paquetes sin confirmación (puerta de dependencias contra *slopsquatting*).
+- Añadir librerías sin confirmación (puerta de dependencias contra *slopsquatting*), con un comando o editando un fichero de `dependency_files` (`libs.versions.toml`, `build.gradle.kts`, `Package.swift`, `package.json`…).
 
 ## Contenido no confiable (inyección de prompts)
 
@@ -71,6 +71,7 @@ Para que Claude Code te ayude a cambiar los guardarraíles, lanza la sesión tú
 - `product` ejecuta los comandos que decides tú en `ai-project.json`, pero sobre el código de la PR: un cambio en los ficheros de compilación (`gradlew`, `gradle/wrapper/`, `build.gradle.kts`, `package.json`…), o un `unittest.py` en la raíz si pruebas con `python3 -m unittest`, puede dejar tests sin ejecutar. Mira esos cambios con atención, o añade esos ficheros a `protected_paths`.
 - `ROJO ESPERADO` acepta que falle el último comando entero, no un test concreto. Mientras haya **alguna** tarea de tests esperando su implementación, un test roto de otra tarea solo se ve en el log del check. El aviso de la PR nombra las tareas que esperan y las que están en revisión: si alguna no te cuadra, míralo. Un agente puede alargar esa espera sin tu aprobación, con una tarea en `backlog` que dependa de unos tests entregados en rojo. Compilar y lint tienen que pasar siempre si van en su propio comando; en el mismo que los tests, también se disculpan.
 - En un repositorio privado con GitHub Free no hay rulesets ni protección de ramas: las comprobaciones avisan, pero no impiden fusionar. `aps.py doctor` lo detecta.
+- La puerta de dependencias mira qué ficheros cambian, no qué librerías: también pregunta si solo cambia otra parte de un `build.gradle.kts`. No mira los ficheros de bloqueo que genera cada herramienta (`package-lock.json`, `poetry.lock`…), ni una librería declarada en otro sitio, como un paquete añadido desde Xcode al `project.pbxproj` (sí ve su `Package.resolved`). Si declaras librerías en otros ficheros, añádelos a `dependency_files`.
 - Las escrituras que hace un MCP (por ejemplo, Pencil sobre un `.pen`) no pasan por los hooks de edición. Por eso `approval-gate` pide aprobación humana para cualquier cambio en un `.pen` (`design_files`).
 - `approval-gate` compara siempre con la rama principal de GitHub (*default branch*), aunque la PR vaya a otra. Si trabajas con una rama de integración como `develop`, ponla como rama principal: si no, volverá a pedirte aprobación de lo que ya aprobaste en ella.
 - `approval-gate` analiza cómo quedaría la rama principal al fusionar la PR, pero solo cuando se ejecuta. Si apruebas algo en `main` y después vas a fusionar una PR que ya estaba en verde, fusiona antes `main` en ella y súbela: tu aprobación deja de valer y la puerta vuelve a comprobarlo todo. Volver a lanzar los checks no basta: en modo `solo` solo detecta que hay avisos distintos, no que haya cambiado el contenido de un fichero que ya avisaba; en modo `team`, ni eso.
