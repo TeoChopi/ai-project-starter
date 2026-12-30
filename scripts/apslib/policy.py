@@ -175,7 +175,8 @@ def decide_file_edit(project: Project, tool_name: str, tool_input: dict, env: Op
 
 
 def _ask_dependency(project: Project, rels: List[str]) -> Optional[Decision]:
-    manifest = next(filter(project.is_dependency_file, rels), None)
+    # Con una variable sin resolver no se sabe si es del proyecto: casi siempre es una carpeta temporal.
+    manifest = next((rel for rel in rels if project.is_dependency_file(rel) and not re.search(r"[$`]", rel)), None)
     return Decision("ask", f"{manifest} declara las librerías del proyecto. {DEPENDENCY_GATE}") if manifest else None
 
 
@@ -330,7 +331,7 @@ ASK_PATTERNS = [
     (re.compile(r"\bgit\s+(branch\b[^;&|\n]*\s(-[a-zA-Z]*[Df][a-zA-Z]*|--force)(\s|$)|(switch|checkout)\b[^;&|\n]*\s(--discard-changes|--force|-f)(\s|$)|worktree\s+remove\b[^;&|\n]*\s(--force|-f+)(\s|$))"), "Operación de git destructiva: confirma que no pierdes trabajo."),
     (re.compile(r"\bgh\s+api\b[^;&|\n]*(-X|--method)\s*(POST|PUT|PATCH|DELETE)\b"), "Llamada de escritura a la API de GitHub."),
     (re.compile(r"\bgit\s+push\b"), "Publicar commits en el remoto: confirma la rama de destino."),
-    (re.compile(r"\b(npm|pnpm|yarn|bun)\s+(install|i|add)\s+(?!-)[^;&|\n]+|\bpip3?\s+install\s+(?!-r\b|-e\s+\.)[^;&|\n]+|\buv\s+(add|pip\s+install)\b|\bpoetry\s+add\b|\bcargo\s+add\b|\bgo\s+get\b|\bgem\s+install\b|\bbrew\s+install\b|\bbundle\s+add\b|\bswift\s+package\s+add-dependency\b"),
+    (re.compile(r"\b(npm|pnpm|yarn|bun)(\s+(workspace\s+\S+|(-F|-C|--filter|--dir|--cwd|--prefix)\s+[^\s-]\S*|-\S+))*\s+(install|i|add)(\s+(-[DEOPSdg]+|--(save|dev|global|exact|optional|peer|prod)[\w-]*))*\s+(?![-\s<>]|\d>)[^;&|\n]+|\b(npm|pnpm)\s+pkg\s+set\b[^;&|\n]*dependencies|\bpip3?\s+install\s+(?!-r\b|-e\s+\.)[^;&|\n]+|\buv\s+(add|pip\s+install)\b|\bpoetry\s+add\b|\bcargo\s+add\b|\bgo\s+(get\b|mod\s+edit\b[^;&|\n]*-(require|replace)\b)|\b(flutter|dart)\s+pub\s+add\b|\bcomposer\s+require\b|\bpipenv\s+install\s+(?!-)[^;&|\n]+|\bpdm\s+add\b|\bgem\s+install\b|\bbrew\s+install\b|\bbundle\s+add\b|\bswift\s+package\s+add-dependency\b"),
      DEPENDENCY_GATE),
 ]
 
@@ -448,7 +449,7 @@ class _Files:
 
     def __init__(self, project: Project, locks: List[Tuple[str, str]]) -> None:
         self.root = project.root
-        self.patterns = [*project.protected_globs(), *project.governed_globs(), *project.cfg("test_globs"), *(pattern for _, pattern in locks)]
+        self.patterns = [*project.protected_globs(), *project.governed_globs(), *project.cfg("test_globs"), *project.dependency_globs(), *(pattern for _, pattern in locks)]
         self.found: Optional[List[str]] = None
 
     def under(self, rel: str) -> List[str]:
@@ -475,15 +476,20 @@ def _decide_target(project: Project, target: shell.Target, bases: List[Path], lo
         decision = _deny_change(project, target, rel, locks, maint) if rel != "." else None
         if decision:
             return decision
+    changed = list(rels)
     for rel in rels if target.deep else []:
         folder = project.root / rel
         if os.path.isdir(folder) and (target.prog == "find" or not os.path.islink(folder)):
             cut = 0 if rel == "." else len(rel) + 1
             for path in files.under(rel):
-                decision = _deny_change(project, target, path, locks, maint, whole=False) if target.only is None or target.only(path[cut:]) else None
+                if target.only is not None and not target.only(path[cut:]):
+                    continue
+                decision = _deny_change(project, target, path, locks, maint, whole=False)
                 if decision:
                     return decision
-    return _ask_dependency(project, rels)
+                changed.append(path)
+    # Borrar un manifiesto no añade ninguna librería. En un script no se distingue qué borra de qué escribe.
+    return _ask_dependency(project, changed) if target.how == "write" or target.prog == "script en línea" else None
 
 
 class _Folders:
@@ -597,14 +603,11 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None, cwd:
                 return decision
             ask = ask or decision
 
-    if ask:
-        return ask
-    if any(map(shell.xargs_changes_files, cmds)):
-        return Decision("ask", "`xargs` cambia ficheros que no se ven en el comando: confirma cuáles son.")
-    for rx, why in ASK_PATTERNS:
-        if any(rx.search(text) for text in texts):
-            return Decision("ask", why)
-    return None
+    # Todos los motivos: quien acepta por uno tiene que haber visto los demás.
+    why = ["`xargs` cambia ficheros que no se ven en el comando: confirma cuáles son."] if any(map(shell.xargs_changes_files, cmds)) else []
+    why += [reason for rx, reason in ASK_PATTERNS if any(rx.search(text) for text in texts) and not (ask and reason == DEPENDENCY_GATE)]
+    why += [ask.reason] if ask else []
+    return Decision("ask", " ".join(dict.fromkeys(why))) if why else None
 
 
 def project_from_hook_input(payload: dict) -> Project:

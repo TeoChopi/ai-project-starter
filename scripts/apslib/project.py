@@ -49,8 +49,8 @@ DEFAULT_CONFIG = {
     "requirement_sources": ["docs/02-product/*.md", "specs/*/spec.md"],
     "governed_docs": ["docs/**/*.md", "specs/**/*.md"],
     "dependency_files": [
-        "**/libs.versions.toml", "**/build.gradle*", "**/settings.gradle*", "**/pom.xml", "**/package.json", "**/requirements*.txt", "**/requirements/*.txt",
-        "**/pyproject.toml", "**/Package.swift", "**/Package.resolved", "**/Podfile", "**/Cargo.toml", "**/go.mod", "**/Gemfile", "**/pubspec.yaml",
+        "**/*.versions.toml", "**/*.gradle", "**/*.gradle.kts", "**/buildSrc/**", "**/pom.xml", "**/package.json", "**/pnpm-workspace.yaml", "**/requirements*.txt", "**/requirements*.in", "**/requirements/*.txt",
+        "**/pyproject.toml", "**/setup.py", "**/Pipfile", "**/Package.swift", "**/Package.resolved", "**/Podfile", "**/Cargo.toml", "**/go.mod", "**/Gemfile", "**/composer.json", "**/pubspec.yaml",
     ],
     "design_files": ["**/*.pen"],
     "verify": {"commands": [], "timeout_seconds": 900},
@@ -412,7 +412,11 @@ class Project:
 
     def is_dependency_file(self, rel_path: str) -> bool:
         """Declara librerías: en Gradle, Swift o Python se añaden editando este fichero, sin ningún comando de instalación."""
-        return match_any(rel_path, self.cfg("dependency_files"), ignore_case=True)
+        return match_any(rel_path, self.dependency_globs(), ignore_case=True) and not match_glob(rel_path, "docs/00-context/material/**")
+
+    def dependency_globs(self) -> List[str]:
+        globs = self.cfg("dependency_files")
+        return DEFAULT_CONFIG["dependency_files"] if globs is None else globs
 
     def is_test_path(self, rel_path: str) -> bool:
         # Distingue mayúsculas: si no, «*Test.kt» coincidiría con Latest.kt.

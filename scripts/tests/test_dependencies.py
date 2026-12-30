@@ -13,11 +13,12 @@ from apslib.project import DEFAULT_CONFIG, Project  # noqa: E402
 from helpers import REPO, TempProject, task  # noqa: E402
 
 MANIFESTS = [
-    "gradle/libs.versions.toml", "build.gradle.kts", "shared/build.gradle", "settings.gradle.kts", "package.json", "web/package.json",
+    "gradle/libs.versions.toml", "gradle/compose.versions.toml", "gradle/dependencies.gradle", "buildSrc/src/main/kotlin/Dependencies.kt",
+    "build.gradle.kts", "shared/build.gradle", "settings.gradle.kts", "package.json", "web/package.json",
     "requirements.txt", "requirements-dev.txt", "requirements/base.txt", "pyproject.toml", "ios/Package.swift", "ios/Podfile",
     "App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved", "Cargo.toml", "go.mod", "Gemfile", "pom.xml", "pubspec.yaml",
 ]
-OTHERS = ["src/a.kt", "src/build/Gradle.kt", "docs/notas/package.json.md", "tsconfig.json", "src/requirements.py", "Podfile.md", "README.md"]
+OTHERS = ["src/a.kt", "src/build/Gradle.kt", "docs/notas/package.json.md", "tsconfig.json", "src/requirements.py", "Podfile.md", "README.md", "docs/00-context/material/requirements-cliente.txt"]
 
 
 class ListTest(unittest.TestCase):
@@ -79,6 +80,38 @@ class HookTest(unittest.TestCase):
                         "cp -r plantilla/. .", "tee build.gradle.kts < x", "python3 -c \"open('requirements.txt','a').write('x')\"",
                         "git checkout otra -- package.json"):
             self.assertAsks(self.bash(command), command)
+
+    def test_a_folder_with_a_manifest_inside(self):
+        self.p.write("web/package.json", "{}")
+        self.p.git("init", "-q")  # lo que cuelga de una carpeta lo dice git
+        for command in ("find . -name package.json -exec sed -i s/a/b/ {} +", "git checkout otra -- web"):
+            self.assertAsks(self.bash(command), command)
+        for command in ("rm web/package.json", "rm -rf web", "find . -name package.json -delete"):
+            self.assertIsNone(self.bash(command), command)
+
+    def test_other_ways_to_install(self):
+        for command in ("npm install -D left-pad", "npm i --save-dev left-pad", "yarn add -D x", "bun add -d left-pad", "pnpm --filter web add left-pad",
+                        "yarn workspace web add left-pad", "npm pkg set dependencies.left-pad=1.0.0", "go mod edit -require=a.com/b@v1", "flutter pub add http",
+                        "composer require a/b"):
+            self.assertAsks(self.bash(command), command)
+        for command in ("npm install", "npm install --no-audit", "pnpm install --frozen-lockfile", "yarn install > /tmp/log", "npm run add x", "npm pkg get dependencies"):
+            self.assertIsNone(self.bash(command), command)
+
+    def test_every_reason_is_shown(self):
+        for command, other in (("echo x >> package.json && git reset --hard HEAD~1", "no pierdes trabajo"),
+                               ("sed -i s/a/b/ build.gradle.kts && git push -u origin task/T", "rama de destino")):
+            decision = self.bash(command)
+            self.assertAsks(decision, command)
+            self.assertIn(other, decision.reason)
+
+    def test_temporary_folders_are_not_the_project(self):
+        for command in ("D=$(mktemp -d); echo '{}' > $D/package.json", "echo '{}' > \"$TMPDIR/package.json\"", "echo x > $HOME/otro/build.gradle.kts"):
+            self.assertIsNone(self.bash(command), command)
+
+    def test_a_list_that_is_null_uses_the_default_one(self):
+        self.config(lambda c: c.update(dependency_files=None))
+        self.assertAsks(self.write("package.json"), "package.json")
+        self.assertIsNone(self.write("src/a.kt"))
 
     def test_reading_or_building_does_not_ask(self):
         self.p.write("package.json", "{}")
