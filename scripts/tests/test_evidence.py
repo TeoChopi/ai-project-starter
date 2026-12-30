@@ -126,6 +126,18 @@ class ValidateTest(EvidenceCase):
         errors, _ = self.report(self.done([CI, *REVIEWS, dict(HUMAN, verdict="FAIL")], risk="critical"))
         self.assertTrue(any("comprobación de una persona" in e for e in errors), errors)
 
+    def test_strict_does_not_count_what_can_no_longer_be_fixed(self):
+        """`/preparar-release` usa --strict: una tarea cerrada antes de actualizar no puede impedir publicar para siempre."""
+        for data in (self.done([CI, *REVIEWS], risk="critical", legacy=True), self.done([dict(CI, ref="https://github.com/otro/nombre/actions/runs/1"), REVIEWS[0]])):
+            self.p.write_task(data)
+            rep = rules.validate_project(Project.load(self.p.dir), strict=True)
+            self.assertEqual([e for e in rep.errors if REL in e], [])
+            self.assertTrue([w for w in rep.warnings if REL in w])
+
+    def test_other_ci_has_a_way_out(self):
+        errors, _ = self.report(task(evidence=[dict(CI, ref="https://app.bitrise.io/build/1234")]))
+        self.assertTrue(any("test_report" in e for e in errors), errors)
+
     def test_an_approval_in_progress(self):
         data = task(status="in_progress", branch="task/x")
         data["approvals"] = [{"gate": "ready", "by": "desconocido", "at": "2026-12-01", "scope_sha256": scope_sha256(data)}]
@@ -171,7 +183,15 @@ class HookTest(EvidenceCase):
     def test_nor_when_there_is_no_list(self):
         self.approvers(mode="team")
         self.assertDeny(self.edit(self.working(), self.working(dict(HUMAN, by="luis"))), "firma")
-        self.assertIsNone(self.edit(self.working(), self.working(dict(HUMAN, by="developer"))))
+        for name in ("developer", "claude-code", "general-purpose"):
+            self.assertIsNone(self.edit(self.working(), self.working(dict(HUMAN, by=name))), name)
+        self.assertDeny(self.edit(self.working(), self.working(dict(HUMAN, by="mobile-dev"))), "developer")
+
+    def test_a_broken_configuration_does_not_break_the_hook(self):
+        config = json.loads(self.p.path("ai-project.json").read_text(encoding="utf-8"))
+        for approval in (None, "solo", {"approvers": [1]}, {"approvers": 5, "former_approvers": 5}):
+            self.p.write_json("ai-project.json", {**config, "approval": approval})
+            self.assertIsNone(self.edit(self.working(), self.working(CI)), approval)
 
 
 class GateTest(EvidenceCase):
@@ -198,6 +218,22 @@ class GateTest(EvidenceCase):
         old["approvals"] = old["approvals"][:1]
         self.assertEqual(self.found(old, self.done([CI, REVIEWS[0]])), [])
 
+    def test_a_signature_written_behind_the_hook(self):
+        old = task(status="in_progress", evidence=[CI], risk="critical")
+        found = self.found(old, {**old, "evidence": [CI, HUMAN]})
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("ana", found[0])
+
+    def test_an_approval_of_someone_who_left(self):
+        self.approvers("ana", former_approvers=["luis"])
+        self.p.write_task(task())
+        self.p.commit_all("antes")
+        self.p.git("switch", "-qc", "rama")
+        self.p.write_task(task(status="ready", approvals=[{"gate": "ready", "by": "luis", "at": "2026-12-01"}]))
+        self.p.commit_all("después")
+        found = [f.detail for f in gate.collect(Project.load(self.p.dir), "main") if f.category == "approval"]
+        self.assertEqual(found, ["cambia el registro de aprobaciones: luis no está en approval.approvers"])
+
     def test_closing_a_task_by_hand(self):
         old = {**self.done([CI, REVIEWS[0]]), "status": "human_review"}
         old["approvals"] = old["approvals"][:1]
@@ -215,8 +251,8 @@ class ApproveTest(EvidenceCase):
             code = aps.main(["--root", str(self.p.dir), "approve", "TASK-001", "--pr", "https://github.com/ana/app/pull/1", "--no-commit", *args])
         return code, out.getvalue() + err.getvalue()
 
-    def ready_to_close(self, **changes):
-        data = task(status="human_review", branch="task/x", evidence=[CI, *REVIEWS], **changes)
+    def ready_to_close(self, more=(), **changes):
+        data = task(status="human_review", branch="task/x", evidence=[CI, *REVIEWS, *more], **changes)
         data["approvals"] = [{"gate": "ready", "by": "ana", "at": "2026-12-01", "scope_sha256": scope_sha256(data)}]
         self.p.write_task(data)
 
@@ -238,6 +274,27 @@ class ApproveTest(EvidenceCase):
         last = self.saved()["evidence"][-1]
         self.assertEqual((last["type"], last["by"], last["verdict"]), ("manual_check", "ana", "PASS"))
         self.assertEqual(self.saved()["approvals"][-1]["evidence_sha256"], evidence_sha256(self.saved()))
+
+    def test_a_signature_that_was_already_there_is_not_enough(self):
+        self.ready_to_close(risk="critical", more=[HUMAN])
+        code, out = self.approve()
+        self.assertEqual((code, self.saved()["status"]), (1, "human_review"))
+        self.assertIn("--comprobado", out)
+
+    def test_a_run_of_another_repository_does_not_close(self):
+        self.ready_to_close(more=[dict(CI, ref="https://github.com/otra/app/actions/runs/1")])
+        code, out = self.approve()
+        self.assertEqual((code, self.saved()["status"]), (1, "human_review"))
+        self.assertIn("otra/app", out)
+
+    def test_broken_evidence_is_an_error_not_a_crash(self):
+        for evidence in (None, "x", {}):
+            data = task(status="human_review", branch="task/x", evidence=evidence or [])
+            data.update(evidence=evidence, approvals=[{"gate": "ready", "by": "ana", "at": "2026-12-01", "scope_sha256": scope_sha256(data)}])
+            self.p.write_task(data)
+            code, out = self.approve("--comprobado", "Lo he leído")
+            self.assertEqual(code, 1, evidence)
+            self.assertIn("evidence", out)
 
     def test_checked_is_only_for_closing(self):
         self.p.write_task(task())

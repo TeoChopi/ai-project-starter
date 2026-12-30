@@ -61,6 +61,7 @@ INJECTION_ANYWHERE = [
 class Report:
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+    closed: List[str] = field(default_factory=list)  # avisos de tareas terminadas: ya no se pueden arreglar, y con --strict no cuentan
 
     def err(self, msg: str) -> None:
         self.errors.append(msg)
@@ -366,7 +367,8 @@ def validate_project(project: Project, strict: bool = False) -> Report:
         # sin ella solo avisa, porque una tarea terminada ya no se puede corregir.
         closing, opening = done_approval(d) or {}, ready_approval(d)
         strict_rules = "evidence_sha256" in closing if status == "done" else not opening or "scope_sha256" in opening
-        tell = rep.err if strict_rules else rep.warn
+        warn = rep.closed.append if status == "done" else rep.warn
+        tell = rep.err if strict_rules else warn
 
         for who in dict.fromkeys(str(a.get("by")) for a in approvals):
             if not is_person(who, approval):
@@ -383,12 +385,12 @@ def validate_project(project: Project, strict: bool = False) -> Report:
                 repos = gitutil.github_repos(project.root) if repos is None else repos
                 run = CI_RUN_RE.match(ref)
                 if not repos:
-                    rep.warn(f"{name}: no se puede comprobar que {ref[:120]} sea una ejecución de este repositorio: no tiene ningún remoto en github.com")
+                    warn(f"{name}: no se puede comprobar que {ref[:120]} sea una ejecución de este repositorio: no tiene ningún remoto en github.com")
                 elif not run:
-                    tell(f"{name}: la evidencia ci_run {ref[:120]} no es la URL de una ejecución de GitHub Actions (https://github.com/{repos[0]}/actions/runs/…)")
+                    tell(f"{name}: la evidencia ci_run {ref[:120]} no es la URL de una ejecución de GitHub Actions (https://github.com/{repos[0]}/actions/runs/…). Si tu CI es otra, guarda su informe en evidence/ y regístralo como test_report")
                 elif run[1].lower() not in repos:
-                    # Al cerrarla se comprobó. Si ahora no coincide, lo normal es que el repositorio haya cambiado de nombre.
-                    (rep.warn if status == "done" else tell)(f"{name}: la evidencia ci_run es de {run[1]}, no de este repositorio ({', '.join(repos)})")
+                    # `aps approve` no la cierra con este error. Si después no coincide, lo normal es que el repositorio haya cambiado de nombre.
+                    (warn if status == "done" else tell)(f"{name}: la evidencia ci_run es de {run[1]}, no de este repositorio ({', '.join(repos)})")
             if ref and ev.get("type") in FILE_EVIDENCE and not re.match(r"^[a-z]+://", ref):
                 try:
                     local = (project.root / ref).resolve()
@@ -484,4 +486,5 @@ def validate_project(project: Project, strict: bool = False) -> Report:
     if strict:
         rep.errors.extend(f"[estricto] {w}" for w in rep.warnings)
         rep.warnings = []
+    rep.warnings += rep.closed
     return rep

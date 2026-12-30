@@ -55,15 +55,28 @@ def evidence_sha256(task: dict) -> str:
 
 
 # Quien trabaja en la tarea: lo que firman es suyo, no de una persona. Son los nombres de .claude/agents/.
-AGENTS = {"architect", "claude", "code-reviewer", "developer", "planner", "product-analyst", "qa", "security-reviewer", "test-author", "ux-designer"}
+AGENTS = {"architect", "claude", "claude-code", "code-reviewer", "developer", "general-purpose", "planner", "product-analyst", "qa", "security-reviewer", "test-author", "ux-designer"}
 
 
 def is_person(name, approval: dict) -> bool:
     """¿Es alguien que aprueba, o que aprobaba? Sin lista de aprobadores (modo equipo), cualquiera que no sea un agente."""
-    people = [*(approval.get("approvers") or []), *(approval.get("former_approvers") or [])]
     if not isinstance(name, str) or not name.strip():
         return False
-    return fold(name) in {fold(p) for p in people} if approval.get("approvers") else fold(name) not in AGENTS
+    current = approvers(approval)
+    return fold(name) in {fold(p) for p in current + approvers(approval, "former_approvers")} if current else fold(name) not in AGENTS
+
+
+def approvers(approval: dict, key: str = "approvers") -> List[str]:
+    """La lista, sin lo que esté mal escrito: eso lo dice `aps validate`, y aquí no puede tumbar el hook."""
+    names = approval.get(key) if isinstance(approval, dict) else None
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+
+
+def new_human_evidence(old: dict, new: dict, approval: dict) -> List[dict]:
+    """Evidencia que no estaba y que firma una persona. Las tareas de riesgo critical dependen de que la haya escrito ella."""
+    before, after = ([e for e in task.get("evidence") if isinstance(e, dict)] if isinstance(task.get("evidence"), list) else [] for task in (old, new))
+    # Sin lista de aprobadores no se sabe quién es quién: solo cuenta la comprobación manual, que es la que se exige.
+    return [e for e in after if e not in before and is_person(e.get("by"), approval) and (approvers(approval) or e.get("type") == "manual_check")]
 
 
 def changed_since_approval(task: dict) -> bool:

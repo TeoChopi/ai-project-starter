@@ -206,6 +206,12 @@ def approve_task(plan: Plan, project: Project, path: Path, by: str, today: str,
         if not pr:
             plan.needs_pr.append(tid)
             return
+        wrong = [e for e in rules.validate_project(project).errors if e.startswith(f"{rel}:")]
+        if wrong:  # algunos, como una ejecución de CI de otro repositorio, en una tarea terminada solo son avisos
+            raise ApproveError("\n".join(f"ERROR: {e}" for e in wrong))
+        reviews = (project.cfg("risk_policy").get(data.get("risk", "medium")) or {}).get("required_reviews") or []
+        if "human" in reviews and not checked:  # aunque ya haya una comprobación con tu nombre: puede no ser tuya
+            raise ApproveError(f"{tid} es de riesgo {data.get('risk')}: di qué has comprobado tú con `aps.py approve {tid} --comprobado \"…\"`")
         data["status"] = "done"
         if checked:
             data.setdefault("evidence", []).append({"type": "manual_check", "ref": pr, "summary": checked, "by": by, "verdict": "PASS", "created_at": today})

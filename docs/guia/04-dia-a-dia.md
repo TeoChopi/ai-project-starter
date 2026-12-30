@@ -228,6 +228,8 @@ flowchart LR
 
 Para encontrar la PR y tu usuario usa `gh`. Si no lo tienes, añade `--pr <URL>` y, si hay varios aprobadores, `--by <tu-usuario>`.
 
+Si la tarea es de riesgo `critical`, di además qué has comprobado tú: `aps.py approve TASK-002 --comprobado "He leído el cambio línea a línea y he probado el pago con una tarjeta de prueba"`. Sin eso, no se cierra.
+
 💡 **Por qué no lo hace solo GitHub al fusionar**: para escribir en `main` después de la fusión, un robot necesitaría saltarse la protección de la rama. Un comando tuyo, dentro de la PR, deja la misma constancia sin abrir esa puerta.
 
 💡 **Por qué la etiqueta sigue siendo a mano**: si el comando la pusiera justo después del push, el check que retira etiquetas en cada push nuevo podría quitarla en ese mismo momento. Ponerla tú, un minuto después, es además tu «lo he visto».

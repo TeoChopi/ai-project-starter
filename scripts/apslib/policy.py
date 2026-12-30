@@ -30,7 +30,9 @@ from .project import (
     parse_front_matter,
     repeated_json_keys,
 )
-from .scope import DRAFT_STATUSES, changed_fields, changed_since_approval, is_approved, is_person, locked_paths, locked_patterns, ready_approval
+from .scope import (
+    AGENTS, DRAFT_STATUSES, approvers, changed_fields, changed_since_approval, is_approved, locked_paths, locked_patterns, new_human_evidence, ready_approval,
+)
 from .transitions import commit_first
 
 MAINTENANCE_ENV = "APS_MAINTENANCE"
@@ -235,14 +237,12 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
 
 
 def _signed_as_a_person(project: Project, new: dict, old: dict) -> Optional[Decision]:
-    """Evidencia nueva firmada por quien aprueba: las tareas de riesgo critical dependen de que la haya escrito esa persona."""
-    approval = project.cfg("approval")
-    entries, known = ([e for e in task.get("evidence") or [] if isinstance(e, dict)] if isinstance(task.get("evidence"), list) else [] for task in (new, old))
-    for entry in entries:
-        # Sin lista de aprobadores no se sabe quién es quién: solo cuenta la comprobación manual, que es la que se exige.
-        if entry not in known and is_person(entry.get("by"), approval) and (approval.get("approvers") or entry.get("type") == "manual_check"):
-            return Decision("deny", f"Esa evidencia la firma {entry.get('by')}, que no eres tú. Pon en `by` el nombre del agente que ha hecho la comprobación. La de una persona la escribe ella al cerrar la tarea: `aps.py approve {new.get('id')} --comprobado \"…\"`.")
-    return None
+    signed = new_human_evidence(old, new, project.cfg("approval"))
+    if not signed:
+        return None
+    names = "" if approvers(project.cfg("approval")) else f" (uno de estos: {', '.join(sorted(AGENTS))})"
+    return Decision("deny", f"Esa evidencia la firma {signed[0].get('by')}, que no eres tú. Pon en `by` el nombre del agente que ha hecho la comprobación{names}. "
+                            f"La de una persona la escribe ella al cerrar la tarea: `aps.py approve {new.get('id')} --comprobado \"…\"`.")
 
 
 def _lint_task_text(new: dict, old: Optional[dict] = None) -> Optional[Decision]:
