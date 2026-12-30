@@ -2,15 +2,14 @@
 from __future__ import annotations
 
 import csv
-import io
 import json
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 from . import gitutil
-from .project import ACTIVE_STATUSES, STATUSES, Project, task_index
+from .project import ACTIVE_STATUSES, STATUSES, Project
 from .rules import lint_instructions
 
 CSV_DANGEROUS_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "＝", "＋", "－", "＠")
