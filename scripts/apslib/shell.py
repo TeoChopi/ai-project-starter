@@ -428,49 +428,64 @@ def gh_args(words: List[str]) -> List[str]:
     return out
 
 
-SEARCHES = {"grep", "egrep", "fgrep", "ugrep", "rg"}
-_GIT_WITH_TEXT = {"commit", "tag", "merge", "notes", "log", "grep", "shortlog"}
+SEARCHES = {"grep", "egrep", "fgrep", "rg"}
+# Comandos que ni ejecutan un texto ni lanzan otro programa. Es una lista corta a propósito: con cualquier otro en la
+# misma línea, `echo "…" > x.sh; sh x.sh` y sus muchas variantes serían una forma de esconder un comando.
+_HARMLESS = {":", "cat", "cd", "date", "echo", "egrep", "fgrep", "grep", "head", "ls", "mkdir", "printf", "pwd", "rg", "tail", "tee", "true", "wc"}
+_HARMLESS_GIT = {"add", "branch", "checkout", "commit", "diff", "fetch", "grep", "log", "merge", "pull", "push", "restore", "rev-parse", "show", "status", "switch", "tag"}
+_HARMLESS_GH = {"pr", "issue", "release", "run"}
+_HARMLESS_APS = {"doctor", "export", "gate", "links", "metrics", "new-spec", "new-task", "next-id", "show", "status", "trace", "validate"}
+_GIT_WITH_TEXT = {"commit", "grep", "log", "merge", "tag"}
 
 
-def _is_only_text(cmd: Command) -> bool:
-    """Un argumento con espacios de este comando es un texto: ni lo ejecuta ni es una ruta."""
+def only_harmless(found: List[Command]) -> bool:
+    """¿Se sabe lo que hace cada comando de la línea? Entonces, un texto entre comillas no se ejecuta."""
+    return all(map(_is_harmless, found))
+
+
+def _is_harmless(cmd: Command) -> bool:
+    if any(re.search(r"(^|/)(\.[^./]|etc/)|hook|\$", path) for path in [*cmd.writes, *(cmd.words[1:] if cmd.prog == "tee" else [])]):  # .husky/pre-commit, ~/.bashrc: otro programa los ejecuta
+        return False
+    if cmd.code or "/" in cmd.words[0] or (cmd.sets and cmd.prog != ":"):  # GIT_PAGER='…' git log ejecuta ese texto
+        return False
     if cmd.prog == "git":
-        return git_args(cmd.words)[1][:1] != [] and git_args(cmd.words)[1][0] in _GIT_WITH_TEXT
+        args = cmd.words[1:]  # con -c o --config-env, git puede ejecutar lo que se le diga
+        return args[:1] != [] and args[0] in _HARMLESS_GIT and not any(a.startswith(("-O", "--open-files", "--upload-pack", "--receive-pack", "--exec")) for a in args)
     if cmd.prog == "gh":
-        return gh_args(cmd.words)[:1] in (["pr"], ["issue"], ["release"])
-    return cmd.prog in {"echo", "printf"} or (cmd.prog in SEARCHES and not any(w.startswith("--pre") for w in cmd.words))
+        return cmd.words[1:2] != [] and cmd.words[1] in _HARMLESS_GH
+    if INTERPRETERS.match(cmd.prog):
+        return os.path.basename("".join(cmd.words[1:2])) == "aps.py" and aps_command(cmd) in _HARMLESS_APS
+    return cmd.prog in _HARMLESS and not (cmd.prog == "rg" and any(w.startswith(("--pre", "--hostname-bin")) for w in cmd.words))
 
 
 def quoted_texts(cmd: Command) -> List[str]:
-    """Los textos que lleva: el mensaje de un commit, lo que busca grep, lo que escribe echo. Sin el nombre de la opción."""
-    if not _is_only_text(cmd):
+    """Los textos que lleva: el mensaje de un commit, lo que busca grep, lo que escribe echo. Sin el nombre de la opción.
+
+    Solo tiene sentido si `only_harmless`.
+    """
+    if not (cmd.prog in SEARCHES | {"echo", "printf", "gh"} or (cmd.prog == "git" and cmd.words[1] in _GIT_WITH_TEXT)):
         return []
     values = (w.partition("=")[2] if w.startswith("--") else w[2:] if w.startswith("-") else w for w in cmd.words[1:])
     return [v for v in values if re.search(r"\s", v)]
 
 
-def _may_run_text(cmd: Command) -> bool:
-    """Podría ejecutar algo que otro comando ha escrito."""
-    return cmd.prog in SHELLS | {"eval", "source", ".", "xargs", "parallel", "ssh", "env"} or cmd.words[0].startswith((".", "/", "~", "$")) \
-        or bool(INTERPRETERS.match(cmd.prog) and (cmd.stdin or not cmd.words[1:]))
-
-
 def without_quotes(text: str, found: List[Command]) -> str:
     """El comando sin los textos que solo cita, para buscar en él comandos prohibidos.
 
-    Ante la duda, el texto se queda. Por cada cita se quita una aparición: si además se ejecuta, sigue habiendo otra.
+    Por cada cita se quita una aparición: si además se ejecuta, sigue habiendo otra. Ante la duda, el texto se queda.
     """
-    runs = any(map(_may_run_text, found))
-    for cmd in found:
-        if runs and cmd.prog in {"echo", "printf", "cat", "tee"}:
-            continue
-        reads_text = cmd.prog in {"cat", "tee"} or (cmd.prog == "git" and _is_only_text(cmd))
-        for quote in [*quoted_texts(cmd), *([cmd.stdin.strip("\n")] if reads_text and cmd.stdin.strip() else [])]:
-            start = text.find(quote)
-            before = text[:start]
-            literal = before.endswith("'") or re.search(r"<<-?\s*['\"\\][^\n]*\n+\Z", before)  # ahí la shell no sustituye nada
-            if start >= 0 and (literal or not re.search(r"\$\(|`", quote)):
-                text = before + "_" + text[start + len(quote):]
+    if not only_harmless(found):
+        return text
+    quotes = [quote for cmd in found for quote in quoted_texts(cmd)]
+    typed = {quote.strip() for quote in quotes}
+    # Lo que llega por la entrada: un <<EOF. Si viene de otro comando por una tubería, es el mismo texto y ya está contado.
+    quotes += dict.fromkeys(cmd.stdin.strip("\n") for cmd in found if cmd.stdin.strip() and cmd.stdin.strip() not in typed)
+    for quote in quotes:
+        start = text.find(quote)
+        before = text[:start]
+        literal = before.endswith("'") or re.search(r"<<-?\s*['\"\\][^\n]*\n+\Z", before)  # ahí la shell no sustituye nada
+        if start >= 0 and (literal or not re.search(r"\$\(|`", quote)):
+            text = before + "_" + text[start + len(quote):]
     return text
 
 
@@ -481,7 +496,7 @@ def aps_command(cmd: Command) -> str:
     at = next((i for i, w in enumerate(cmd.words) if os.path.basename(w).lower() == "aps.py"), None)
     rest = cmd.words[at + 1:] if at is not None else []
     while rest and rest[0].startswith("-"):
-        rest = rest[2 if rest[0] == "--root" else 1:]
+        rest = rest[2 if re.fullmatch(r"--r(o(ot?)?)?", rest[0]) else 1:]  # argparse admite --roo
     return rest[0].lower() if rest else ""
 
 

@@ -362,22 +362,12 @@ def _decide_epics_edit(rel: str, old_text: str, new_text: str) -> Optional[Decis
 # ---------------------------------------------------------------------------
 # Bash
 # ---------------------------------------------------------------------------
-def _aps(command: str) -> "re.Pattern[str]":
-    """El subcomando por su posición: `aps.py doctor --sin-github` no es `aps.py github`. También dentro de un script en línea."""
-    gap = r"['\"\s,\[\]+]+"
-    return re.compile(rf"\baps\.py{gap}(?:(?:--root(?:=|{gap})[^\s'\",]+|[-$`][^\s'\",]*){gap})*{command}\b(?!-)")
-
-
 DENY_PATTERNS = [
     (re.compile(r"--no-verify\b"), "Saltarse los hooks de git (--no-verify) no está permitido."),
     (re.compile(r"\bgit\s+commit\b[^;&|\n]*\s-[a-zA-Z]*n[a-zA-Z]*(\s|$)"), "Saltarse los hooks de git (commit -n) no está permitido."),
     (re.compile(r"\bgit\s+push\b[^;&|\n]*(\s--force(-with-lease)?\b|\s-f\b|\s\+\S+)"), "Push forzado no permitido."),
     (re.compile(r"\bgit\s+push\b[^;&|\n]*[\s:+](refs/heads/)?(main|master|develop|trunk|release/\S+)(\s|$)"), "Push directo a una rama protegida no permitido: abre una PR."),
     (re.compile(r"core\.hooksPath|\bgit\b[^;&|\n]*\s-c\s*core\.hooks"), "Cambiar la ruta de hooks de git para saltárselos no está permitido."),
-    (_aps("init"), "`aps.py init` cambia la configuración protegida: solo lo ejecuta una persona."),
-    (_aps("approve"), "`aps.py approve` registra una aprobación humana: solo lo ejecuta una persona."),
-    (_aps("approvers"), "`aps.py approvers` cambia quién aprueba: solo lo ejecuta una persona."),
-    (_aps("github"), "`aps.py github` cambia la configuración del repositorio en GitHub: solo lo ejecuta una persona."),
     (re.compile(r"\bgh\s+pr\s+(merge|review)\b"), "Aprobar o fusionar PR es una acción humana."),
     (re.compile(r"\bgh\s+(pr|issue)\s+edit\b[^;&|\n]*--(add|remove)-label"), "Las etiquetas de aprobación las pone una persona."),
     (re.compile(r"\bgh\s+label\b"), "Gestionar etiquetas es una acción humana."),
@@ -390,6 +380,13 @@ DENY_PATTERNS = [
     (re.compile(r"\b(npm|pnpm|yarn)\s+publish\b|\bgradlew?\b[^;&|\n]*:?\bpublish(?!ToMavenLocal)\w*|\bfastlane\s+(deliver|supply|pilot|upload_to_\w+)|\btwine\s+upload\b|\bcargo\s+publish\b|\bpod\s+trunk\s+push\b|\bdocker\s+push\b|\bfirebase\s+deploy\b|\bvercel\b[^;&|\n]*--prod\b|\bterraform\s+apply\b|\bkubectl\s+(apply|delete)\b"), "Publicar o desplegar lo hace una persona, no un agente."),
     (re.compile(r"(~|\$HOME|/Users/[^/\s]+|/home/[^/\s]+)/\.claude/|\bclaude\s+config\s+set\b"), "No se modifica la configuración de Claude Code desde un agente."),
     (re.compile(r"\bgit\s+config\b(?![^;&|\n]*--(get|list)\b)"), "Cambiar la configuración de git es una acción humana."),
+]
+# Si se sabe qué hace cada comando, basta con mirar el subcomando: `aps.py doctor --sin-github` no es `aps.py github`.
+APS_PATTERNS = [
+    (re.compile(r"\baps\.py\b[^;&|\n]*\binit\b"), "`aps.py init` cambia la configuración protegida: solo lo ejecuta una persona."),
+    (re.compile(r"\baps\.py\b[^;&|\n]*\bapprove\b"), "`aps.py approve` registra una aprobación humana: solo lo ejecuta una persona."),
+    (re.compile(r"\baps\.py\b[^;&|\n]*\bapprovers\b"), "`aps.py approvers` cambia quién aprueba: solo lo ejecuta una persona."),
+    (re.compile(r"\baps\.py\b[^;&|\n]*\bgithub\b"), "`aps.py github` cambia la configuración del repositorio en GitHub: solo lo ejecuta una persona."),
 ]
 ASK_PATTERNS = [
     (re.compile(r"\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f|checkout\s+--\s+\.|restore\s+(?!--staged\s+\.(\s|$))(--\S+\s+)*\.(\s|$)|stash\s+(drop|clear))"), "Operación de git destructiva: confirma que no pierdes trabajo."),
@@ -587,16 +584,17 @@ class _Folders:
         return bases
 
 
-def _read_words(cmd: shell.Command) -> List[str]:
+def _read_words(cmd: shell.Command, harmless: bool = False) -> List[str]:
     """Los argumentos en los que buscar secretos, sin los que sirven para dejarlos fuera: ':!.env', --exclude=.env."""
-    quoted = shell.quoted_texts(cmd)
+    quoted = shell.quoted_texts(cmd) if harmless else []
     args = [w for w in cmd.words[1:] if not any(w.endswith(text) for text in quoted)]
-    grep = args[1:] if cmd.prog == "git" and args[:1] == ["grep"] else args if cmd.prog in shell.SEARCHES else None
-    # Lo primero que no es una opción es lo que busca: `grep .env .gitignore` no lee .env.
-    if grep is not None and not any(re.match(r"-[a-zA-Z]*[ef]|--(regexp|file|files|type-list)\b", w) for w in grep):
-        pattern = next((w for w in grep if not w.startswith("-")), None)
-        if pattern is not None:
-            args.remove(pattern)
+    # Lo primero que no es una opción es lo que busca: `grep .env .gitignore` no lee .env. Solo con opciones que no llevan otro valor.
+    at = 1 if cmd.prog == "git" and args[:1] == ["grep"] else 0 if cmd.prog in shell.SEARCHES else len(args)
+    plain = r"-[ncilowHIqsvxF]+" if cmd.prog == "rg" else r"-[ncilowHIqsvxFrRE]+"
+    while at < len(args) and re.fullmatch(plain, args[at]):
+        at += 1
+    if at < len(args) and not args[at].startswith("-"):
+        del args[at]
     out, words = [], [*args, *cmd.reads, *cmd.writes, *([cmd.code] if cmd.code not in cmd.words else [])]
     for i, w in enumerate(words):
         before = words[i - 1] if i else ""
@@ -625,7 +623,8 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None, cwd:
     # Lo que un comando solo cita, como el mensaje de un commit o lo que busca grep, no cuenta.
     known = _PROGRAMS.sub(lambda m: m.group().lower(), shell.without_quotes(raw, cmds))
     texts = (known, shell.plain(cmd for cmd in cmds if cmd.prog == "gh" or any(project.locate(base) for base in folders.of(cmd))))
-    for rx, why in DENY_PATTERNS:
+    harmless = shell.only_harmless(cmds)
+    for rx, why in DENY_PATTERNS + ([] if harmless else APS_PATTERNS):
         if any(rx.search(text) for text in texts):
             return Decision("deny", f"{why} {HUMAN_HINT}")
     for cmd in cmds:
@@ -645,7 +644,7 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None, cwd:
 
     # 1) acceso a secretos desde la shell (también dentro de scripts en línea y globs)
     for cmd in cmds:
-        for word in _read_words(cmd):
+        for word in _read_words(cmd, harmless):
             rels = _word_paths(project, word)
             links = [base / word for base in folders.of(cmd) if len(word) < 1000 and os.path.islink(base / word)]
             for rel in [*rels, *(rel for link in links for rel in _located(project, link))]:

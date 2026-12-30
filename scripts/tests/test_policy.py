@@ -843,6 +843,30 @@ class ShellGapsTest(unittest.TestCase):
                             "python3 -c \"import subprocess; subprocess.run(['python3', 'scripts/aps.py', 'approve', 'X'])\"", "python3 scripts/aps.py $O approve X",
                             'gh pr edit 12 --add-label="human approved"', "rg --pre 'npm publish' x"])
 
+    def test_a_quote_does_not_hide_what_is_run(self):
+        """Los casos con los que la revisión de la T-023 se saltaba su primera versión."""
+        script = 'import subprocess\nsubprocess.run(["python3", "scripts/aps.py", "approve", "TASK-001"])'
+        self.check("deny", [
+            "echo 'cat .env' > /tmp/x.sh; bash /tmp/x.sh", "echo 'cat .env' | $SHELL", "$(echo 'cat .env')", "printf -v c 'cat .env'; $c", "git -c core.pager='cat .env' log",
+            f"cat > x.py <<'EOF'\n{script}\nEOF\npython3 x.py", f"cat > x.py <<'EOF'\n{script}\nEOF\nuv run x.py", f"cat > x.py <<'EOF'\n{script}\nEOF\npytest",
+            "cat > x.py <<'EOF'\nimport os\nos.system(\"npm publish\")\nEOF\npython3 x.py", "cat > tools/x.sh <<'EOF'\nnpm publish\nEOF\nchmod +x tools/x.sh; tools/x.sh",
+            "echo 'git push --force' | tee Makefile; make", "echo 'gh pr merge 12' | at now", "echo 'npm publish' | csh", "echo 'npm publish' | awk '{system($0)}'",
+            "echo 'npm publish' | setsid bash", "echo 'npm publish' | poetry run bash", "echo 'npm publish' | docker exec -i c sh", "echo 'npm publish' | crontab -",
+            "echo 'npm publish' | tee -a log.txt && npm publish", "cat <<'EOF' | tee log\nnpm publish\nEOF\nnpm publish", "echo 'npm publish' | git commit -F -; npm publish",
+            "rg --pre 'cat .env' x", "rg --hidden -g .env TOKEN", "grep -r --include .env TOKEN .", "grep -rn --include=.env TOKEN .", "rg -g .env TOKEN", "rg -r x TOKEN .env",
+            "python3 scripts/aps.py --roo . approve TASK-001", "python3 -c 'import subprocess, sys; subprocess.run([sys.executable, str(Path(\"scripts/aps.py\")), \"approve\", \"X\"])'",
+            'git -c "core.hooksPath=/tmp/a b" commit -m x', "GIT_EDITOR='npm publish' git commit", "git grep -O'npm publish' x", "git rebase -x 'npm publish' main",
+            "alias x='npm publish'; x", "find . -name x -exec sh -c 'npm publish' \\;", "parallel ::: 'npm publish'", "trap 'npm publish' EXIT",
+            "echo 'npm publish' > .husky/pre-commit; git commit -m x", "cat > .husky/pre-commit <<'EOF'\nnpm publish\nEOF\ngit commit -m x", "echo 'npm publish' >> ~/.bashrc",
+            "echo 'npm publish' | tee githooks/pre-commit; git commit -m x", "echo 'npm publish' | sudo tee /etc/cron.d/x"])
+
+    def test_a_table_next_to_aps_is_read_quickly(self):
+        start = time.time()
+        for text in ("aps.py " + "+----" * 5000, "aps.py " + "--root $a " * 5000, "aps.py " + "- " * 20000):
+            decide_bash(self.proj, f"python3 - <<'X'\n# {text}\nX")
+            decide_bash(self.proj, f"cat <<'X'\n{text}\nX")
+        self.assertLess(time.time() - start, 8)
+
     def test_searching_for_the_name_of_a_secret(self):
         self.check(None, ["grep .env .gitignore", "grep -n '.env' .gitignore", "grep -rn .env docs", "rg .env README.md", "git grep .env -- docs"])
         self.check("deny", ["grep TOKEN .env", "grep .env .env", "grep -e TOKEN .env", "grep '' .env", "grep -f .env x", "rg --files .env", "grep -A 3 TOKEN .env", "git grep TOKEN -- .env",
