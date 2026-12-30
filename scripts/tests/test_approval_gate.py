@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import approval_gate  # noqa: E402
+import repeat_gate  # noqa: E402
 from approval_gate import evaluate  # noqa: E402
 from apslib.project import CORE_PROTECTED, Project  # noqa: E402
 from helpers import REPO, TempProject  # noqa: E402
@@ -543,7 +544,6 @@ class WorkflowTest(unittest.TestCase):
             self.assertTrue(m, name)
             groups.append(m.group(1))
             self.assertEqual(m.group(2), "false" if name == "approval-gate" else "true", name)
-            # Una review omite estos jobs, y GitHub da por bueno uno omitido: no puede cancelar el que está en marcha.
             self.assertEqual("github.event_name" in m.group(1), name != "approval-gate", name)
         self.assertEqual(len(set(groups)), 4, "dos jobs del mismo grupo se cancelarían entre sí")
 
@@ -590,7 +590,78 @@ class WorkflowTest(unittest.TestCase):
 
     def test_changing_the_target_branch_runs_the_checks_again(self):
         text = (REPO / ".github/workflows/governance.yml").read_text(encoding="utf-8")
-        self.assertRegex(text, r"\n    types: \[[^\]]*\bedited\b[^\]]*\]\n  pull_request_review:")
+        self.assertRegex(text, r"\n    types: \[[^\]]*\bedited\b[^\]]*\]\n\npermissions:")
+
+    def test_a_review_repeats_the_gate_instead_of_publishing_another(self):
+        """GitHub guarda aparte los checks de cada evento: el rojo de `pull_request` bloquearía aunque el de la revisión fuera verde."""
+        governance, review_yml = ((REPO / f".github/workflows/{name}.yml").read_text(encoding="utf-8") for name in ("governance", "review"))
+        self.assertNotIn("pull_request_review:", governance)
+        self.assertIn("  pull_request_review:\n    types: [submitted, dismissed]\n", review_yml)
+        self.assertNotRegex(review_yml, r"(?m)^  (approval-gate|validate|secrets|dependency-review|product):")
+        self.assertIn("ref: ${{ github.event.repository.default_branch }}", review_yml)
+        self.assertEqual(review_yml.count(": write"), 1)
+        self.assertNotIn("actions: write", governance)
+
+
+class RepeatGateTest(unittest.TestCase):
+    """scripts/ci/repeat_gate.py, con la API sustituida."""
+
+    def setUp(self):
+        folder = tempfile.mkdtemp(prefix="aps-review-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        event = Path(folder) / "event.json"
+        event.write_text(json.dumps({"pull_request": {"number": 7, "head": {"sha": HEAD}}}), encoding="utf-8")
+        self.env = {"GITHUB_EVENT_PATH": str(event), "GITHUB_REPOSITORY": "ana/app", "GITHUB_TOKEN": "t"}
+        self.repeated = []
+
+    @staticmethod
+    def a_run(number, status="completed", prs=(7,), path=".github/workflows/governance.yml"):
+        return {"id": number * 10, "run_number": number, "status": status, "path": path, "pull_requests": [{"number": n} for n in prs]}
+
+    def repeat(self, *answers, can_repeat=True, jobs=("validate", "approval-gate")):
+        """`answers`: las ejecuciones que devuelve GitHub cada vez que se le pregunta; la última se repite."""
+        answers, clock = list(answers), [0]
+
+        def api(path, token, method="GET"):
+            if "/actions/runs?" in path:
+                self.assertIn(f"head_sha={HEAD}", path)
+                return {"workflow_runs": answers.pop(0) if len(answers) > 1 else answers[0]}
+            run_id = int(re.search(r"/runs/(\d+)/jobs", path)[1])
+            return {"jobs": [{"id": run_id * 100 + i, "name": name} for i, name in enumerate(jobs)]}
+
+        def post(path, token, method, body=None):
+            self.repeated.append((method, path))
+            return can_repeat
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), mock.patch.multiple(repeat_gate, _api=api, _api_ok=post), contextlib.redirect_stdout(out), \
+                mock.patch.object(repeat_gate, "time", mock.Mock(monotonic=lambda: clock[0], sleep=sleep)):
+            return repeat_gate.main(), out.getvalue()
+
+    def test_repeats_the_job_of_the_last_run(self):
+        code, _ = self.repeat([self.a_run(1), self.a_run(3), self.a_run(2)])
+        self.assertEqual((code, self.repeated), (0, [("POST", "/repos/ana/app/actions/jobs/3001/rerun")]))
+
+    def test_other_workflows_and_other_prs_do_not_count(self):
+        self.repeat([self.a_run(1), self.a_run(8, path=".github/workflows/product.yml"), self.a_run(9, prs=(99,))])
+        self.assertEqual(self.repeated, [("POST", "/repos/ana/app/actions/jobs/1001/rerun")])
+
+    def test_waits_for_a_run_that_has_not_finished(self):
+        code, _ = self.repeat([], [self.a_run(1, "in_progress")], [self.a_run(1, "queued")], [self.a_run(1)])
+        self.assertEqual((code, len(self.repeated)), (0, 1))
+
+    def test_says_what_to_do_if_it_cannot(self):
+        for case in (dict(can_repeat=False), dict(jobs=("validate",))):
+            code, out = self.repeat([self.a_run(1, prs=())], **case)
+            self.assertEqual(code, 1)
+            self.assertIn("Re-run job", out)
+        for never in ([], [self.a_run(1, "in_progress")]):
+            code, out = self.repeat(never)
+            self.assertEqual(code, 1)
+            self.assertIn("Re-run job", out)
 
 
 class ApiTest(unittest.TestCase):

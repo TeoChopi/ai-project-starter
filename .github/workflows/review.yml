@@ -1,0 +1,38 @@
+# Modo equipo: cuando alguien aprueba la PR, pide cambios o se descarta su revisión, repite `approval-gate`.
+#
+# No publica otro `approval-gate` desde aquí: GitHub guarda por separado los checks de cada evento, así que el rojo que
+# dejó la PR al abrirse seguiría bloqueando la fusión aunque este saliera en verde.
+name: review
+
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+
+jobs:
+  repetir-approval-gate:
+    if: github.event.review.state != 'commented' # un comentario no cambia lo que se decidió
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      actions: write # solo para repetir ese job
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }} # código de confianza, no el de la PR
+          persist-credentials: false
+      - name: Repetir approval-gate con la revisión nueva
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -f scripts/ci/repeat_gate.py ]; then
+            echo "::error::La rama principal aún no tiene este script (es la PR que lo añade). Repite approval-gate a mano: Checks → governance → approval-gate → Re-run job."
+            exit 1
+          fi
+          python3 scripts/ci/repeat_gate.py
