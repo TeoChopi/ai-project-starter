@@ -6,7 +6,6 @@ crea la etiqueta de aprobación y el ruleset de la rama principal.
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess

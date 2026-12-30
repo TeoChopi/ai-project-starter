@@ -338,23 +338,30 @@ def commands(text: str, known: Optional[Dict[str, List[str]]] = None, depth: int
                 here, settled = outer.pop(), ()
             cmd = Command([])
     _replace_variables(found, known)
+    inside += _run_later(found, pipes)
+    if depth < 8:
+        found += [c for part, where in inside for c in commands(part, known, depth + 1, where)]
+    return found
+
+
+def _run_later(found: List[Command], pipes: List[Tuple[Command, Command]]) -> List[Tuple[str, Dirs]]:
+    """Los textos que estos comandos ejecutan: por una tubería, un script que se acaba de escribir, eval o trap."""
     for source, reader in pipes:
         reader.reads += source.words[1:] if source.prog == "cat" else []
         if not reader.stdin:
             reader.stdin = " ".join(source.words[1:]) if source.prog in {"echo", "printf"} else source.stdin if source.prog in {"cat", "tee"} else ""
+    later: List[Tuple[str, Dirs]] = []
     written: Dict[str, str] = {}
     for c in found:
         if c.prog == "xargs":
             c.words += c.stdin.split()[:200]
         script, c.code = _run_by(c, written)
         written.update({path: c.stdin for path in [*c.writes, *(c.words[1:] if c.prog == "tee" else [])] if c.stdin})
-        later = " ".join(c.words[1:]) if c.prog == "eval" else c.words[1] if c.prog == "trap" and len(c.words) > 1 else ""
+        quoted = " ".join(c.words[1:]) if c.prog == "eval" else c.words[1] if c.prog == "trap" and len(c.words) > 1 else ""
         # Los textos con espacios de un script que lanza comandos: os.system("rm x"), subprocess.run("…", shell=True)
         launched = [t for t in texts_in(c.code) if " " in t] if _SCRIPT_LAUNCHES.search(c.code) else []
-        inside += [(part, c.dirs) for part in (script, later, *launched) if part]
-    if depth < 8:
-        found += [c for part, where in inside for c in commands(part, known, depth + 1, where)]
-    return found
+        later += [(part, c.dirs) for part in (script, quoted, *launched) if part]
+    return later
 
 
 def _replace_variables(found: List[Command], known: Dict[str, List[str]]) -> None:

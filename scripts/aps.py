@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from apslib import __version__, gate as gate_mod, gitutil, reports, rules  # noqa: E402
-from apslib.project import EPICS_FILE, ConfigError, Project, parse_front_matter, read_requirements, task_index  # noqa: E402
+from apslib.project import EPICS_FILE, ConfigError, Project, read_requirements, task_index  # noqa: E402
 from apslib.schema import HAVE_JSONSCHEMA  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]

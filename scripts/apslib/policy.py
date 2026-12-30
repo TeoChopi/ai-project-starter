@@ -683,8 +683,3 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None, cwd:
     why += [reason for rx, reason in ASK_PATTERNS if any(rx.search(text) for text in texts) and not (ask and reason == DEPENDENCY_GATE)]
     why += [ask.reason] if ask else []
     return Decision("ask", " ".join(dict.fromkeys(why))) if why else None
-
-
-def project_from_hook_input(payload: dict) -> Project:
-    root = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd()
-    return Project.load(Project.find_root(Path(root)))

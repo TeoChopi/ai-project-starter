@@ -217,6 +217,126 @@ def _case_clash(path: str, before: Dict[str, Set[str]], after: Dict[str, Set[str
     return None
 
 
+def _path_findings(project: Project, change: gitutil.Change, clash: Optional[str]) -> List[Finding]:
+    """Lo que se sabe solo con la ruta, sin leer el contenido."""
+    code, path, old_path, mode = change
+    findings: List[Finding] = []
+    if clash:
+        findings.append(Finding("human_gate", "name", path, f"solo se diferencia de {clash} en las mayúsculas: en macOS y Windows es el mismo nombre"))
+    elif code in "ARC" and project.is_lost_by_case(path):
+        findings.append(Finding("human_gate", "name", path, "con estas mayúsculas, en Linux el sistema no lo encuentra y sus reglas dejan de aplicarse"))
+
+    if "\\" in path and code != "D":
+        findings.append(Finding("human_gate", "name", path, "barra invertida en el nombre: en Windows sería una carpeta y en Linux o macOS no"))
+    # Un submódulo trae un repositorio entero, con sus instrucciones y su código: avisa esté donde esté.
+    if mode in gitutil.LINK_MODES and (mode == gitutil.SUBMODULE or project.is_read_by_system(path) or project.is_governed(path)
+                                       or project.is_test_path(path) or project.is_protected(path)):
+        findings.append(Finding("human_gate", "link", path, f"{gitutil.LINK_MODES[mode]}: la puerta no vigila lo que hay detrás"))
+
+    if project.is_protected(path) or (old_path and project.is_protected(old_path)):
+        findings.append(Finding("human_gate", "protected", path, "cambio en ruta protegida (guardarraíles del sistema)"))
+
+    if project.is_dependency_file(path) and code != "D":
+        findings.append(Finding("human_gate", "dependencies", path, "cambia un fichero que declara librerías: si hay alguna nueva, comprueba que existe y es de fiar"))
+
+    if match_any(path, project.cfg("design_files") or []) or (old_path and match_any(old_path, project.cfg("design_files") or [])):
+        findings.append(Finding("human_gate", "design", path, "cambio en un diseño (.pen): revisa que coincide con lo aprobado"))
+
+    if project.is_secret(path) and code != "D":
+        findings.append(Finding("invalid", "secret", path, "fichero de secretos añadido al repositorio"))
+    return findings
+
+
+def _test_findings(project: Project, old_ref: str, new_ref: str, code: str, path: str, prev_path: str) -> List[Finding]:
+    root, findings = project.root, []
+    if project.is_test_path(prev_path) and code == "D":
+        findings.append(Finding("human_gate", "tests", prev_path, "test eliminado"))
+    elif project.is_test_path(prev_path) and not project.is_test_path(path):
+        findings.append(Finding("human_gate", "tests", prev_path, f"deja de estar en una ruta de test (ahora en {path})"))
+    elif project.is_test_path(prev_path) and _may_stop_running(project, prev_path, path):
+        findings.append(Finding("human_gate", "tests", prev_path, f"con su nuevo nombre puede dejar de ejecutarse (ahora {path})"))
+    if project.is_test_path(path) and code != "D":
+        added = gitutil.added_lines(root, old_ref, path, new_ref)
+        markers = [m for m in project.cfg("skip_markers") if any(m in line for line in added)]
+        if markers:
+            findings.append(Finding("human_gate", "tests", path, f"añade marcadores de test desactivado: {markers}"))
+    return findings
+
+
+def _status_findings(project: Project, old_ref: str, new_ref: str, path: str, prev_path: str, old: Optional[dict]) -> List[Finding]:
+    """Cada cambio de estado de una tarea, commit a commit."""
+    findings: List[Finding] = []
+    # Una PR suele llevar varios pasos (ready → in_progress → … → done): se valida
+    # cada cambio de estado commit a commit, no solo el principio y el final.
+    history = status_history(project.root, old_ref, new_ref, path, prev_path, old)
+    if old is None and history and history[0] not in DRAFT_STATUSES:
+        if history[0] in HUMAN_GATED_TARGETS | {"blocked"}:
+            findings.append(Finding("human_gate", "status", path, f"tarea nueva creada directamente en '{history[0]}'"))
+        else:
+            findings.append(Finding("invalid", "status", path, f"una tarea nueva debe empezar en backlog o needs_definition, no en '{history[0]}'"))
+    for i, (os_, ns) in enumerate(zip(history, history[1:]), start=1):
+        skipped = skipped_approval(old, history[:i], ns)
+        if skipped:
+            findings.append(Finding("invalid", "status", path, f"transición no permitida {os_} → {ns}: {skipped}"))
+        elif not is_allowed(os_, ns):
+            findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}, con un estado intermedio sin registrar"))
+        elif ns in HUMAN_GATED_TARGETS or os_ == "done":
+            findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
+        elif os_ in DRAFT_STATUSES and ns == "blocked" and ready_approval(old or {}):
+            findings.append(Finding("human_gate", "status", path, f"{os_} → {ns} en una tarea ya aprobada: desde ahí puede seguir sin otra aprobación"))
+    return findings
+
+
+def _task_findings(project: Project, old_ref: str, new_ref: str, path: str, old: Optional[dict], new: dict) -> List[Finding]:
+    """Lo que cambia en una tarea además de su estado: aprobaciones, evidencia y alcance."""
+    root, findings = project.root, []
+    if _tests_are_not_the_approved_ones(root, old_ref, new_ref, old or {}, new):
+        findings.append(Finding("human_gate", "locked_tests", path, f"los tests de locked_paths no son los que había al aprobar {new.get('id')}"))
+    if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
+        findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones" + _not_an_approver(project, old or {}, new)))
+    signed = sorted({str(e.get("by")) for e in new_human_evidence(old or {}, new, project.cfg("approval"))})
+    if signed:
+        findings.append(Finding("human_gate", "evidence", path, f"evidencia nueva firmada por {', '.join(signed)}: comprueba que la ha escrito esa persona"))
+    if new.get("status") == "done":
+        if (old or {}).get("status") != "done" and "evidence_sha256" not in (done_approval(new) or {"evidence_sha256": ""}):  # sin cierre, ya es un error
+            findings.append(Finding("human_gate", "evidence", path, "se cierra sin la huella de su evidencia: no se ha hecho con `aps.py approve` de esta versión, y `aps validate` solo avisa de lo que falte"))
+        elif (old or {}).get("status") == "done" and (old.get("evidence") or []) != (new.get("evidence") or []):
+            findings.append(Finding("human_gate", "evidence", path, "cambia la evidencia de una tarea terminada"))
+    if old and is_approved(old):
+        changed = changed_fields(old, new)
+        if changed:
+            findings.append(Finding("human_gate", "scope", path, f"cambia el alcance aprobado {changed} (estaba en '{old['status']}')"))
+    return findings
+
+
+def _doc_findings(project: Project, old_ref: str, new_ref: str, code: str, path: str, prev_path: str) -> List[Finding]:
+    root, findings = project.root, []
+    old_doc = gitutil.show(root, old_ref, prev_path) if code != "A" and project.is_governed_doc(prev_path) else None
+    new_doc = gitutil.show(root, new_ref, path) if code != "D" and project.is_governed_doc(path) else None
+    old_f = parse_front_matter(old_doc or "") or {}
+    new_f = parse_front_matter(new_doc or "") or {}
+    if old_f.get("status") == "approved":
+        new_status = new_f.get("status")
+        if new_doc is None:
+            findings.append(Finding("human_gate", "doc_approval", prev_path, "documento aprobado eliminado o movido fuera de la documentación"))
+        elif new_status == "approved" and new_doc != old_doc:
+            findings.append(Finding("human_gate", "doc_approval", path, "cambia el contenido de un documento aprobado: comprueba que apruebas lo que dice ahora"))
+        elif not new_status:
+            findings.append(Finding("human_gate", "doc_approval", path, "documento aprobado que pierde su estado (cabecera sin status)"))
+        elif new_status not in {"approved", *REVIEWABLE_DOC_STATUSES}:
+            findings.append(Finding("human_gate", "doc_approval", path, f"documento aprobado que pasa a '{new_status}'"))
+        elif path != prev_path:
+            findings.append(Finding("human_gate", "doc_approval", path, f"documento aprobado movido desde {prev_path}"))
+    if new_doc is not None:
+        if new_f.get("status") == "approved" and old_f.get("status") != "approved":
+            findings.append(Finding("human_gate", "doc_approval", path, "documento marcado como aprobado"))
+        for key in ("approved_by", "approved_at", "approval_ref"):
+            if old_f.get(key, "") != new_f.get(key, "") and new_f.get(key):
+                findings.append(Finding("human_gate", "doc_approval", path, f"cambia {key}"))
+                break
+    return findings
+
+
 def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[Finding]:
     """Hallazgos entre dos commits o árboles. Con steps, valida también cada cambio de estado, commit a commit."""
     root = project.root
@@ -226,46 +346,12 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
     changes = gitutil.changed_files(root, old_ref, new_ref)
     added = any(c.code in "ARC" for c in changes)
     before, after = (_prefixes(gitutil.tree(root, ref)) if added else {} for ref in (old_ref, new_ref))
-    for code, path, old_path, mode in changes:
+    for change in changes:
+        code, path, old_path, _ = change
         prev_path = old_path or path
-
         clash = _case_clash(path, before, after) if code in "ARC" else None
-        if clash:
-            findings.append(Finding("human_gate", "name", path, f"solo se diferencia de {clash} en las mayúsculas: en macOS y Windows es el mismo nombre"))
-        elif code in "ARC" and project.is_lost_by_case(path):
-            findings.append(Finding("human_gate", "name", path, "con estas mayúsculas, en Linux el sistema no lo encuentra y sus reglas dejan de aplicarse"))
-
-        if "\\" in path and code != "D":
-            findings.append(Finding("human_gate", "name", path, "barra invertida en el nombre: en Windows sería una carpeta y en Linux o macOS no"))
-        # Un submódulo trae un repositorio entero, con sus instrucciones y su código: avisa esté donde esté.
-        if mode in gitutil.LINK_MODES and (mode == gitutil.SUBMODULE or project.is_read_by_system(path) or project.is_governed(path)
-                                           or project.is_test_path(path) or project.is_protected(path)):
-            findings.append(Finding("human_gate", "link", path, f"{gitutil.LINK_MODES[mode]}: la puerta no vigila lo que hay detrás"))
-
-        if project.is_protected(path) or (old_path and project.is_protected(old_path)):
-            findings.append(Finding("human_gate", "protected", path, "cambio en ruta protegida (guardarraíles del sistema)"))
-
-        if project.is_dependency_file(path) and code != "D":
-            findings.append(Finding("human_gate", "dependencies", path, "cambia un fichero que declara librerías: si hay alguna nueva, comprueba que existe y es de fiar"))
-
-        if match_any(path, project.cfg("design_files") or []) or (old_path and match_any(old_path, project.cfg("design_files") or [])):
-            findings.append(Finding("human_gate", "design", path, "cambio en un diseño (.pen): revisa que coincide con lo aprobado"))
-
-        if project.is_secret(path) and code != "D":
-            findings.append(Finding("invalid", "secret", path, "fichero de secretos añadido al repositorio"))
-
-        if project.is_test_path(prev_path) and code == "D":
-            findings.append(Finding("human_gate", "tests", prev_path, "test eliminado"))
-        elif project.is_test_path(prev_path) and not project.is_test_path(path):
-            findings.append(Finding("human_gate", "tests", prev_path, f"deja de estar en una ruta de test (ahora en {path})"))
-        elif project.is_test_path(prev_path) and _may_stop_running(project, prev_path, path):
-            findings.append(Finding("human_gate", "tests", prev_path, f"con su nuevo nombre puede dejar de ejecutarse (ahora {path})"))
-        if project.is_test_path(path) and code != "D":
-            added = gitutil.added_lines(root, old_ref, path, new_ref)
-            markers = [m for m in project.cfg("skip_markers") if any(m in line for line in added)]
-            if markers:
-                findings.append(Finding("human_gate", "tests", path, f"añade marcadores de test desactivado: {markers}"))
-
+        findings.extend(_path_findings(project, change, clash))
+        findings.extend(_test_findings(project, old_ref, new_ref, code, path, prev_path))
         locked_test = _locked_test_finding(locks, code, path, prev_path)
         if locked_test:
             findings.append(locked_test)
@@ -276,68 +362,15 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
             if new is None:
                 findings.append(Finding("invalid", "status", path, "JSON de tarea inválido"))
                 continue
-            # Una PR suele llevar varios pasos (ready → in_progress → … → done): se valida
-            # cada cambio de estado commit a commit, no solo el principio y el final.
-            history = status_history(root, old_ref, new_ref, path, prev_path, old) if steps else []
-            if old is None and history and history[0] not in DRAFT_STATUSES:
-                if history[0] in HUMAN_GATED_TARGETS | {"blocked"}:
-                    findings.append(Finding("human_gate", "status", path, f"tarea nueva creada directamente en '{history[0]}'"))
-                else:
-                    findings.append(Finding("invalid", "status", path, f"una tarea nueva debe empezar en backlog o needs_definition, no en '{history[0]}'"))
-            for i, (os_, ns) in enumerate(zip(history, history[1:]), start=1):
-                skipped = skipped_approval(old, history[:i], ns)
-                if skipped:
-                    findings.append(Finding("invalid", "status", path, f"transición no permitida {os_} → {ns}: {skipped}"))
-                elif not is_allowed(os_, ns):
-                    findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}, con un estado intermedio sin registrar"))
-                elif ns in HUMAN_GATED_TARGETS or os_ == "done":
-                    findings.append(Finding("human_gate", "status", path, f"{os_} → {ns}"))
-                elif os_ in DRAFT_STATUSES and ns == "blocked" and ready_approval(old or {}):
-                    findings.append(Finding("human_gate", "status", path, f"{os_} → {ns} en una tarea ya aprobada: desde ahí puede seguir sin otra aprobación"))
-            if old and not steps:
+            if steps:
+                findings.extend(_status_findings(project, old_ref, new_ref, path, prev_path, old))
+            elif old:
                 findings.extend(_merged_status_finding(path, old, new))
-            if _tests_are_not_the_approved_ones(root, old_ref, new_ref, old or {}, new):
-                findings.append(Finding("human_gate", "locked_tests", path, f"los tests de locked_paths no son los que había al aprobar {new.get('id')}"))
-            if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
-                findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones" + _not_an_approver(project, old or {}, new)))
-            signed = sorted({str(e.get("by")) for e in new_human_evidence(old or {}, new, project.cfg("approval"))})
-            if signed:
-                findings.append(Finding("human_gate", "evidence", path, f"evidencia nueva firmada por {', '.join(signed)}: comprueba que la ha escrito esa persona"))
-            if new.get("status") == "done":
-                if (old or {}).get("status") != "done" and "evidence_sha256" not in (done_approval(new) or {"evidence_sha256": ""}):  # sin cierre, ya es un error
-                    findings.append(Finding("human_gate", "evidence", path, "se cierra sin la huella de su evidencia: no se ha hecho con `aps.py approve` de esta versión, y `aps validate` solo avisa de lo que falte"))
-                elif (old or {}).get("status") == "done" and (old.get("evidence") or []) != (new.get("evidence") or []):
-                    findings.append(Finding("human_gate", "evidence", path, "cambia la evidencia de una tarea terminada"))
-            if old and is_approved(old):
-                changed = changed_fields(old, new)
-                if changed:
-                    findings.append(Finding("human_gate", "scope", path, f"cambia el alcance aprobado {changed} (estaba en '{old['status']}')"))
+            findings.extend(_task_findings(project, old_ref, new_ref, path, old, new))
         elif project.is_task_path(prev_path):
             findings.append(Finding("human_gate", "status", prev_path, "tarea eliminada o movida fuera de las carpetas de tareas"))
 
-        old_doc = gitutil.show(root, old_ref, prev_path) if code != "A" and project.is_governed_doc(prev_path) else None
-        new_doc = gitutil.show(root, new_ref, path) if code != "D" and project.is_governed_doc(path) else None
-        old_f = parse_front_matter(old_doc or "") or {}
-        new_f = parse_front_matter(new_doc or "") or {}
-        if old_f.get("status") == "approved":
-            new_status = new_f.get("status")
-            if new_doc is None:
-                findings.append(Finding("human_gate", "doc_approval", prev_path, "documento aprobado eliminado o movido fuera de la documentación"))
-            elif new_status == "approved" and new_doc != old_doc:
-                findings.append(Finding("human_gate", "doc_approval", path, "cambia el contenido de un documento aprobado: comprueba que apruebas lo que dice ahora"))
-            elif not new_status:
-                findings.append(Finding("human_gate", "doc_approval", path, "documento aprobado que pierde su estado (cabecera sin status)"))
-            elif new_status not in {"approved", *REVIEWABLE_DOC_STATUSES}:
-                findings.append(Finding("human_gate", "doc_approval", path, f"documento aprobado que pasa a '{new_status}'"))
-            elif path != prev_path:
-                findings.append(Finding("human_gate", "doc_approval", path, f"documento aprobado movido desde {prev_path}"))
-        if new_doc is not None:
-            if new_f.get("status") == "approved" and old_f.get("status") != "approved":
-                findings.append(Finding("human_gate", "doc_approval", path, "documento marcado como aprobado"))
-            for key in ("approved_by", "approved_at", "approval_ref"):
-                if old_f.get(key, "") != new_f.get(key, "") and new_f.get(key):
-                    findings.append(Finding("human_gate", "doc_approval", path, f"cambia {key}"))
-                    break
+        findings.extend(_doc_findings(project, old_ref, new_ref, code, path, prev_path))
         findings.extend(_product_findings(project, old_ref, new_ref, code, path, prev_path))
     return findings
 
