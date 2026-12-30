@@ -115,3 +115,5 @@ Tu trabajo (documentos, tareas, `PROGRESS.md`, `DECISIONS.md` y este README) no 
 Este proyecto se creó con [AI Project Starter](https://github.com/TeoChopi/ai-project-starter), que solo se puede usar con fines **no comerciales**. Los ficheros de la plantilla siguen bajo [`LICENSE.ai-project-starter`](LICENSE.ai-project-starter): no lo borres. Si vas a vender lo que construyas, pide antes permiso a su autor.
 
 Para tu propio código, elige la licencia que quieras y añádela en un fichero `LICENSE`.
+
+<!-- Prueba de las Actions (30-dic-2026). No fusionar. -->
