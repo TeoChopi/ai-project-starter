@@ -334,6 +334,8 @@ flowchart LR
 
 ⚠️ Empieza con una tarea cada vez. El paralelismo duplica también lo que tienes que revisar.
 
+**Los IDs no se pisan** si cada uno sube su rama pronto: `aps.py next-id`, `new-spec` y `new-task` saltan los números que ya usan las demás ramas. Solo ven las que conoce tu ordenador, así que antes ejecuta `git fetch`. Si aun así dos PR usan el mismo ID, en modo equipo lo detecta `validate`: GitHub exige que la rama esté al día con `main` antes de fusionar. En modo solo no lo exige, y lo verías en `main` después de fusionar la segunda.
+
 ---
 
 ## 4.9 Cerrar la sesión

@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from apslib import __version__, gate as gate_mod, gitutil, reports, rules  # noqa: E402
-from apslib.project import EPICS_FILE, ConfigError, Project, parse_front_matter, task_index  # noqa: E402
+from apslib.project import EPICS_FILE, ConfigError, Project, parse_front_matter, read_requirements, task_index  # noqa: E402
 from apslib.schema import HAVE_JSONSCHEMA  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
@@ -148,25 +148,47 @@ def _next_number(existing, width=3) -> str:
     return str((max(nums) if nums else 0) + 1).zfill(width)
 
 
+def _in_other_branches(proj: Project, kind: str, prefix: str) -> list:
+    """Números que ya usan las ramas que se conocen aquí: otra persona, o tú en otra tarea, puede haber cogido el siguiente."""
+    trees = gitutil.branch_trees(proj.root)
+    paths = dict.fromkeys(path for tree in trees for path in tree)
+    if kind == "SPEC":
+        return [m.group(1) for p in paths if (m := re.match(r"specs/([0-9]{3,})-[^/]*/", p))]
+    if kind == "ADR":
+        return [m.group(1) for p in paths if (m := re.match(r"docs/04-architecture/adr/ADR-([0-9]{4})[^/]*\.md$", p))]
+    if kind in {"FR", "NFR", "BR", "EP"}:
+        is_source = (lambda p: p == EPICS_FILE) if kind == "EP" else (lambda p: proj.is_requirement_source(p, ignore_case=False))
+        sources = {p for p in paths if is_source(p)}
+        texts = gitutil.blobs(proj.root, sorted({tree[p] for tree in trees for p in sources if p in tree}))
+        if kind != "EP":
+            ids = [r.id for text in texts for r in read_requirements(text) if not r.is_placeholder]
+        else:
+            ids = [i for text in texts for i in re.findall(r'"id"\s*:\s*"(EP-[0-9]+)"', text)]  # también si el JSON está a medias
+        return [i.split("-")[1] for i in ids if i.startswith(f"{kind}-")]
+    name = re.compile(rf"(?:^|/){re.escape(prefix)}-([0-9]+)\.json$")
+    return [m.group(1) for p in paths if (m := name.search(p)) and proj.is_task_path(p)]
+
+
 def next_id(proj: Project, kind: str, prefix: str = "TASK") -> str:
     kind = kind.upper()
+    taken = _in_other_branches(proj, kind, prefix)
     if kind in {"FR", "NFR", "BR"}:
         registry, _ = proj.requirements()
         nums = [r.split("-")[1] for r in registry if r.startswith(kind + "-")]
-        return f"{kind}-{_next_number(nums)}"
+        return f"{kind}-{_next_number(nums + taken)}"
     if kind == "SPEC":
         nums = [s.number for s in proj.specs()]
-        return f"SPEC-{_next_number(nums)}"
+        return f"SPEC-{_next_number(nums + taken)}"
     if kind == "EP":
         epics, _ = proj.load_epics()
         nums = [e.get("id", "").split("-")[-1] for e in (epics or {}).get("epics", [])]
-        return f"EP-{_next_number(nums)}"
+        return f"EP-{_next_number(nums + taken)}"
     if kind == "ADR":
         adr_dir = proj.root / "docs" / "04-architecture" / "adr"
         nums = [m.group(1) for p in adr_dir.glob("ADR-*.md") if (m := re.match(r"ADR-(\d{4})", p.name))]
-        return f"ADR-{_next_number(nums, 4)}"
+        return f"ADR-{_next_number(nums + taken, 4)}"
     nums = [t.data["id"].rsplit("-", 1)[1] for t in proj.load_tasks() if t.data and str(t.data.get("id", "")).startswith(prefix + "-")]
-    return f"{prefix}-{_next_number(nums)}"
+    return f"{prefix}-{_next_number(nums + taken)}"
 
 
 def cmd_next_id(args) -> int:

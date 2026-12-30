@@ -47,6 +47,7 @@ Lo necesita la comprobación `dependency-review`, que avisa si una PR añade lib
      - Modo **solo**: deja **Required approvals** en `0`. Tu aprobación es la etiqueta.
      - Modo **team**: pon **Required approvals** en `1` o más, y marca **Require review from Code Owners** y **Dismiss stale pull request approvals when new commits are pushed**.
    - **Require status checks to pass**. Pulsa **Add checks** y añade, uno a uno: `validate`, `secrets`, `approval-gate`, `dependency-review` y `product`. Si alguno no aparece al escribirlo, es que todavía no se ha ejecutado nunca: vuelve cuando haya pasado una PR.
+     - Modo **team**: marca también **Require branches to be up to date before merging**. Así, dos PR que usen el mismo ID no se fusionan sin que `validate` lo detecte.
 7. Deja sin marcar el resto de opciones.
 8. Pulsa **Create** (o **Save changes**).
 

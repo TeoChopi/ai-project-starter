@@ -58,6 +58,18 @@ class GithubTest(unittest.TestCase):
             self.assertTrue(all(c.level == "ok" for c in checks), [c.text for c in checks])
         self.assertEqual(github.evaluate_branch_rules([], "solo")[0].level, "fail")
 
+    def test_only_a_team_needs_the_branch_up_to_date(self):
+        """Dos PR a la vez pueden usar el mismo ID: con la rama al día, `validate` lo ve antes de fusionar la segunda."""
+        def strict(payload):
+            return [r["parameters"]["strict_required_status_checks_policy"] for r in payload["rules"] if r["type"] == "required_status_checks"]
+
+        self.assertEqual(strict(github.ruleset_payload("team")), [True])
+        self.assertEqual(strict(github.ruleset_payload("solo")), [False])
+        old = github.ruleset_payload("solo")["rules"]
+        found = [c for c in github.evaluate_branch_rules(old, "team") if "al día" in c.text]
+        self.assertEqual([c.level for c in found], ["warn"])
+        self.assertEqual([c for c in github.evaluate_branch_rules(old, "solo") if "al día" in c.text], [])
+
     def test_rebase_merge_is_not_what_the_gate_analyses(self):
         def warnings(*methods):
             rules = github.ruleset_payload("solo")["rules"]
