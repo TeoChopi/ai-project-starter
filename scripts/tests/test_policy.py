@@ -869,7 +869,10 @@ class ShellGapsTest(unittest.TestCase):
                           "python3 -c \"open('/tmp/copia.md', 'w').write(open('docs/02-product/prd.md').read())\""])
         self.check("deny", [read % "json.dump(t, open('docs/06-delivery/tasks/TASK-001.json', 'w'))", read % "p = 'docs/06-delivery/tasks/TASK-001.json'\nopen(p, 'w').write('x')",
                             read % "from pathlib import Path\nPath('/tmp/x').write_text('x')\nPath('AGENTS.md').write_text('x')"])
-        self.check(None, ["python3 - <<'EOF'\nimport json\nd = json.load(open('package.json'))\nd['scripts']['test'] = 'vitest'\njson.dump(d, open('package.json', 'w'))\nEOF"])
+        # d['scripts']['test'] no es la carpeta scripts/. package.json, además, pasa por la puerta de dependencias.
+        change = "python3 - <<'EOF'\nimport json\nd = json.load(open('%s'))\nd['scripts']['test'] = 'vitest'\njson.dump(d, open('%s', 'w'))\nEOF"
+        self.check(None, [change % ("datos.json", "datos.json")])
+        self.check("ask", [change % ("package.json", "package.json")])
 
     def test_a_script_written_and_run_in_the_same_command(self):
         self.check("deny", ["cat > /tmp/l.py <<'EOF'\nd = open('.env').read()\nprint(d)\nEOF\npython3 /tmp/l.py", "tee /tmp/l.sh <<'EOF'\nrm AGENTS.md\nEOF\nsh /tmp/l.sh"])

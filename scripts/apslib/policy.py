@@ -34,6 +34,7 @@ from .scope import DRAFT_STATUSES, changed_fields, changed_since_approval, is_ap
 from .transitions import commit_first
 
 MAINTENANCE_ENV = "APS_MAINTENANCE"
+DEPENDENCY_GATE = "Puerta de dependencias: antes de añadir un paquete verifica que existe, su antigüedad, mantenedores, descargas y licencia (los agentes inventan nombres de paquetes: slopsquatting) y justifícalo en DECISIONS.md."
 HUMAN_HINT = "Es una decisión humana: detente, explica qué necesitas y deja que una persona lo haga."
 
 
@@ -188,7 +189,13 @@ def decide_file_edit(project: Project, tool_name: str, tool_input: dict, env: Op
         new_count = sum(new_text.count(m) for m in markers)
         if new_count > old_count:
             return Decision("deny", f"El cambio en {rel} desactiva tests ({', '.join(m for m in markers if m in new_text)}). Desactivar tests requiere aprobación humana; marca la tarea blocked y explica el motivo.")
-    return None
+    return _ask_dependency(project, [rel])
+
+
+def _ask_dependency(project: Project, rels: List[str]) -> Optional[Decision]:
+    # Con una variable sin resolver no se sabe si es del proyecto: casi siempre es una carpeta temporal.
+    manifest = next((rel for rel in rels if project.is_dependency_file(rel) and not re.search(r"[$`]", rel)), None)
+    return Decision("ask", f"{manifest} declara las librerías del proyecto. {DEPENDENCY_GATE}") if manifest else None
 
 
 def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_text: Optional[str]) -> Optional[Decision]:
@@ -364,8 +371,8 @@ ASK_PATTERNS = [
     (re.compile(r"\bgit\s+(branch\b[^;&|\n]*\s(-[a-zA-Z]*[Df][a-zA-Z]*|--force)(\s|$)|(switch|checkout)\b[^;&|\n]*\s(--discard-changes|--force|-f)(\s|$)|worktree\s+remove\b[^;&|\n]*\s(--force|-f+)(\s|$))"), "Operación de git destructiva: confirma que no pierdes trabajo."),
     (re.compile(r"\bgh\s+api\b[^;&|\n]*(-X|--method)\s*(POST|PUT|PATCH|DELETE)\b"), "Llamada de escritura a la API de GitHub."),
     (re.compile(r"\bgit\s+push\b"), "Publicar commits en el remoto: confirma la rama de destino."),
-    (re.compile(r"\b(npm|pnpm|yarn|bun)\s+(install|i|add)\s+(?!-)[^;&|\n]+|\bpip3?\s+install\s+(?!-r\b|-e\s+\.)[^;&|\n]+|\buv\s+(add|pip\s+install)\b|\bpoetry\s+add\b|\bcargo\s+add\b|\bgo\s+get\b|\bgem\s+install\b|\bbrew\s+install\b|\bbundle\s+add\b|\bswift\s+package\s+add-dependency\b"),
-     "Puerta de dependencias: antes de añadir un paquete verifica que existe, su antigüedad, mantenedores, descargas y licencia (los agentes inventan nombres de paquetes: slopsquatting) y justifícalo en DECISIONS.md."),
+    (re.compile(r"\b(npm|pnpm|yarn|bun)(\s+(workspace\s+\S+|(-F|-C|--filter|--dir|--cwd|--prefix)\s+[^\s-]\S*|-\S+))*\s+(install|i|add)(\s+(-[DEOPSdg]+|--(save|dev|global|exact|optional|peer|prod)[\w-]*))*\s+(?![-\s<>]|\d>)[^;&|\n]+|\b(npm|pnpm)\s+pkg\s+set\b[^;&|\n]*dependencies|\bpip3?\s+install\s+(?!-r\b|-e\s+\.)[^;&|\n]+|\buv\s+(add|pip\s+install)\b|\bpoetry\s+add\b|\bcargo\s+add\b|\bgo\s+(get\b|mod\s+edit\b[^;&|\n]*-(require|replace)\b)|\b(flutter|dart)\s+pub\s+add\b|\bcomposer\s+require\b|\bpipenv\s+install\s+(?!-)[^;&|\n]+|\bpdm\s+add\b|\bgem\s+install\b|\bbrew\s+install\b|\bbundle\s+add\b|\bswift\s+package\s+add-dependency\b"),
+     DEPENDENCY_GATE),
 ]
 
 
@@ -482,7 +489,7 @@ class _Files:
 
     def __init__(self, project: Project, locks: List[Tuple[str, str]]) -> None:
         self.root = project.root
-        self.patterns = [*project.protected_globs(), *project.governed_globs(), *project.cfg("test_globs"), *(pattern for _, pattern in locks)]
+        self.patterns = [*project.protected_globs(), *project.governed_globs(), *project.cfg("test_globs"), *project.dependency_globs(), *(pattern for _, pattern in locks)]
         self.found: Optional[List[str]] = None
 
     def under(self, rel: str) -> List[str]:
@@ -496,6 +503,7 @@ class _Files:
 
 
 def _decide_target(project: Project, target: shell.Target, bases: List[Path], locks: List[Tuple[str, str]], files: _Files, maint: bool) -> Optional[Decision]:
+    """Puede ser «ask»: quien llama sigue mirando los demás destinos, por si alguno está prohibido."""
     if target.path.startswith(("-", "/dev/")) or (target.sources and target.path.startswith(("$", "`"))):
         return None  # no se sabe adónde va la copia: casi siempre, a una carpeta temporal
     rels: List[str] = []
@@ -508,15 +516,20 @@ def _decide_target(project: Project, target: shell.Target, bases: List[Path], lo
         decision = _deny_change(project, target, rel, locks, maint) if rel != "." else None
         if decision:
             return decision
+    changed = list(rels)
     for rel in rels if target.deep else []:
         folder = project.root / rel
         if os.path.isdir(folder) and (target.prog == "find" or not os.path.islink(folder)):
             cut = 0 if rel == "." else len(rel) + 1
             for path in files.under(rel):
-                decision = _deny_change(project, target, path, locks, maint, whole=False) if target.only is None or target.only(path[cut:]) else None
+                if target.only is not None and not target.only(path[cut:]):
+                    continue
+                decision = _deny_change(project, target, path, locks, maint, whole=False)
                 if decision:
                     return decision
-    return None
+                changed.append(path)
+    # Borrar un manifiesto no añade ninguna librería. En un script no se distingue qué borra de qué escribe.
+    return _ask_dependency(project, changed) if target.how == "write" or target.prog == "script en línea" else None
 
 
 class _Folders:
@@ -611,10 +624,12 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None, cwd:
     scripts = [cmd for cmd in cmds if shell.SCRIPT_WRITES.search(cmd.code)]
     locks = _locks(project) if targets or scripts else []  # solo se leen las tareas si el comando escribe algo
     files = _Files(project, locks)
+    ask: Optional[Decision] = None
     for target, bases in targets:
         decision = _decide_target(project, target, bases, locks, files, maint)
-        if decision:
+        if decision and decision.decision == "deny":
             return decision
+        ask = ask or decision
 
     # 3) scripts en línea que escriben en ficheros gobernados (python -c, node -e, python3 <<EOF...)
     for cmd in scripts:
@@ -624,15 +639,15 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None, cwd:
             if not whole_folders and os.path.isdir(project.root / path):
                 continue  # d['scripts']['test'] no es la carpeta: en una carpeta no se puede escribir
             decision = _decide_target(project, shell.Target("script en línea", path, how, deep=whole_folders), folders.of(cmd), locks, files, maint)
-            if decision:
+            if decision and decision.decision == "deny":
                 return decision
+            ask = ask or decision
 
-    if any(map(shell.xargs_changes_files, cmds)):
-        return Decision("ask", "`xargs` cambia ficheros que no se ven en el comando: confirma cuáles son.")
-    for rx, why in ASK_PATTERNS:
-        if any(rx.search(text) for text in texts):
-            return Decision("ask", why)
-    return None
+    # Todos los motivos: quien acepta por uno tiene que haber visto los demás.
+    why = ["`xargs` cambia ficheros que no se ven en el comando: confirma cuáles son."] if any(map(shell.xargs_changes_files, cmds)) else []
+    why += [reason for rx, reason in ASK_PATTERNS if any(rx.search(text) for text in texts) and not (ask and reason == DEPENDENCY_GATE)]
+    why += [ask.reason] if ask else []
+    return Decision("ask", " ".join(dict.fromkeys(why))) if why else None
 
 
 def project_from_hook_input(payload: dict) -> Project:
