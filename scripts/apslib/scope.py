@@ -10,7 +10,7 @@ import hashlib
 import json
 from typing import Dict, List, Optional
 
-from .project import AGENT_WRITABLE_FIELDS_WHEN_LOCKED, LOCKED_STATUSES, match_glob
+from .project import AGENT_WRITABLE_FIELDS_WHEN_LOCKED, LOCKED_STATUSES, fold, match_glob
 
 DRAFT_STATUSES = {"backlog", "needs_definition"}  # se está definiendo: para trabajar en ella falta aprobarla
 NOT_SCOPE = AGENT_WRITABLE_FIELDS_WHEN_LOCKED | {"approvals"}
@@ -33,11 +33,37 @@ def scope_sha256(task: dict) -> str:
     return hashlib.sha256(_canonical(fields).encode("utf-8", "surrogatepass")).hexdigest()
 
 
+def _last_approval(task: dict, gate: str) -> Optional[dict]:
+    approvals = task.get("approvals")
+    entries = [a for a in approvals if isinstance(a, dict) and a.get("gate") == gate] if isinstance(approvals, list) else []
+    return entries[-1] if entries else None
+
+
 def ready_approval(task: dict) -> Optional[dict]:
     """La última aprobación del alcance (`gate: ready`), si la hay."""
-    approvals = task.get("approvals")
-    entries = [a for a in approvals if isinstance(a, dict) and a.get("gate") == "ready"] if isinstance(approvals, list) else []
-    return entries[-1] if entries else None
+    return _last_approval(task, "ready")
+
+
+def done_approval(task: dict) -> Optional[dict]:
+    """El último cierre (`gate: done`), si lo hay."""
+    return _last_approval(task, "done")
+
+
+def evidence_sha256(task: dict) -> str:
+    """Huella de la evidencia con la que se cerró la tarea. No cambies el formato: invalidaría los cierres guardados."""
+    return hashlib.sha256(_canonical(task.get("evidence") or []).encode("utf-8", "surrogatepass")).hexdigest()
+
+
+# Quien trabaja en la tarea: lo que firman es suyo, no de una persona. Son los nombres de .claude/agents/.
+AGENTS = {"architect", "claude", "code-reviewer", "developer", "planner", "product-analyst", "qa", "security-reviewer", "test-author", "ux-designer"}
+
+
+def is_person(name, approval: dict) -> bool:
+    """¿Es alguien que aprueba, o que aprobaba? Sin lista de aprobadores (modo equipo), cualquiera que no sea un agente."""
+    people = [*(approval.get("approvers") or []), *(approval.get("former_approvers") or [])]
+    if not isinstance(name, str) or not name.strip():
+        return False
+    return fold(name) in {fold(p) for p in people} if approval.get("approvers") else fold(name) not in AGENTS
 
 
 def changed_since_approval(task: dict) -> bool:

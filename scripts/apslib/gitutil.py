@@ -35,6 +35,15 @@ def is_repo(root: Path) -> bool:
         return False
 
 
+def github_repos(root: Path) -> List[str]:
+    """owner/repo de cada remoto que está en GitHub, en minúsculas: en un fork, también el original."""
+    try:
+        out = git(root, "remote", "-v", check=False)
+    except FileNotFoundError:
+        return []
+    return sorted({f"{m[1]}/{m[2]}".lower() for m in re.finditer(r"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?(?=\s)", out)})
+
+
 def merge_base(root: Path, base: str, head: str = "HEAD") -> str:
     return git(root, "merge-base", base, head).strip()
 

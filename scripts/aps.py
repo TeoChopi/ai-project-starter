@@ -278,7 +278,7 @@ def cmd_approve(args) -> int:
         by = ap.resolve_approver(proj, args.by)
         today = args.date or datetime.date.today().isoformat()
         pr = args.pr or ap.detect_pr(proj.root)
-        plan = ap.build_plan(proj, args.targets, by, today, pr, args.riesgo)
+        plan = ap.build_plan(proj, args.targets, by, today, pr, args.riesgo, args.comprobado)
     except ap.ApproveError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -372,8 +372,10 @@ def cmd_approvers(args) -> int:
     current = list(approval.get("approvers") or [])
     users = [u.lstrip("@") for u in (args.users or [])]
     owners = proj.root / ".github" / "CODEOWNERS"
+    former = list(approval.get("former_approvers") or [])
     if args.action == "add":
         approval["approvers"] = current + [u for u in users if u not in current]
+        former = [u for u in former if u not in users]
         if owners.exists():
             owners.write_text(_owner_lines(owners.read_text(encoding="utf-8"), add=users), encoding="utf-8")
     elif args.action == "remove":
@@ -382,6 +384,7 @@ def cmd_approvers(args) -> int:
             print("En modo solo tiene que quedar al menos un aprobador.", file=sys.stderr)
             return 1
         approval["approvers"] = remaining
+        former += [u for u in current if u in users and u not in former]  # lo que aprobaron sigue valiendo
         if owners.exists():
             owners.write_text(_owner_lines(owners.read_text(encoding="utf-8"), remove=users), encoding="utf-8")
     elif args.action == "mode":
@@ -391,6 +394,9 @@ def cmd_approvers(args) -> int:
         approval["mode"] = users[0]
         if users[0] == "team":
             approval["min_approvals"] = max(1, args.min or approval.get("min_approvals") or 1)
+    approval.pop("former_approvers", None)
+    if former:
+        approval["former_approvers"] = former
     cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Aprobación: modo {approval.get('mode')} · aprobadores {approval.get('approvers') or 'cualquier persona del equipo'}.")
     print("Siguiente: commit en una rama y PR; la aprueba alguien que ya sea aprobador (la puerta lee la lista de main).")
@@ -544,6 +550,7 @@ def main(argv=None) -> int:
     p.add_argument("--pr", help="URL de la PR (si no, se detecta con gh)")
     p.add_argument("--by", help="tu usuario de GitHub (si no, se deduce)")
     p.add_argument("--riesgo", metavar="CONDICIONES", help="acepta un riesgo en una tarea, con sus condiciones")
+    p.add_argument("--comprobado", metavar="QUÉ", help="al cerrar una tarea, qué has comprobado tú (obligatorio si su riesgo es critical)")
     p.add_argument("--no-commit", action="store_true", help="escribe los cambios sin hacer commit")
     p.add_argument("--date", help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_approve)

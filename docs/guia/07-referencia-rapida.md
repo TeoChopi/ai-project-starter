@@ -126,7 +126,8 @@ Todo se aprueba con `python3 scripts/aps.py approve`, en tu terminal y **en la r
 | Un requisito suelto | `aps.py approve FR-003` | Su fila: Estado → `Aprobado` |
 | Una épica | `aps.py approve EP-001` | `epics.json`: `"status": "approved"` |
 | Una tarea lista | `aps.py approve TASK-001` (en `backlog`, `needs_definition` o `blocked`) | `ready` + `approvals` con `gate: ready` y la huella del alcance (`scope_sha256`) |
-| Una tarea terminada | `aps.py approve TASK-001` (en `human_review`) | `done` + `approvals` con `gate: done` y la PR |
+| Una tarea terminada | `aps.py approve TASK-001` (en `human_review`) | `done` + `approvals` con `gate: done`, la PR y la huella de la evidencia (`evidence_sha256`) |
+| Una tarea terminada de riesgo `critical` | `aps.py approve TASK-001 --comprobado "qué has mirado"` | Lo anterior + una evidencia `manual_check` con tu nombre |
 | Un riesgo aceptado | `aps.py approve TASK-001 --riesgo "condiciones"` | `approvals` con `gate: risk_accepted` |
 | La PR (modo solo) | Etiqueta `human-approved` en GitHub | Después del último commit |
 | La PR (modo equipo) | **Review changes → Approve** de otra persona | Sobre el último commit |
@@ -157,7 +158,7 @@ Fusiona cada fase antes de empezar la siguiente.
 | `low` | Cambios locales, sin datos personales ni contratos | code-reviewer |
 | `medium` | Lógica de negocio, pantallas con estados, datos guardados en el dispositivo | code-reviewer + qa |
 | `high` | Datos personales, login, permisos, pagos, migraciones, APIs públicas | code-reviewer + qa + security-reviewer |
-| `critical` | Seguridad o dinero en producción, borrado de datos | Los tres + tu revisión línea a línea |
+| `critical` | Seguridad o dinero en producción, borrado de datos | Los tres + tu revisión línea a línea: al cerrarla escribes qué has mirado (`--comprobado`) |
 
 Se configura en `ai-project.json → risk_policy`.
 
@@ -170,12 +171,14 @@ Se configura en `ai-project.json → risk_policy`.
 | `test_report` | Informe de tests | Fichero en `evidence/TASK-###/` |
 | `coverage` | Informe de cobertura | Fichero en `evidence/TASK-###/` |
 | `screenshot` | Captura de pantalla | Fichero en `evidence/TASK-###/` |
-| `ci_run` | Ejecución de CI | URL `https://…` de la ejecución |
+| `ci_run` | Ejecución de CI | URL de la ejecución en tu repositorio: `https://github.com/…/actions/runs/…` |
 | `review` | Veredicto de un revisor | Rama o PR revisada |
 | `manual_check` | Comprobación a mano | Pasos y resultado, en `summary` |
 | `other` | Cualquier otra cosa | Lo que corresponda |
 
 Campos obligatorios: `type`, `ref` y `summary`. Para que cuente para un criterio: `ac_ids` (por ejemplo, `["AC-001"]`) y `verdict` (`PASS`, `FAIL`, `APPROVE`, `REQUEST_CHANGES`…).
+
+⚠️ **Los veredictos los escribe el agente**, también los de los revisores. El sistema comprueba que la evidencia existe y es de tu repositorio, no que diga la verdad: abre la que te importe antes de cerrar la tarea. Una vez cerrada, su evidencia ya no se cambia.
 
 ---
 

@@ -17,6 +17,7 @@
       "properties": {
         "mode": {"enum": ["solo", "team"]},
         "approvers": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "former_approvers": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Ya no aprueban, pero lo que aprobaron sigue valiendo."},
         "label": {"type": "string", "minLength": 1},
         "min_approvals": {"type": "integer", "minimum": 1}
       }

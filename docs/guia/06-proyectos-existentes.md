@@ -77,7 +77,7 @@ $ git commit -am "chore: luis aprueba"
 $ git push -u origin chore/aprobador-luis
 ```
 
-Para quitar a alguien: `aps.py approvers remove <usuario>`.
+Para quitar a alguien: `aps.py approvers remove <usuario>`. Pasa a `approval.former_approvers`: ya no puede aprobar, pero lo que aprobó sigue valiendo.
 
 Además, el dueño del repositorio te da acceso de escritura en GitHub: **Settings → Collaborators → Add people**.
 

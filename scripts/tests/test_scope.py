@@ -35,6 +35,9 @@ class ScopeTestCase(unittest.TestCase):
     def setUp(self):
         self.p = TempProject(git=self.git)
         self.addCleanup(self.p.cleanup)
+        config = json.loads(self.p.path("ai-project.json").read_text(encoding="utf-8"))
+        config["approval"]["approvers"] = ["ana"]
+        self.p.write_json("ai-project.json", config)
         self.p.write(TEST, "class CalendarTest { @Test fun a() { assertEquals(3, total()) } }\n")
 
     def data(self):

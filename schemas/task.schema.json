@@ -358,6 +358,11 @@
             "type": "string",
             "pattern": "^[a-f0-9]{64}$",
             "description": "Huella de los tests de locked_paths al aprobar (gate: ready). La escribe `aps approve`."
+          },
+          "evidence_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "Huella de la evidencia al cerrar la tarea (gate: done). La escribe `aps approve`."
           }
         }
       }

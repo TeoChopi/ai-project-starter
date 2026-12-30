@@ -14,7 +14,7 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 from . import gitutil
 from .approved import epic_changes, requirement_changes
 from .project import EPICS_FILE, Project, fold, match_any, match_glob, parse_front_matter
-from .scope import DRAFT_STATUSES, changed_fields, is_approved, locked_patterns, ready_approval, tests_sha256
+from .scope import DRAFT_STATUSES, changed_fields, done_approval, is_approved, locked_patterns, ready_approval, tests_sha256
 from .transitions import is_allowed, skipped_approval
 
 HUMAN_GATED_TARGETS = {"ready", "done"}
@@ -25,7 +25,7 @@ REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aq
 @dataclass
 class Finding:
     kind: str          # human_gate | invalid | info
-    category: str      # merge | name | link | status | approval | scope | doc_approval | requirement | epic | protected | design | tests | locked_tests | secret
+    category: str      # merge | name | link | status | approval | scope | doc_approval | requirement | epic | protected | evidence | design | tests | locked_tests | secret
     path: str
     detail: str
 
@@ -289,6 +289,11 @@ def _compare(project: Project, old_ref: str, new_ref: str, steps: bool) -> List[
                 findings.append(Finding("human_gate", "locked_tests", path, f"los tests de locked_paths no son los que había al aprobar {new.get('id')}"))
             if ((old or {}).get("approvals") or []) != (new.get("approvals") or []):
                 findings.append(Finding("human_gate", "approval", path, "cambia el registro de aprobaciones"))
+            if new.get("status") == "done":
+                if (old or {}).get("status") != "done" and "evidence_sha256" not in (done_approval(new) or {"evidence_sha256": ""}):  # sin cierre, ya es un error
+                    findings.append(Finding("human_gate", "evidence", path, "se cierra sin la huella de su evidencia: no se ha hecho con `aps.py approve` de esta versión, y `aps validate` solo avisa de lo que falte"))
+                elif (old or {}).get("status") == "done" and (old.get("evidence") or []) != (new.get("evidence") or []):
+                    findings.append(Finding("human_gate", "evidence", path, "cambia la evidencia de una tarea terminada"))
             if old and is_approved(old):
                 changed = changed_fields(old, new)
                 if changed:
