@@ -15,7 +15,7 @@ PENDING_REQUIREMENT = {"propuesto", "propuesta", "proposed", "pendiente", "borra
 UNAPPROVED_EPIC = {"proposed", "dropped"}
 
 
-def _conflict_sides(text: str) -> List[str]:
+def conflict_sides(text: str) -> List[str]:
     """Cómo queda el texto con cada lado de sus conflictos de fusión. Vacío si no tiene ninguno completo."""
     sides: Tuple[List[str], List[str]] = ([], [])
     where, complete = "fuera", False
@@ -38,17 +38,17 @@ def _conflict_sides(text: str) -> List[str]:
 
 
 def has_conflict(text: str) -> bool:
-    return bool(_conflict_sides(text))
+    return bool(conflict_sides(text))
 
 
 def _before(text: str) -> List[str]:
     """Lo que ya había. Con un conflicto, sus dos lados: conservar lo aprobado en cualquiera de ellos no es aprobar nada nuevo."""
-    return _conflict_sides(text) or [text]
+    return conflict_sides(text) or [text]
 
 
 def _after(text: str) -> List[str]:
     """Lo que queda. El texto tal cual siempre cuenta, también con marcas: es lo que lee el resto del sistema."""
-    return [text] + _conflict_sides(text)
+    return [text] + conflict_sides(text)
 
 
 def _requirements(versions: List[str]) -> List[Requirement]:

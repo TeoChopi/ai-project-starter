@@ -40,6 +40,7 @@ Verás que el agente se detiene y te explica que no puede hacer algo, citando un
 | `TASK-### no puede pasar a 'human_review': en el último commit está en 'in_progress'; haz antes uno con el estado 'automated_validation'` | Cambiar dos veces de estado sin hacer commit, o saltarse uno | Nada: el agente hará el commit que falta |
 | `TASK-### está aprobada: en 'blocked' no puedes cambiar ['execution.locked_paths']` | Cambiar qué tests están bloqueados | Si el cambio es correcto, que la pase a `needs_definition`; después la apruebas otra vez |
 | `TASK-### ya traía una orden dirigida al agente` | Empezar o seguir con una tarea que contiene una orden infiltrada | El agente la pasa a `blocked`. Mira de dónde viene ese texto y quítalo (5.6) |
+| `…/TASK-###.json tiene un conflicto de fusión y lo que escribes no sale de ninguno de sus dos lados` | Resolver el conflicto cambiando algo que ya estaba aprobado | Nada: el agente partirá de uno de los dos lados y juntará lo demás. Si no le vale ninguno, resuélvelo tú |
 | `… está aprobado. Para cambiarlo, primero edita solo el front matter a status: in_review` | Editar una spec o documento aprobado | Deja que siga los pasos del mensaje y vuelve a aprobar (capítulo 4, apartado 4.6) |
 | `Push directo a una rama protegida no permitido: abre una PR.` | Subir a `main` | Nada: que abra una PR |
 | `Estás en una rama protegida: crea la rama de la fase antes de hacer commit` | Hacer commit en `main` | Nada: el agente creará la rama de la fase (`docs/…`, `spec/…`, `task/…`) |

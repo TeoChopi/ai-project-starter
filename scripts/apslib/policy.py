@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Iterator, List, Optional, Set, Tuple
 
 from . import gitutil, shell
-from .approved import epic_changes, has_conflict, requirement_changes
+from .approved import conflict_sides, epic_changes, has_conflict, requirement_changes
 from .project import (
     ACTIVE_STATUSES,
     AGENT_WRITABLE_FIELDS_WHEN_LOCKED,
@@ -83,6 +83,9 @@ def _apply_edit(old: str, old_s: str, new_s: str, replace_all: bool) -> Optional
 
 
 def compute_new_content(project: Project, tool_name: str, tool_input: dict) -> Optional[str]:
+    """El texto que quedaría. None si no se puede saber, como en un cuaderno: NotebookEdit cambia una celda y no da `file_path`."""
+    if tool_name == "NotebookEdit":
+        return None
     path = Path(tool_input.get("file_path") or "")
     if not path.is_absolute():
         path = project.root / path
@@ -111,13 +114,26 @@ def _json_or_none(text: Optional[str]):
         return "__invalid__"
 
 
+def _conflict_versions(project: Project, rel: str, text: str) -> List[dict]:
+    """La tarea en cada lado de su conflicto de fusión. Menos de dos si no hay conflicto o algún lado no se puede leer."""
+    if not has_conflict(text):
+        return []
+    sides = [gitutil.show(project.root, f":{stage}", f"./{rel}") for stage in (2, 3)]
+    if None in sides:
+        sides = conflict_sides(text)  # tras `git add`, git ya no los guarda: quedan las marcas
+    return [data for data in map(_json_or_none, sides) if isinstance(data, dict)]
+
+
 def _locks(project: Project) -> List[Tuple[str, str]]:
     """(tarea, patrón) de los tests que ahora no se pueden tocar.
 
     Los de una tarea terminada ya no cuentan: las siguientes pueden cambiarlos, y la puerta de CI avisará.
+    Si la tarea está en conflicto de fusión, cuentan los de sus dos lados.
     """
-    tasks = [t.data for t in project.load_tasks() if t.data and t.data.get("status") != "done"]
-    return [(str(d.get("id")), project.on_disk(pattern)) for d in tasks for pattern in locked_patterns(d)]
+    tasks: List[dict] = []
+    for t in project.load_tasks():
+        tasks += [t.data] if t.data else _conflict_versions(project, t.rel, t.path.read_text(encoding="utf-8", errors="replace"))
+    return [(str(d.get("id")), project.on_disk(pattern)) for d in tasks if d.get("status") != "done" for pattern in locked_patterns(d)]
 
 
 def _locked_test(rel: str, locks: List[Tuple[str, str]]) -> Optional[Decision]:
@@ -150,6 +166,8 @@ def decide_file_edit(project: Project, tool_name: str, tool_input: dict, env: Op
     if project.is_task_path(rel) and tool_name != "NotebookEdit":
         return _decide_task_edit(project, rel, old_text, new_text)
 
+    if tool_name == "NotebookEdit" and project.is_governed(rel):
+        return Decision("deny", f"{rel} no es un cuaderno: edítalo con Edit o Write, donde se aplican las reglas de estado y aprobación.")
     if new_text is None and tool_name != "NotebookEdit" and project.is_governed(rel):
         return Decision("deny", f"No se puede evaluar el cambio en {rel}: old_string no coincide con el texto exacto del fichero (cuentan también las comillas tipográficas). Reléelo y reintenta.")
 
@@ -178,11 +196,15 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
         return Decision("deny", f"No se puede evaluar el cambio en la tarea {rel} (old_string no encontrado). Relee el fichero y reintenta con un cambio exacto.")
     new = _json_or_none(new_text)
     old = _json_or_none(old_text)
+    conflict = has_conflict(old_text or "")
     if new == "__invalid__" or not isinstance(new, dict):
-        return Decision("deny", f"El cambio dejaría {rel} con JSON inválido. Las tareas deben seguir siendo JSON válido en cada edición.")
+        hint = " Tiene un conflicto de fusión: resuélvelo entero en una sola edición, con Write." if conflict else ""
+        return Decision("deny", f"El cambio dejaría {rel} con JSON inválido. Las tareas deben seguir siendo JSON válido en cada edición.{hint}")
     repeated = repeated_json_keys(new_text)
     if repeated:
         return Decision("deny", f"El cambio dejaría en {rel} claves repetidas {repeated}: quien lee el fichero vería un valor y el sistema usaría otro. Deja solo una.")
+    if conflict and not isinstance(old, dict):
+        return _decide_task_conflict(project, rel, _conflict_versions(project, rel, old_text or ""), new)
     new_status = new.get("status")
     if not isinstance(old, dict):
         if new_status not in {"backlog", "needs_definition"}:
@@ -190,6 +212,24 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
         if new.get("approvals"):
             return Decision("deny", "El campo approvals solo lo escribe una persona.")
         return _lint_task_text(new)
+    return _decide_task_change(project, rel, old, new)
+
+
+def _decide_task_conflict(project: Project, rel: str, sides: List[dict], new: dict) -> Optional[Decision]:
+    """Resolver el conflicto es partir de uno de los dos lados y hacer solo los cambios que ya se podían hacer desde él."""
+    if len(sides) < 2:
+        return Decision("deny", f"{rel} tiene un conflicto de fusión y uno de sus lados no se puede leer: no se sabe qué estaba aprobado. Tiene que resolverlo una persona.")
+    if new.get("status") != "done" and any(side.get("status") == "done" for side in sides):
+        return Decision("deny", f"{rel} tiene un conflicto de fusión y en uno de sus lados la tarea está done. Quédate con ese lado: reabrirla es una decisión humana.")
+    decisions = [_decide_task_change(project, rel, side, new) for side in sides]
+    if None in decisions:
+        return None
+    return Decision("deny", f"{rel} tiene un conflicto de fusión y lo que escribes no sale de ninguno de sus dos lados. Parte de uno (`git show :2:{rel}` es tu rama y `:3:` la otra), "
+                            f"conserva su alcance, su estado y sus approvals, y junta lo demás. Respecto a tu rama: {decisions[0].reason}")
+
+
+def _decide_task_change(project: Project, rel: str, old: dict, new: dict) -> Optional[Decision]:
+    new_status = new.get("status")
     old_status, approval = old.get("status"), ready_approval(old)
     tid = old.get("id", rel)
     if new_status not in STATUSES:
