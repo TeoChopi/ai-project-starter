@@ -77,7 +77,7 @@ backlog ─▶ needs_definition ─▶ ready* ─▶ in_progress ─▶ automate
    └──────────────┴──── blocked ◀──┴───────────┴─────────────────┴───────────────────┘
 ```
 
-`*` = solo una persona. Transiciones válidas en `scripts/apslib/transitions.py`. Cada cambio de estado va en su propio commit. Una tarea `done` no se reabre: se crea un `bug` enlazado.
+`*` = solo una persona. Transiciones válidas en `scripts/apslib/transitions.py`. Cada cambio de estado va en su propio commit. Un agente no reabre una tarea `done`: propone un `bug` enlazado. Una persona puede reabrirla, y la PR lo muestra.
 
 **Definición de ready** (la comprueba `aps validate`): requisitos existentes y aprobados, spec aprobada si la hay, dependencias en `done`, criterios verificables, plan de pruebas, `allowed_scope` concreto, sin inyección de instrucciones y `approvals` con `gate: ready`.
 

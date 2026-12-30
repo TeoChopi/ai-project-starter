@@ -1,13 +1,17 @@
 # Scripts
 
-## Validar y exportar el backlog
-
-Desde la raíz del repositorio:
+`aps.py` es la herramienta del sistema. Se ejecuta desde la raíz del proyecto y solo necesita Python 3.9 o superior:
 
 ```bash
-python3 scripts/build_backlog.py
+python3 scripts/aps.py <comando>
 ```
 
-Valida estructura básica, IDs, épicas, dependencias y ciclos. Genera `build/backlog.json` y `build/backlog.csv`.
+Los más usados son `validate` (comprueba tareas, specs y documentos), `verify` (lo mismo, más los tests del producto), `status`, `doctor` y `approve`, que solo ejecuta una persona. La lista completa está en la [guía, apartado 7.2](../docs/guia/07-referencia-rapida.md#72-los-comandos-aps), y con `--help`.
 
-El script no sustituye a un validador completo de JSON Schema ni comprueba la verdad funcional de los criterios. Para una integración real con un gestor de tareas, añade un adaptador específico y gestiona tokens fuera del repositorio.
+| Carpeta | Qué hay |
+|---|---|
+| `apslib/` | Las reglas. Las comparten los comandos, los hooks de `.claude/hooks/` y CI |
+| `ci/` | Lo que solo usa GitHub Actions: comprobar la aprobación humana |
+| `tests/` | Los tests del sistema: `python3 -m unittest discover -s scripts/tests -t scripts/tests` |
+
+Todo lo de esta carpeta está protegido: un agente no puede cambiarlo.

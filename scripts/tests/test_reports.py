@@ -92,6 +92,10 @@ class BoardTest(ReportsTestCase):
         self.p.write_task(task(id="TASK-002", status="in_progress", notes="Nota interna", branch="task/TASK-002"))
         self.p.write_task(task(id="TASK-003", status="done"))
 
+    def test_a_title_does_not_break_the_table(self):
+        self.p.write_task(task(id="TASK-009", status="needs_definition", title="Elegir A | B\nen la lista"))
+        self.assertIn("| TASK-009 — Elegir A \\| B en la lista | needs_definition |", reports.board_markdown(self.project))
+
     def test_lists_open_tasks_and_explains_only_the_blocked_ones(self):
         board = reports.board_markdown(self.project)
         self.assertIn("in_progress: 1 · ", board)

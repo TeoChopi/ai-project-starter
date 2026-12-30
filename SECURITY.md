@@ -4,7 +4,7 @@ Este documento describe cómo se protege el **proceso** (personas + agentes + re
 
 ## Principio
 
-Las instrucciones en prosa (AGENTS.md, skills) orientan al agente; **no** son controles. Cada regla crítica se impone en al menos dos capas independientes:
+Las instrucciones en prosa (AGENTS.md, skills) orientan al agente; **no** son controles. Hay cuatro capas, y casi todas las reglas críticas están en más de una:
 
 | Capa | Dónde | Qué impone | Se puede saltar si… |
 |---|---|---|---|
@@ -13,7 +13,24 @@ Las instrucciones en prosa (AGENTS.md, skills) orientan al agente; **no** son co
 | 3. CI | `.github/workflows/`: `governance.yml` y `product.yml` | validación, secretos (gitleaks), puerta de aprobación humana con código de la rama base, compilación y tests del producto | alguien fusiona sin las comprobaciones obligatorias |
 | 4. Repositorio | protección de rama + CODEOWNERS | nadie fusiona sin PR, checks verdes y aprobación | un administrador las desactiva |
 
-Las capas 3 y 4 son la frontera real: cualquier cosa que un agente consiga en local aparece en la PR, y si toca algo aprobado, protegido o que declara librerías, exige aprobación humana. El resto del código no la exige: lo ves tú al revisar la PR.
+Qué capa impone cada regla. Donde pone «No», depende de ti:
+
+| Regla | En tu máquina (capas 1 y 2) | En la PR (capas 3 y 4) |
+|---|---|---|
+| Pasar tareas a `ready` o `done` y escribir `approvals` | Sí | Sí |
+| Aprobar documentos, requisitos y épicas, o cambiar lo aprobado | Sí | Sí |
+| Cambiar el alcance o los tests bloqueados de una tarea aprobada | Sí | Sí |
+| Editar guardarraíles | Sí | Sí |
+| Borrar o desactivar tests | Sí | Sí |
+| Cambiar la evidencia de una tarea terminada | Sí | Sí |
+| Añadir librerías | Pregunta | Sí, si cambia un fichero de `dependency_files` |
+| Subir secretos | Sí | Sí (`secrets`) |
+| Leer secretos | Sí | **No**: leer no deja rastro en la PR |
+| Forzar un push, o subir a `main` | Sí | Sí, si la rama está protegida |
+| Publicar o desplegar | Sí, los comandos habituales | **No** |
+| Respetar `allowed_scope` y `max_files_changed` | **No** | **No**: lo miran los revisores y tú |
+
+Las capas 3 y 4 son la frontera real: cualquier **cambio en los ficheros** que un agente consiga en local aparece en la PR, y si toca algo aprobado, protegido o que declara librerías, exige aprobación humana. El resto del código no la exige: lo ves tú al revisar la PR.
 
 ## Lo que un agente nunca hace
 

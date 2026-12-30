@@ -150,6 +150,25 @@ def git_check() -> Check:
     return Check("warn", f"git {found[0]}.{found[1]}: `aps gate` necesita la 2.38 para analizar ramas que no están al día (en CI ya la hay)", "brew install git")
 
 
+CLAUDE_VERSION = (2, 1, 295)  # la primera con `"onFailure": "block"` en los hooks: https://code.claude.com/docs/en/hooks
+
+
+def _claude_version_text() -> Optional[str]:
+    try:
+        return subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return None
+
+
+def claude_check() -> Check:
+    found = re.search(r"(\d+)\.(\d+)\.(\d+)", _claude_version_text() or "")
+    if not found:
+        return Check("ok", "Claude Code instalado (no se ha podido leer su versión)")
+    if tuple(map(int, found.groups())) >= CLAUDE_VERSION:
+        return Check("ok", f"Claude Code {found[0]}")
+    return Check("warn", f"Claude Code {found[0]}: hace falta la {'.'.join(map(str, CLAUDE_VERSION))}. En las anteriores, si un hook falla o tarda demasiado, la acción sigue adelante", "claude update")
+
+
 def readable_secrets(project: Project) -> List[str]:
     """Patrones de secret_globs que Claude Code deja leer: su herramienta de lectura no pasa por hooks, solo por permisos."""
     try:
@@ -166,7 +185,7 @@ def local_checks(project: Project) -> List[Check]:
     out.append(Check("ok", f"Python {py.major}.{py.minor}") if py >= (3, 9)
                else Check("fail", f"Python {py.major}.{py.minor}: hace falta 3.9 o superior", "brew install python"))
     out.append(git_check() if _which("git") else Check("fail", "git no está instalado", "xcode-select --install"))
-    out.append(Check("ok", "Claude Code instalado") if _which("claude") else Check("warn", "No encuentro el comando claude", "Instala Claude Code"))
+    out.append(claude_check() if _which("claude") else Check("warn", "No encuentro el comando claude", "Instala Claude Code"))
     out.append(Check("ok", "pre-commit instalado") if _which("pre-commit")
                else Check("warn", "pre-commit no está instalado: no se buscan secretos antes de cada commit", "pipx install pre-commit && pre-commit install"))
     hook = root / ".git" / "hooks" / "pre-commit"

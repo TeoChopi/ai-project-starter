@@ -1,6 +1,7 @@
 """`next-id`: el siguiente ID libre tiene en cuenta lo que ya hay en las demás ramas."""
 import contextlib
 import io
+import json
 import shutil
 import subprocess
 import sys
@@ -76,6 +77,30 @@ class NextIdTest(unittest.TestCase):
             "specs/_borrador/tasks/TASK-901.json": "{}", "docs/02-product/ejemplo.md": REQUIREMENTS.format("FR-300").replace("Cuando el socio pulsa, la app deberá responder", "[...]"),
         })
         self.assertEqual([self.next(k) for k in ("SPEC", "TASK", "FR", "EP")], ["SPEC-001", "TASK-001", "FR-102", "EP-002"])
+
+    def test_a_new_task_has_no_errors(self):
+        self.aps("new-task", "--epic", "EP-001", "--title", "Mostrar el calendario")
+        self.assertIn("OK: 1 tarea", self.aps("validate"))  # self.aps ya exige que termine en 0
+        data = json.loads(self.p.path("docs/06-delivery/tasks/TASK-001.json").read_text(encoding="utf-8"))
+        self.assertEqual((data["requirement_ids"], data["epic_id"]), ([], "EP-001"))
+        self.aps("new-task", "--epic", "EP-001", "--title", "Otra", "--prefix", "RR")
+        self.assertTrue(self.p.path("docs/06-delivery/tasks/RR-001.json").exists())
+
+    def failed(self, *args):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertNotEqual(aps.main(["--root", str(self.p.dir), *args]), 0)
+        return err.getvalue()
+
+    def test_an_epic_that_does_not_exist(self):
+        for command in (["new-task", "--title", "x"], ["new-spec", "x", "--title", "x"]):
+            message = self.failed(*command, "--epic", "EP-009")
+            self.assertIn("EP-009", message)
+            self.assertIn("EP-001", message)
+        self.assertEqual([p.name for p in self.p.path("docs/06-delivery/tasks").glob("*.json")], ["TASK-000-template.json"])
+
+    def test_an_unknown_kind_is_not_a_task(self):
+        self.assertIn("--prefix RR", self.failed("next-id", "RR"))
+        self.assertEqual(self.aps("next-id", "task", "--prefix", "RR").strip(), "RR-001")
 
     def test_it_does_not_use_the_network(self):
         real, called = subprocess.run, []
