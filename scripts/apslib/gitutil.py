@@ -182,5 +182,14 @@ def files(root: Path) -> List[str]:
     return [f for f in git(root, "ls-files", "-z", "-co", "--exclude-standard", check=False).split("\0") if f]
 
 
+def is_ignored(root: Path, rel: str) -> bool:
+    """Lo ignora git y no está en el repositorio, como los informes de build/."""
+    try:
+        proc = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", rel], capture_output=True)
+    except OSError:
+        return False
+    return proc.returncode == 0 and not git(root, "--literal-pathspecs", "ls-files", "-z", "--", rel, check=False)
+
+
 def recent_log(root: Path, n: int = 8) -> List[str]:
     return git(root, "log", f"-{n}", "--oneline", "--no-decorate", check=False).splitlines()
