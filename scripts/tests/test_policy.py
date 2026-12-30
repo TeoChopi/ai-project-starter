@@ -229,6 +229,130 @@ class FilePolicyTest(unittest.TestCase):
 
 
 @unittest.skipUnless((Path(__file__).resolve().parents[2] / "copier.yml").exists(), "un proyecto puede tener sus propias listas: las compara aps doctor")
+class TaskConflictTest(unittest.TestCase):
+    """Con marcas de conflicto, el JSON de una tarea no se puede leer: sus reglas salen de los dos lados que guarda git."""
+
+    REL = "docs/06-delivery/tasks/TASK-001.json"
+    TEST = "src/test/CalTest.kt"
+
+    def setUp(self):
+        self.p = TempProject(git=True)
+        self.addCleanup(self.p.cleanup)
+        self.p.write(self.TEST, "x")
+
+    def approved(self, status="in_progress", locked=None, **changes):
+        data = task(status=status, **changes)
+        data["execution"]["locked_paths"] = locked if locked is not None else [self.TEST]
+        gates = ["ready", "done"] if status == "done" else ["ready"]
+        data["approvals"] = [{"gate": g, "by": "teo", "at": "2026-12-01"} for g in gates]
+        data["approvals"][0]["scope_sha256"] = scope_sha256(data)
+        return data
+
+    def conflict(self, ours, theirs):
+        """Un conflicto de verdad: la misma tarea cambia en la rama y en main."""
+        self.p.write_task(self.approved(notes="inicio"))
+        self.p.commit_all("tarea")
+        self.p.git("switch", "-qc", "task/TASK-001")
+        self.p.write_task(ours)
+        self.p.commit_all("rama")
+        self.p.git("switch", "-q", "main")
+        self.p.write_task(theirs)
+        self.p.commit_all("main")
+        self.p.git("switch", "-q", "task/TASK-001")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.p.git("merge", "main")
+        self.assertIn("<<<<<<<", self.p.path(self.REL).read_text(encoding="utf-8"))
+
+    def write(self, rel, data):
+        text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=2)
+        return decide_file_edit(Project.load(self.p.dir), "Write", {"file_path": str(self.p.path(rel)), "content": text})
+
+    def assertDeny(self, decision, fragment=""):
+        self.assertIsNotNone(decision)
+        self.assertEqual(decision.decision, "deny")
+        self.assertIn(fragment, decision.reason)
+
+    def test_a_conflict_that_keeps_what_was_approved_is_solved(self):
+        ours, theirs = self.approved(notes="de la rama"), self.approved(notes="de main", owner="ana")
+        self.conflict(ours, theirs)
+        for solved in (ours, theirs, self.approved(notes="de la rama y de main", owner="ana")):
+            self.assertIsNone(self.write(self.REL, solved), solved["notes"])
+
+    def test_a_conflict_is_not_a_way_to_change_what_was_approved(self):
+        self.conflict(self.approved(notes="de la rama"), self.approved(notes="de main"))
+        other_scope = self.approved(notes="x", acceptance_criteria=[{"id": "AC-001", "given": "a", "when": "b", "then": "otra"}])
+        no_locks = self.approved(notes="x")
+        no_locks["execution"]["locked_paths"] = []
+        more_approvals = self.approved(notes="x")
+        more_approvals["approvals"].append({"gate": "done", "by": "teo", "at": "2026-12-02"})
+        closed = {**self.approved(notes="x"), "status": "done"}
+        for solved in (other_scope, no_locks, more_approvals, closed, task(status="ready"), task(status="backlog")):
+            self.assertDeny(self.write(self.REL, solved), "conflicto")
+
+    def test_the_two_sides_cannot_be_mixed(self):
+        ours = self.approved(notes="de la rama")
+        theirs = self.approved(notes="de main", title="Mostrar el calendario del club")
+        self.conflict(ours, theirs)
+        self.assertIsNone(self.write(self.REL, theirs))
+        self.assertDeny(self.write(self.REL, {**theirs, "approvals": ours["approvals"]}), "conflicto")
+
+    def test_what_is_finished_in_one_side_stays_finished(self):
+        ours, theirs = self.approved(notes="de la rama"), self.approved(status="done", notes="de main")
+        self.conflict(ours, theirs)
+        self.assertIsNone(self.write(self.REL, theirs))
+        self.assertDeny(self.write(self.REL, ours), "done")
+
+    def test_half_a_solution_is_not_valid_json(self):
+        self.conflict(self.approved(notes="de la rama"), self.approved(notes="de main"))
+        text = self.p.path(self.REL).read_text(encoding="utf-8")
+        self.assertDeny(self.write(self.REL, text.replace("<<<<<<< HEAD\n", "")), "una sola edición")
+
+    def test_locked_tests_stay_locked_during_the_conflict(self):
+        other = "src/test/OtherTest.kt"
+        self.p.write(other, "x")
+        self.p.write("src/test/FreeTest.kt", "x")
+        self.conflict(self.approved(notes="de la rama"), self.approved(notes="de main", locked=[other]))
+        for rel in (self.TEST, other):
+            self.assertDeny(self.write(rel, "y"), "TASK-001")
+            self.assertDeny(decide_bash(Project.load(self.p.dir), f"echo y > {rel}"), "TASK-001")
+        self.assertIsNone(self.write("src/test/FreeTest.kt", "y"))
+
+    def test_after_git_add_the_marks_are_enough(self):
+        ours = self.approved(notes="de la rama")
+        self.conflict(ours, self.approved(notes="de main"))
+        self.p.git("add", self.REL)
+        self.assertDeny(self.write(self.TEST, "y"), "TASK-001")
+        self.assertIsNone(self.write(self.REL, ours))
+        self.assertDeny(self.write(self.REL, {**ours, "title": "Otro título"}), "conflicto")
+
+    def test_a_side_that_cannot_be_read_is_for_a_person(self):
+        self.p.write(self.REL, "<<<<<<< HEAD\n{\n=======\n{}\n>>>>>>> main\n")
+        self.assertDeny(self.write(self.REL, task()), "persona")
+
+
+class NotebookTest(unittest.TestCase):
+    def setUp(self):
+        self.p = TempProject()
+        self.addCleanup(self.p.cleanup)
+
+    def edit(self, rel):
+        self.p.write(rel, '{"cells": []}')
+        return decide_file_edit(Project.load(self.p.dir), "NotebookEdit",
+                                {"notebook_path": str(self.p.path(rel)), "new_source": "print(1)", "cell_id": "a"})
+
+    def test_a_normal_notebook_can_be_edited(self):
+        self.assertIsNone(self.edit("analisis/ventas.ipynb"))
+
+    def test_the_rules_still_apply(self):
+        data = task(status="ready", approvals=[{"gate": "ready", "by": "teo", "at": "2026-12-01"}])
+        data["execution"]["locked_paths"] = ["src/test/**"]
+        self.p.write_task(data)
+        for rel in ("scripts/x.ipynb", ".claude/x.ipynb", "src/test/x.ipynb", "docs/06-delivery/tasks/TASK-001.json"):
+            decision = self.edit(rel)
+            self.assertIsNotNone(decision, rel)
+            self.assertEqual(decision.decision, "deny", rel)
+
+
 class SecretListsTest(unittest.TestCase):
     """La herramienta de lectura no pasa por hooks: solo la limitan los permisos, y tienen que cubrir lo mismo que secret_globs."""
 
