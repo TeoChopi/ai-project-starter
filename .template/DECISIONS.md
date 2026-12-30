@@ -224,4 +224,31 @@
 - Borrar una rama sin fusionar, descartar cambios o usar `xargs` para cambiar ficheros pide confirmación. `python3 -m unittest` deja de estar permitido sin preguntar, salvo la orden exacta de los tests del sistema: podía ejecutar cualquier fichero.
 - Consecuencia: las rutas que aparecen en un comentario, en un mensaje de commit o en un texto que no se ejecuta ya no bloquean el comando. Los patrones de git y gh (`push --force`, `gh pr merge`…) sí siguen mirando todo el texto: es la T-023.
 - Descartado: añadir una expresión regular por cada caso (eran más de sesenta, y cada una abría otro hueco); una librería que analice la shell (sería la primera dependencia de los hooks); abrir los scripts que se ejecutan (no se puede saber qué harán sin ejecutarlos: para eso está el sandbox).
-- Tipo: Propuesta.
+- Tipo: Confirmada por Teo al aprobar la PR #37 (2026-12-30).
+
+### D-038 — Añadir una librería se vigila por fichero, no por línea (2026-12-30)
+- Contexto: en Gradle, KMP, Swift o Python una librería se añade editando un fichero, y solo se vigilaban los comandos de instalación (AUD-007).
+- Elegido: una lista, `dependency_files`. El hook pide confirmación al cambiar uno de esos ficheros y `approval-gate` lo muestra. Borrarlo no pregunta, y los ficheros de bloqueo (`package-lock.json`…) no se miran.
+- Coste: cualquier cambio en un `build.gradle.kts` pregunta, aunque no toque librerías.
+- Descartado: decidir por la línea que cambia (depende de cada herramienta, y un error dejaría pasar la librería sin aviso).
+- Tipo: Confirmada por Teo al aprobar la PR #41 (2026-12-30).
+
+### D-039 — Un cierre sin la huella de su evidencia es anterior, y solo avisa (2026-12-30)
+- Contexto: las reglas nuevas sobre la evidencia (AUD-020) darían errores sin arreglo en las tareas ya terminadas, que no se pueden corregir.
+- Elegido: `aps.py approve` guarda la huella de la evidencia al cerrar. Si falta, el cierre es anterior a la 2.4.0: `validate` avisa, y ese aviso no cuenta en `--strict`. `approval-gate` muestra una tarea que se cierra ahora sin ella.
+- Descartado: comparar fechas (las escribe quien edita el fichero); exigirlo a todas (proyectos en rojo al actualizar).
+- Tipo: Confirmada por Teo al aprobar la PR #43 (2026-12-30).
+
+### D-040 — Una revisión repite `approval-gate`, no publica otro (2026-12-30)
+- Contexto: la auditoría sospechaba que un comentario en la PR podía tapar un check en rojo (AUD-013). Probado en la PR #44: no puede. GitHub cuenta por separado los checks de cada evento, y la fusión sigue bloqueada. Pero por lo mismo, en modo equipo el verde de un Approve no sustituía al rojo de cuando se abrió la PR.
+- Elegido: `review.yml`, con el código de la rama principal, repite el job `approval-gate` de la última ejecución de esa PR. Comprobado en la PR #44 con un comentario.
+- Coste: ese job necesita `actions: write`.
+- Descartado: pedir a la persona que lo repita a mano; publicar un estado del commit en lugar de un check (cambiaría lo que exige el ruleset de los proyectos que ya existen).
+- Sin verificar en GitHub: un Approve de otra persona que ponga el check en verde.
+- Tipo: Confirmada por Teo al aprobar la PR #47 (2026-12-30).
+
+### D-041 — Un texto citado se ignora solo si nada de la línea puede ejecutarlo (2026-12-30)
+- Contexto: `git commit -m "… git push --force"` o `grep .env .gitignore` se bloqueaban por las palabras que contienen (AUD-023).
+- Elegido: una lista corta de comandos inofensivos. Si todos los de la línea están en ella, los textos entre comillas no cuentan. Con cualquier otro, se busca en todo el texto, como antes.
+- Descartado: una lista de los que ejecutan texto. La revisión encontró decenas que faltaban (`make`, `at`, `setsid`, `python3 x.py`…).
+- Tipo: Propuesta. Fusionada con la PR #46, que no la señalaba como decisión: se confirma al aprobar la PR de la v2.4.0.
