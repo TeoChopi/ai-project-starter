@@ -91,7 +91,7 @@ def ruleset_payload(mode: str, min_approvals: int = 1, product: bool = True) -> 
                 "required_review_thread_resolution": False,
             }},
             {"type": "required_status_checks", "parameters": {
-                "strict_required_status_checks_policy": False,
+                "strict_required_status_checks_policy": team,  # trabajando solo no compensa actualizar cada rama antes de fusionar
                 "required_status_checks": [{"context": c, "integration_id": ACTIONS_APP_ID} for c in required_checks(product)],
             }},
         ],
@@ -122,6 +122,8 @@ def evaluate_branch_rules(active: List[dict], mode: str, repo_allows_rebase: boo
     # Sin el campo, GitHub los permite todos. Con varios rulesets, solo lo que permiten todos.
     if prs and repo_allows_rebase and all("rebase" in (p.get("allowed_merge_methods") or ["rebase"]) for p in prs):
         out.append(Check("warn", "Rama principal: permite «Rebase and merge», que puede dejar main distinta de como la analizó approval-gate", fix))
+    if mode == "team" and by_type.get("required_status_checks") and not any(p.get("strict_required_status_checks_policy") for p in by_type["required_status_checks"]):
+        out.append(Check("warn", "Modo equipo: no exige que la rama esté al día antes de fusionar, y dos PR a la vez pueden usar el mismo ID", fix))
     contexts = {c.get("context") for p in by_type.get("required_status_checks", []) for c in p.get("required_status_checks", [])}
     missing = [c for c in required_checks(product) if c not in contexts]
     out.append(Check("ok", "Rama principal: exige los checks del sistema") if not missing

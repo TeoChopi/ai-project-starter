@@ -109,6 +109,18 @@ def tree(root: Path, ref: str) -> Dict[str, str]:
     return {path: meta.split()[2] for meta, path in entries}
 
 
+def branch_trees(root: Path) -> List[Dict[str, str]]:
+    """El `tree` de las ramas sin fusionar que se conocen aquí: las locales y las que trajo el último `git fetch`. No usa la red.
+
+    Como mucho, las 200 con cambios más recientes: cada una es un proceso.
+    """
+    query = ["for-each-ref", "--no-merged=HEAD", "--sort=-committerdate", "--count=200", "--format=%(tree)", "refs/heads", "refs/remotes"]
+    try:
+        return [tree(root, oid) for oid in dict.fromkeys(git(root, *query, check=False).split())]
+    except (FileNotFoundError, GitError):
+        return []
+
+
 def blobs(root: Path, oids: List[str]) -> List[str]:
     """Contenido de varios objetos con un solo proceso: un `git show` por tarea tarda demasiado con cientos.
 
