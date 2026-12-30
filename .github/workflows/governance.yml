@@ -9,17 +9,13 @@ on:
   pull_request:
     # `edited` incluye cambiar la rama de destino: lo que se ejecutó contra otra rama no vale para esta.
     types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
-  pull_request_review:
-    types: [submitted, dismissed]
 
 permissions:
   contents: read
 
 # `concurrency` va en cada job: en el workflow, un evento nuevo cancelaría también `approval-gate`.
-# Lleva el nombre del evento para que un comentario de revisión, que omite el job, no cancele el que está en marcha.
 jobs:
   validate:
-    if: github.event_name != 'pull_request_review'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
@@ -66,7 +62,6 @@ jobs:
           retention-days: 14
 
   secrets:
-    if: github.event_name != 'pull_request_review'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
@@ -98,7 +93,7 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 --ignore-gitleaks-allow --log-opts="--full-history --all --text -m" .
 
   approval-gate:
-    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
+    if: github.event_name == 'pull_request' # si cambia una revisión, review.yml repite este job
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Cancelar una ejecución a medias dejaría sin retirar la etiqueta o sin guardar la aprobación. Si hay otra esperando
