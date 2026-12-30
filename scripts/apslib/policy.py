@@ -187,9 +187,12 @@ def _decide_task_edit(project: Project, rel: str, old_text: Optional[str], new_t
     if not isinstance(old, dict):
         if new_status not in {"backlog", "needs_definition"}:
             return Decision("deny", f"Las tareas nuevas empiezan en backlog o needs_definition, no en '{new_status}'. Pasar a ready es una aprobación humana.")
+        signed = _signed_as_a_person(project, new, {})
+        if signed:
+            return signed
         if new.get("approvals"):
             return Decision("deny", "El campo approvals solo lo escribe una persona.")
-        return _signed_as_a_person(project, new, {}) or _lint_task_text(new)
+        return _lint_task_text(new)
     old_status, approval = old.get("status"), ready_approval(old)
     tid = old.get("id", rel)
     if new_status not in STATUSES:

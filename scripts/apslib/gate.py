@@ -25,7 +25,7 @@ REVIEWABLE_DOC_STATUSES = {"draft", "in_review"}  # un documento puede volver aq
 @dataclass
 class Finding:
     kind: str          # human_gate | invalid | info
-    category: str      # merge | name | link | status | approval | scope | doc_approval | requirement | epic | protected | evidence | design | tests | locked_tests | secret
+    category: str      # merge | name | link | status | approval | scope | doc_approval | requirement | epic | protected | design | tests | locked_tests | secret
     path: str
     detail: str
 
