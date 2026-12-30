@@ -49,6 +49,8 @@ Verás que el agente se detiene y te explica que no puede hacer algo, citando un
 | `FR-001 está aprobado en …. Para cambiarlo, pon su Estado en Propuesto en la misma edición` | Cambiar un requisito aprobado | Deja que siga los pasos del mensaje y vuelve a aprobar (capítulo 4, apartado 4.6) |
 | `FR-001 se queda sin Estado en …, y así contaría como aprobado.` | Escribir un requisito en una tabla sin columna **Estado**, o quitarla | Nada: el agente añadirá la columna |
 | `Borrar o mover tests (…) requiere aprobación humana.` | Borrar tests | Pregúntale por qué. Casi nunca es buena idea |
+| `El comando (rm) modifica docs/02-product/prd.md…` al borrar o mover una carpeta | Quitar de golpe una carpeta que contiene documentos, tareas, tests o guardarraíles | Pregúntale qué quería quitar. Lo que git ignora (`build/`, `node_modules/`) sí puede borrarlo |
+| `Operación de git destructiva: confirma que no pierdes trabajo.` o `` `xargs` cambia ficheros que no se ven en el comando`` | Borrar una rama sin fusionar, descartar cambios o tocar una lista de ficheros | No es un bloqueo: Claude Code te pide permiso. Acéptalo solo si sabes qué se pierde |
 | `El comando accede a .env, que es un fichero de secretos.` | Leer contraseñas o claves | Si necesita un valor, dale uno de prueba, nunca el real |
 | `Aprobar o fusionar PR es una acción humana.` | Fusionar una PR | Nada: es tu puerta |
 | `Publicar o desplegar lo hace una persona, no un agente.` | Publicar una versión | Publícala tú cuando quieras (capítulo 4, apartado 4.10) |

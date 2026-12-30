@@ -156,5 +156,10 @@ def short_status(root: Path) -> List[str]:
     return [l for l in git(root, "status", "--porcelain", check=False).splitlines() if l.strip()]
 
 
+def files(root: Path) -> List[str]:
+    """Ficheros del proyecto, con los nuevos y sin los que git ignora. Vacío si no es un repositorio."""
+    return [f for f in git(root, "ls-files", "-z", "-co", "--exclude-standard", check=False).split("\0") if f]
+
+
 def recent_log(root: Path, n: int = 8) -> List[str]:
     return git(root, "log", f"-{n}", "--oneline", "--no-decorate", check=False).splitlines()

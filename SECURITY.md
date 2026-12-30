@@ -64,7 +64,7 @@ Para que Claude Code te ayude a cambiar los guardarraíles, lanza la sesión tú
 
 ## Limitaciones conocidas
 
-- Los hooks son heurísticas: un programa que escribe ficheros por su cuenta puede evitarlos. CI lo detecta.
+- Los hooks son heurísticas. Leen el comando (también lo que va detrás de un `cd`, con `git -C`, dentro de `bash -c "…"` o al borrar una carpeta entera), pero no abren los scripts que ya existen ni saben lo que vale una variable si no es evidente en el propio comando: un programa que escribe ficheros por su cuenta, o `rm "$X"`, puede evitarlos. CI lo detecta en la PR y, si lo activas, el sandbox lo contiene en tu máquina.
 - En modo `solo`, quien aprueba es la misma persona que pide el trabajo; la etiqueta solo prueba que alguien con acceso la puso. Si el agente usa tus credenciales de GitHub con permisos de escritura, GitHub no distingue entre tú y él. Un token que pueda abrir PR también puede poner etiquetas: los hooks bloquean los comandos habituales, pero no todos.
 - Una PR que modifica `.github/workflows/` puede alterar los propios checks: por eso `.github/` está en CODEOWNERS y exige revisión humana atenta. Tampoco basta con mirar esa PR: GitHub asocia los checks al commit, y un workflow cambiado en otra rama podría publicar un check con el mismo nombre. Lo que lo impide es que el token del agente no tenga permiso para cambiar workflows.
 - `secrets` no ve lo que gitleaks excluye por defecto (`package-lock.json`, `go.sum`, `node_modules/`, `vendor/github.com/`, `.svg`, `.pdf`, `.bin`…) ni un secreto en un fichero UTF-16.

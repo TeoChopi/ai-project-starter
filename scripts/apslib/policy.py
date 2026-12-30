@@ -5,14 +5,17 @@ normal de permisos). Son *best effort* en local; CI (`aps.py gate`) es el respal
 """
 from __future__ import annotations
 
+import bisect
+import glob
+import itertools
 import json
 import os
 import re
-import shlex
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, List, Optional, Tuple
+from typing import Iterator, List, Optional, Set, Tuple
 
+from . import gitutil, shell
 from .approved import epic_changes, has_conflict, requirement_changes
 from .project import (
     ACTIVE_STATUSES,
@@ -22,6 +25,7 @@ from .project import (
     LOCKED_STATUSES,
     STATUSES,
     Project,
+    glob_filter,
     match_glob,
     parse_front_matter,
     repeated_json_keys,
@@ -292,10 +296,6 @@ def _decide_epics_edit(rel: str, old_text: str, new_text: str) -> Optional[Decis
 # ---------------------------------------------------------------------------
 # Bash
 # ---------------------------------------------------------------------------
-_SEP = re.compile(r"\s*(?:&&|\|\||;|\||&|\n)\s*")
-WRITE_CMDS = {"rm", "mv", "cp", "tee", "truncate", "chmod", "chown", "ln", "install", "dd", "touch", "unlink", "rmdir", "shred"}
-READ_CMDS = {"cat", "less", "more", "head", "tail", "grep", "rg", "awk", "sed", "cut", "sort", "uniq", "base64", "xxd", "od", "strings", "source", ".", "cp", "mv", "scp", "rsync", "tar", "zip", "openssl", "gpg", "python", "python3", "node", "ruby", "perl", "jq", "yq", "diff", "nl", "bat", "vi", "vim", "nano", "code"}
-
 DENY_PATTERNS = [
     (re.compile(r"--no-verify\b"), "Saltarse los hooks de git (--no-verify) no está permitido."),
     (re.compile(r"\bgit\s+commit\b[^;&|\n]*\s-[a-zA-Z]*n[a-zA-Z]*(\s|$)"), "Saltarse los hooks de git (commit -n) no está permitido."),
@@ -310,6 +310,8 @@ DENY_PATTERNS = [
     (re.compile(r"\bgh\s+(pr|issue)\s+edit\b[^;&|\n]*--(add|remove)-label"), "Las etiquetas de aprobación las pone una persona."),
     (re.compile(r"\bgh\s+label\b"), "Gestionar etiquetas es una acción humana."),
     (re.compile(r"\bgh\s+api\b[^;&|\n]*(/reviews|/labels|/merge|/protection|/rulesets|/collaborators)"), "Esa llamada a la API cambia aprobaciones, etiquetas o protección de ramas."),
+    (re.compile(r"\b(curl|wget)\b[^;|\n]*\bapi\.github\.com[^;|\n]*(/reviews|/labels|/merge|/protection|/rulesets|/collaborators)"), "Esa llamada a la API cambia aprobaciones, etiquetas o protección de ramas."),
+    (re.compile(r"\b(gh\s+api|curl|wget)\b.*\bgraphql\b.*\b(\w*Labels\w*|mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|(add|submit)PullRequestReview|\w+(BranchProtectionRule|RepositoryRuleset))\b", re.S), "Esa llamada a la API cambia aprobaciones, etiquetas o protección de ramas."),
     (re.compile(r"\b(curl|wget)\b[^\n|;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b"), "Descargar y ejecutar scripts remotos no está permitido."),
     (re.compile(r"\b(ba|z)?sh\s+<\(\s*(curl|wget)\b"), "Descargar y ejecutar scripts remotos no está permitido."),
     (re.compile(r"\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(-[a-zA-Z]+\s+)*(/|~|\$HOME|\.\.?|\*)(\s|/?$)"), "Borrado recursivo de una ruta raíz no permitido."),
@@ -318,7 +320,8 @@ DENY_PATTERNS = [
     (re.compile(r"\bgit\s+config\b(?![^;&|\n]*--(get|list)\b)"), "Cambiar la configuración de git es una acción humana."),
 ]
 ASK_PATTERNS = [
-    (re.compile(r"\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f|checkout\s+--\s+\.|restore\s+(--\S+\s+)*\.(\s|$)|stash\s+(drop|clear))"), "Operación de git destructiva: confirma que no pierdes trabajo."),
+    (re.compile(r"\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f|checkout\s+--\s+\.|restore\s+(?!--staged\s+\.(\s|$))(--\S+\s+)*\.(\s|$)|stash\s+(drop|clear))"), "Operación de git destructiva: confirma que no pierdes trabajo."),
+    (re.compile(r"\bgit\s+(branch\b[^;&|\n]*\s(-[a-zA-Z]*[Df][a-zA-Z]*|--force)(\s|$)|(switch|checkout)\b[^;&|\n]*\s(--discard-changes|--force|-f)(\s|$)|worktree\s+remove\b[^;&|\n]*\s(--force|-f+)(\s|$))"), "Operación de git destructiva: confirma que no pierdes trabajo."),
     (re.compile(r"\bgh\s+api\b[^;&|\n]*(-X|--method)\s*(POST|PUT|PATCH|DELETE)\b"), "Llamada de escritura a la API de GitHub."),
     (re.compile(r"\bgit\s+push\b"), "Publicar commits en el remoto: confirma la rama de destino."),
     (re.compile(r"\b(npm|pnpm|yarn|bun)\s+(install|i|add)\s+(?!-)[^;&|\n]+|\bpip3?\s+install\s+(?!-r\b|-e\s+\.)[^;&|\n]+|\buv\s+(add|pip\s+install)\b|\bpoetry\s+add\b|\bcargo\s+add\b|\bgo\s+get\b|\bgem\s+install\b|\bbrew\s+install\b|\bbundle\s+add\b|\bswift\s+package\s+add-dependency\b"),
@@ -329,31 +332,6 @@ ASK_PATTERNS = [
 # En un Mac, Git y APS.py ejecutan git y aps.py. Solo se igualan los nombres de programa: en las opciones, «-n» y «-N» no son lo mismo.
 _PROGRAMS = re.compile(r"\b(git|gh|aps\.py|curl|wget|sudo|(?:ba|z|da)?sh|rm|npm|pnpm|yarn|bun|gradlew?|fastlane|twine|cargo|pod|docker|firebase|vercel|terraform|"
                        r"kubectl|claude|pip3?|uv|poetry|go|gem|brew|bundle|swift|python3?|node|ruby|perl|deno)\b", re.I)
-
-
-def _segments(command: str) -> List[List[str]]:
-    segs = []
-    for part in _SEP.split(command):
-        part = part.strip()
-        if not part:
-            continue
-        try:
-            toks = shlex.split(part, posix=True)
-        except ValueError:
-            toks = part.split()
-        # quita prefijos de entorno (VAR=x cmd) y envoltorios habituales
-        while toks and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[0]) or toks[0].lower() in {"sudo", "env", "command", "builtin", "time", "nice", "nohup", "timeout"}):
-            if toks[0].lower() == "timeout" and len(toks) > 1:
-                toks = toks[2:]
-            else:
-                toks = toks[1:]
-        if toks:
-            segs.append(toks)
-    return segs
-
-
-def _redirect_targets(command: str) -> List[str]:
-    return [m.group(1) for m in re.finditer(r"(?:^|[^0-9&<>])(?:[0-9])?>>?\s*([^\s;&|<>]+)", command)]
 
 
 def _norm_rel(project: Project, token: str) -> Optional[str]:
@@ -367,132 +345,252 @@ def _norm_rel(project: Project, token: str) -> Optional[str]:
     return project.on_disk(os.path.normpath(token).replace("\\", "/"))
 
 
+def _expand(base: Path, pattern: str) -> List[Path]:
+    """Lo que encuentra la shell con ese comodín. No incluye los ficheros ocultos, salvo que el patrón empiece por punto."""
+    if not any(ch in pattern for ch in "*?[") or "\n" in pattern or pattern.count("/") > 40:
+        return []
+    pattern = os.path.expanduser(pattern)
+    try:
+        if "**" not in pattern:
+            return [Path(hit) for hit in itertools.islice(glob.iglob(os.path.join(glob.escape(str(base)), pattern)), 300)]
+        # Con glob, `**` sigue los enlaces a carpetas: en un monorepo con paquetes enlazados entre sí no acaba nunca.
+        top = Path("/") if os.path.isabs(pattern) else base
+        pattern = pattern.lstrip("/")
+        matches = glob_filter([pattern])  # también da por bueno lo que cuelga de lo que coincide
+        entries = (os.path.relpath(e, top).replace(os.sep, "/") for e in itertools.islice(_walk(top / re.split(r"[*?[]", pattern)[0].rpartition("/")[0]), 50000))
+        hits = (e for e in entries if matches(e) and (pattern.endswith("**") or not matches(e.rpartition("/")[0] or "\n")))
+        return [top / e for e in itertools.islice(hits, 300)]
+    except (ValueError, OSError, RecursionError, re.error):
+        return []
+
+
+def _walk(start: Path) -> Iterator[str]:
+    for folder, dirs, names in os.walk(start):
+        dirs[:] = [d for d in dirs if d not in {".git", "node_modules"}]
+        yield from (os.path.join(folder, name) for name in [*dirs, *names])
+
+
 def _word_paths(project: Project, token: str) -> List[str]:
     """Rutas candidatas dentro de un token: el propio token, palabras embebidas (scripts en línea) y globs."""
     out = []
-    for cand in [token, *re.findall(r"[\w.~$/+-]+", token)]:
+    for cand in dict.fromkeys([token, *re.findall(r"[\w.~$/+-]+", token)]):
         rel = _norm_rel(project, cand)
         if rel:
             out.append(rel)
-        if any(ch in cand for ch in "*?[") and not cand.startswith(("-", "/", "~")) and "**" not in cand:
-            try:
-                for hit in sorted(project.root.glob(cand))[:200]:
-                    r = _norm_rel(project, str(hit))
-                    if r:
-                        out.append(r)
-            except (ValueError, OSError):
-                pass
+        if not cand.startswith(("-", "/", "~")):
+            out += [r for r in (_norm_rel(project, str(hit)) for hit in _expand(project.root, cand)) if r]
     return out
 
 
-def _diff_paths(project: Project, diff_file: str) -> List[str]:
-    p = Path(diff_file)
-    p = p if p.is_absolute() else project.root / p
-    if not p.is_file():
-        return []
-    paths = []
-    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
-        m = re.match(r"^(?:\+\+\+|---) (?:[ab]/)?(\S+)", line) or re.match(r"^diff --git a/(\S+) b/(\S+)", line)
-        if m:
-            paths.extend(g for g in m.groups() if g and g != "/dev/null")
-    return paths
+def _places(base: Path, written: str) -> List[Path]:
+    """Dónde está en el disco una ruta escrita en un comando que se ejecuta en `base`.
+
+    Lo que devuelve se mira con os.path: Path.is_dir() y similares fallan si el disco no admite el nombre.
+    """
+    written = re.sub(r"^\$(PWD|\{PWD\})(?=/|$)", ".", written)
+    return [base / os.path.expanduser(written), *_expand(base, written)]
 
 
-def _write_targets(project: Project, toks: List[str], command: str) -> List[str]:
-    """Ficheros que un segmento de shell escribe, mueve o borra (best effort)."""
-    prog = os.path.basename(toks[0]).lower()  # en un Mac, RM también ejecuta rm
-    args = [a for a in toks[1:] if not a.startswith("-")]
-    if prog in {"cp", "install", "ln"}:
-        return args[-1:] if len(args) >= 2 else []
-    if prog in {"mv", "rm", "unlink", "shred", "truncate", "touch", "tee", "chmod", "chown", "rmdir"}:
-        return args[1:] if prog in {"chmod", "chown"} else args
-    if prog == "dd":
-        return [a[3:] for a in toks[1:] if a.startswith("of=")]
-    if prog in {"sed", "perl"} and any(a.startswith("-i") or a == "-pi" for a in toks[1:]):
-        return args
-    if prog == "patch":
-        files = [toks[i + 1] for i, a in enumerate(toks[:-1]) if a in {"-i", "--input"}]
-        files += [m.group(1) for m in re.finditer(r"<\s*([^\s;&|]+)", command)]
-        return [x for f in files for x in _diff_paths(project, f)]
-    if prog == "git" and len(toks) > 1:
-        sub = toks[1]
-        rest = [a for a in toks[2:] if not a.startswith("-")]
-        if sub == "apply":
-            return [x for f in rest for x in _diff_paths(project, f)]
-        if sub in {"checkout", "restore", "rm", "mv"}:
-            return [a for a in rest if a != "--"]
-    return []
+def _located(project: Project, place: Path, follow: bool = True) -> Set[str]:
+    """Rutas del proyecto a las que equivale, resolviendo enlaces y «..».
+
+    Sin `follow`, el último tramo no se resuelve: borrar un enlace no borra aquello a lo que apunta.
+    """
+    try:
+        found = {project.locate(place)} if follow or place.name in {"", ".."} else set()
+        parent = project.locate(place.parent)
+    except (OSError, RuntimeError, ValueError):
+        return set()  # un nombre que el disco no admite
+    if parent is not None and place.name not in {"", ".."}:
+        found.add(project.on_disk(place.name if parent == "." else f"{parent}/{place.name}"))
+    elif parent is None and not os.path.islink(place) and place.resolve() in (project.root, *project.root.parents):
+        found.add(".")  # la carpeta del proyecto, o una que lo contiene
+    return {rel for rel in found if rel}
+
+
+def _copied(project: Project, target: shell.Target, base: Path) -> Iterator[str]:
+    """Los ficheros que pisa una copia: si el destino es una carpeta, los que se llaman como lo copiado."""
+    for dest in _places(base, target.path):
+        inside = os.path.isdir(dest) or target.path.endswith("/")
+        for written in target.sources:
+            for source in _places(base, written):
+                content_only = written.endswith("/.") or source.name in {"", ".."} or (target.prog == "rsync" and written.endswith("/"))
+                rels = _located(project, dest if content_only or not inside else dest / source.name)
+                yield from rels
+                if not rels or not os.path.isdir(source):
+                    continue
+                copied = (os.path.relpath(os.path.join(folder, name), source).replace(os.sep, "/") for folder, _, names in os.walk(source) for name in names)
+                for rel in itertools.islice(copied, 5000):
+                    yield from (rel if r == "." else f"{r}/{rel}" for r in rels)
+
+
+def _deny_change(project: Project, target: shell.Target, rel: str, locks: List[Tuple[str, str]], maint: bool, whole: bool = True) -> Optional[Decision]:
+    """¿Puede un comando cambiar este fichero? `whole`: es la ruta del comando, no algo que cuelga de ella."""
+    if project.is_protected(rel) and not maint:
+        return Decision("deny", f"El comando ({target.prog}) modifica {rel}, que es una ruta protegida. {HUMAN_HINT}")
+    if project.is_governed(rel):
+        return Decision("deny", f"El comando ({target.prog}) modifica {rel}. Edita tareas, épicas y documentos gobernados con las herramientas de edición, para que se apliquen las reglas de estado y aprobación.")
+    # Mover una carpeta con tests dentro es normal al reorganizar el código; borrarla, no.
+    overwrites = target.prog in {*shell.MOVES, "git mv"} and target.sources and os.path.isfile(project.root / rel)
+    if (target.how == "delete" or (target.how == "move" and whole) or overwrites) and _is_test(project, rel, target.path if whole else rel):
+        return Decision("deny", f"Borrar o mover tests ({rel}) requiere aprobación humana. Marca la tarea blocked y explica el motivo.")
+    return _locked_test(rel, locks)
+
+
+class _Files:
+    """Los ficheros del proyecto, para saber qué cuelga de una carpeta. Sin lo que git ignora: `rm -rf build` es normal."""
+
+    def __init__(self, project: Project, locks: List[Tuple[str, str]]) -> None:
+        self.root = project.root
+        self.patterns = [*project.protected_globs(), *project.governed_globs(), *project.cfg("test_globs"), *(pattern for _, pattern in locks)]
+        self.found: Optional[List[str]] = None
+
+    def under(self, rel: str) -> List[str]:
+        """Solo los que pueden estar sujetos a alguna regla."""
+        if self.found is None:
+            self.found = sorted(filter(glob_filter(self.patterns), gitutil.files(self.root)))
+        if rel == ".":
+            return self.found
+        start = bisect.bisect_left(self.found, rel + "/")
+        return self.found[start:bisect.bisect_left(self.found, rel + "0", start)]  # «0» va justo detrás de «/»
+
+
+def _decide_target(project: Project, target: shell.Target, bases: List[Path], locks: List[Tuple[str, str]], files: _Files, maint: bool) -> Optional[Decision]:
+    if target.path.startswith(("-", "/dev/")) or (target.sources and target.path.startswith(("$", "`"))):
+        return None  # no se sabe adónde va la copia: casi siempre, a una carpeta temporal
+    rels: List[str] = []
+    for base in bases:
+        if target.sources:
+            rels += _copied(project, target, base)
+        rels += [rel for place in _places(base, target.path) for rel in sorted(_located(project, place, follow=target.how == "write"))]
+    rels = list(dict.fromkeys(rels))
+    for rel in rels:
+        decision = _deny_change(project, target, rel, locks, maint) if rel != "." else None
+        if decision:
+            return decision
+    for rel in rels if target.deep else []:
+        folder = project.root / rel
+        if os.path.isdir(folder) and (target.prog == "find" or not os.path.islink(folder)):
+            cut = 0 if rel == "." else len(rel) + 1
+            for path in files.under(rel):
+                decision = _deny_change(project, target, path, locks, maint, whole=False) if target.only is None or target.only(path[cut:]) else None
+                if decision:
+                    return decision
+    return None
+
+
+class _Folders:
+    """En qué carpetas puede estar ejecutándose un comando, según los `cd` anteriores."""
+
+    def __init__(self, root: Path, cwd: Optional[str]) -> None:
+        start = [root, Path(cwd)] if cwd and os.path.isdir(cwd) and Path(cwd) != root else [root]
+        self.root, self.known = root, {(): start}
+
+    def _enter(self, bases: List[Path], folder: str, how: str = "sure") -> List[Path]:
+        if "mktemp" in folder:
+            return [Path("/tmp/mktemp")]
+        found = [Path(os.path.normpath(p)) for base in bases for p in _places(base, folder)]
+        if folder == "-" or "$" in folder or "`" in folder:
+            return list(dict.fromkeys([self.root, *bases, *found]))[:8]  # no se sabe adónde va: puede volver al proyecto
+        real = [p for p in found if os.path.isdir(p)]
+        if real and how != "maybe":
+            return list(dict.fromkeys(real))[:8]
+        if how == "sure" and os.path.isabs(os.path.expanduser(folder)):
+            return found[:8]  # la habrá creado antes el propio comando
+        return list(dict.fromkeys([*bases, *found]))[:8]  # una carpeta que no existe, o un `cd` que quizá no se ejecute: puede seguir donde estaba
+
+    def of(self, cmd: shell.Command) -> List[Path]:
+        for n in range(len(cmd.dirs)):
+            if cmd.dirs[:n + 1] not in self.known:
+                self.known[cmd.dirs[:n + 1]] = self._enter(self.known[cmd.dirs[:n]], *cmd.dirs[n])
+        bases = self.known[cmd.dirs]
+        for folder in shell.git_args(cmd.words)[0] if cmd.prog == "git" else []:
+            bases = self._enter(bases, folder)
+        return bases
+
+
+def _read_words(cmd: shell.Command) -> List[str]:
+    """Los argumentos en los que buscar secretos, sin los que sirven para dejarlos fuera: ':!.env', --exclude=.env."""
+    out, words = [], [*cmd.words[1:], *cmd.reads, *cmd.writes, *([cmd.code] if cmd.code not in cmd.words else [])]
+    for i, w in enumerate(words):
+        before = words[i - 1] if i else ""
+        if cmd.prog == "git" and re.match(r":(!|\^|\((\w+,)*exclude)", w):
+            continue
+        if cmd.prog in {"grep", "egrep", "rg", "ugrep", "tar", "rsync", "du", "diff"} and (
+                w.startswith(("--exclude=", "--exclude-dir=", "--glob=!")) or before in {"--exclude", "--exclude-dir"}
+                or (before in {"-g", "--glob", "--iglob"} and w.startswith("!"))):
+            continue
+        out.append(w)
+    return out
 
 
 def _on_protected_branch(project: Project) -> bool:
-    from . import gitutil
-
     try:
         return gitutil.is_repo(project.root) and gitutil.current_branch(project.root) in {"main", "master"}
     except Exception:
         return False
 
 
-def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> Optional[Decision]:
-    cmd = command or ""
-    known = _PROGRAMS.sub(lambda m: m.group().lower(), cmd)
+def decide_bash(project: Project, command: str, env: Optional[dict] = None, cwd: Optional[str] = None) -> Optional[Decision]:
+    raw = command or ""
+    known = _PROGRAMS.sub(lambda m: m.group().lower(), raw)
+    cmds = shell.commands(raw, {"CLAUDE_PROJECT_DIR": [str(project.root)]})
+    folders = _Folders(project.root, cwd)
+    # Los patrones se buscan en el texto y en los comandos ya leídos: `git -C . push`, `"git" push` o `gh pr -R o/r merge`.
+    texts = (known, shell.plain(cmd for cmd in cmds if cmd.prog == "gh" or any(project.locate(base) for base in folders.of(cmd))))
     for rx, why in DENY_PATTERNS:
-        if rx.search(known):
+        if any(rx.search(text) for text in texts):
             return Decision("deny", f"{why} {HUMAN_HINT}")
+    for cmd in cmds:
+        args = shell.gh_args(cmd.words) if cmd.prog == "gh" else shell.git_args(cmd.words)[1] if cmd.prog == "git" else []
+        if args[:1] in (["diff"], ["log"], ["show"]) and any(re.match(r"--output(=|$)", a) for a in args):
+            return Decision("deny", f"`git {args[0]} --output` escribe en un fichero, y `git {args[0]}` está permitido sin preguntar. Usa una redirección: `git {args[0]} … > fichero`.")
+        if args[:1] == ["pr"] and args[1:2] in (["create"], ["new"]) and any(re.match(r"--label(=|$)|-[dfew]*l", a) for a in args[2:]):
+            return Decision("deny", f"Las etiquetas de aprobación las pone una persona: crea la PR sin --label. {HUMAN_HINT}")
 
-    if re.search(r"\bgit\s+commit\b", known) and _on_protected_branch(project):
+    maint = maintenance(env)
+    if any(shell.runs_git_commit(cmd) and any(project.locate(base) for base in folders.of(cmd)) for cmd in cmds) \
+            and _on_protected_branch(project):
         return Decision("deny", "Estás en una rama protegida: crea la rama de la fase antes de hacer commit "
                                 "(docs/WORKFLOW.md → Ramas y PR), p. ej. `git switch -c spec/001-slug`.")
 
-    segs = _segments(cmd)
-    maint = maintenance(env)
-    locks: Optional[List[Tuple[str, str]]] = None  # solo se leen las tareas si el comando escribe algo
-
     # 1) acceso a secretos desde la shell (también dentro de scripts en línea y globs)
-    for toks in segs:
-        for tok in toks[1:]:
-            for rel in _word_paths(project, tok):
+    for cmd in cmds:
+        for word in _read_words(cmd):
+            rels = _word_paths(project, word)
+            links = [base / word for base in folders.of(cmd) if len(word) < 1000 and os.path.islink(base / word)]
+            for rel in [*rels, *(rel for link in links for rel in _located(project, link))]:
                 if project.is_secret(rel):
                     return Decision("deny", f"El comando accede a {rel}, que es un fichero de secretos. Los agentes no leen secretos. {HUMAN_HINT}")
-    for target in _redirect_targets(cmd):
-        rel = _norm_rel(project, target)
-        if rel and project.is_secret(rel):
-            return Decision("deny", f"Escribir en {rel} (secretos) no está permitido.")
 
     # 2) escrituras desde la shell sobre rutas gobernadas
-    targets: List[Tuple[str, str]] = []
-    for toks in segs:
-        for t in _write_targets(project, toks, cmd):
-            prog = os.path.basename(toks[0]).lower()
-            targets.append((prog + (" " + toks[1] if prog == "git" and len(toks) > 1 else ""), t))
-    for t in _redirect_targets(cmd):
-        targets.append((">", t))
-    for prog, raw in targets:
-        rel = _norm_rel(project, raw)
-        if not rel:
-            continue
-        if project.is_protected(rel) and not maint:
-            return Decision("deny", f"El comando ({prog}) modifica {rel}, que es una ruta protegida. {HUMAN_HINT}")
-        if project.is_governed(rel):
-            return Decision("deny", f"El comando ({prog}) modifica {rel}. Edita tareas, épicas y documentos gobernados con las herramientas de edición, para que se apliquen las reglas de estado y aprobación.")
-        if prog in {"rm", "unlink", "shred", "git rm", "mv", "git mv"} and _is_test(project, rel, raw):
-            return Decision("deny", f"Borrar o mover tests ({rel}) requiere aprobación humana. Marca la tarea blocked y explica el motivo.")
-        locks = _locks(project) if locks is None else locks
-        locked = _locked_test(rel, locks)
-        if locked:
-            return locked
+    targets = [(target, folders.of(cmd)) for cmd in cmds for target in shell.write_targets(cmd)]
+    for cmd in cmds:
+        for place in {p for written in shell.diff_files(cmd) for base in folders.of(cmd) for p in _places(base, written) if os.path.isfile(p)}:
+            targets += [(shell.Target(cmd.prog, path), folders.of(cmd)) for path in shell.paths_in_diff(place.read_text(encoding="utf-8", errors="replace"))]
+    scripts = [cmd for cmd in cmds if shell.SCRIPT_WRITES.search(cmd.code)]
+    locks = _locks(project) if targets or scripts else []  # solo se leen las tareas si el comando escribe algo
+    files = _Files(project, locks)
+    for target, bases in targets:
+        decision = _decide_target(project, target, bases, locks, files, maint)
+        if decision:
+            return decision
 
-    # 3) scripts en línea que escriben en ficheros gobernados (python -c, node -e...)
-    if re.search(r"\b(python3?|node|ruby|perl|deno|bun)\b[^;&|\n]*\s-(c|e|p)\b", known) and re.search(r"(open\(|write|writeFile|unlink|remove|rename|copy|replace)", cmd):
-        for toks in segs:
-            for tok in toks:
-                for rel in _word_paths(project, tok):
-                    if (project.is_protected(rel) and not maint) or project.is_governed(rel):
-                        return Decision("deny", f"Un script en línea modifica {rel}. Usa las herramientas de edición para que se apliquen las reglas.")
+    # 3) scripts en línea que escriben en ficheros gobernados (python -c, node -e, python3 <<EOF...)
+    for cmd in scripts:
+        how = "delete" if shell.SCRIPT_DELETES.search(cmd.code) else "write"
+        whole_folders = bool(re.search(r"rmtree|rmSync|FileUtils\.rm", cmd.code))
+        for path in shell.script_paths(cmd.code, cmd.words[1:]):
+            if not whole_folders and os.path.isdir(project.root / path):
+                continue  # d['scripts']['test'] no es la carpeta: en una carpeta no se puede escribir
+            decision = _decide_target(project, shell.Target("script en línea", path, how, deep=whole_folders), folders.of(cmd), locks, files, maint)
+            if decision:
+                return decision
 
-
+    if any(map(shell.xargs_changes_files, cmds)):
+        return Decision("ask", "`xargs` cambia ficheros que no se ven en el comando: confirma cuáles son.")
     for rx, why in ASK_PATTERNS:
-        if rx.search(known):
+        if any(rx.search(text) for text in texts):
             return Decision("ask", why)
     return None
 
@@ -500,8 +598,3 @@ def decide_bash(project: Project, command: str, env: Optional[dict] = None) -> O
 def project_from_hook_input(payload: dict) -> Project:
     root = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd()
     return Project.load(Project.find_root(Path(root)))
-
-
-def iter_tokens(command: str) -> Iterable[str]:  # utilidad para tests
-    for seg in _segments(command):
-        yield from seg

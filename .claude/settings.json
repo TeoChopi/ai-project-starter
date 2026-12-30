@@ -73,7 +73,7 @@
       "Bash(python3 scripts/aps.py verify *)",
       "Bash(python3 scripts/aps.py metrics *)",
       "Bash(python3 scripts/aps.py doctor *)",
-      "Bash(python3 -m unittest *)",
+      "Bash(python3 -m unittest discover -s scripts/tests -t scripts/tests)",
       "Bash(git status *)",
       "Bash(git diff *)",
       "Bash(git log *)",
