@@ -259,3 +259,16 @@
 - Dependencia nueva, solo en CI y en un job sin secretos: `copier==9.19.3` (PyPI, licencia MIT, repositorio copier-org/copier). Es la herramienta con la que se crean los proyectos.
 - Descartado: no copiar los tests a los proyectos (son los que dicen si los hooks siguen funcionando allí); imitar a Copier en un test (no vería un error de `copier.yml`).
 - Tipo: Confirmada por Teo al aprobar la PR #50 (2026-12-31).
+
+### D-043 — El tablero externo es opcional, y su token solo lo usa la rama principal (2026-12-31)
+- Contexto: Teo quiere ver en Trello el estado de las tareas de Siddhara sin moverlas a mano. Otros proyectos no usarán Trello, o no querrán ningún tablero.
+- Elegido:
+  - Apagado por defecto. Copier pregunta, y sin tablero los dos workflows ni se copian.
+  - Una parte común (`apslib/board.py`) que decide qué se enseña, y un conector por herramienta (`scripts/connectors/`). Solo se incluye el de Trello, que es el que se puede probar.
+  - Dos workflows: `board-signal` se ejecuta en cualquier rama y solo avisa; `board` usa el token y ejecuta siempre el código de la rama principal. El token está en un entorno de GitHub cerrado a esa rama, y `aps.py github --apply` lo crea.
+  - Un solo sentido. «Lista para empezar» y «Hecho» solo salen de la rama principal, porque son decisiones de una persona. El título también: de una rama sin fusionar solo se lee el estado.
+- Coste: en un repositorio privado hace falta un plan de pago de GitHub, por los entornos.
+- Descartado: ejecutar la sincronización en cada push de cualquier rama con el token en los secretos del repositorio (una rama podría cambiar el script y llevárselo antes de que nadie la revise); un `schedule` cada pocos minutos (tarda más y gasta minutos sin cambios); incluir conectores que no se pueden probar.
+- La revisión de seguridad pidió cambios, ya hechos con tests: un nombre de rama podía colar opciones a git; `doctor` no veía un tag, ni los secretos de la organización; una rama podía agotar el tiempo del job o tapar lo que dice la principal con una fecha falsa; dos proyectos se pisaban las tarjetas.
+- Sin verificar: que GitHub cierre el entorno también con `deployment: false` (su documentación dice que sí, y el paso 2 de la guía lo comprueba antes de guardar el token), el conector contra el Trello real, y la cadena de los dos workflows en GitHub, que solo funciona cuando están en la rama principal.
+- Tipo: Propuesta. Se confirma al aprobar la PR de la v2.5.0.

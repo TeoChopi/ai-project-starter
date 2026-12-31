@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 from . import gitutil, rules
+from .board import ENVIRONMENT, SECRETS, WORKFLOWS
 from .project import Project
 
 RULESET_NAME = "proteger-main"
@@ -248,6 +249,7 @@ def github_checks(project: Project, runner: Runner = None) -> List[Check]:
         out.append(Check("ok", f"Existe la etiqueta {label}") if code == 0
                    else Check("fail", f"Falta la etiqueta {label}", "python3 scripts/aps.py github --apply"))
 
+    out.extend(board_checks(project, slug, default, runner))
     code, out_s, err = runner(["api", f"repos/{slug}/rules/branches/{default}"])
     if code != 0 and PRO_MESSAGE in err:
         out.append(Check("fail", "Repositorio privado con GitHub Free: GitHub no permite rulesets ni proteger ramas. "
@@ -262,6 +264,78 @@ def github_checks(project: Project, runner: Runner = None) -> List[Check]:
         out.append(Check("warn", f"No puedo comprobar si {PRODUCT_WORKFLOW} está en la rama principal ({err})"))
     out.extend(evaluate_branch_rules(json.loads(out_s or "[]"), mode, repo.get("allow_rebase_merge", True), product is not False))
     return out
+
+
+def _who_can_use_it(slug: str, runner: Runner) -> Tuple[Optional[List[Tuple[str, str]]], str]:
+    """([(nombre, tipo)] de las ramas y tags que pueden usar los secretos del tablero, error). None: cualquiera, o no hay entorno."""
+    code, out, err = runner(["api", f"repos/{slug}/environments/{ENVIRONMENT}"])
+    if code != 0:
+        return None, "no existe" if "HTTP 404" in err else err.strip()[:120]
+    if not (json.loads(out).get("deployment_branch_policy") or {}).get("custom_branch_policies"):
+        return None, ""
+    code, out, err = runner(["api", f"repos/{slug}/environments/{ENVIRONMENT}/deployment-branch-policies?per_page=100"])
+    return ([(p.get("name"), p.get("type") or "branch") for p in json.loads(out).get("branch_policies", [])], "") if code == 0 else (None, err.strip()[:120])
+
+
+def _secret_names(path: str, runner: Runner) -> Tuple[Optional[set], str]:
+    """(nombres de los secretos, error). None si no se pueden ver todos: entonces no se puede decir que falte ninguno."""
+    code, out, err = runner(["api", f"{path}?per_page=100"])
+    if code != 0:
+        return None, err.strip()[:120]
+    data = json.loads(out)
+    names = {s.get("name") for s in data.get("secrets", [])}
+    return (names, "") if data.get("total_count", 0) <= len(names) else (None, "hay más de 100")
+
+
+def board_checks(project: Project, slug: str, default: str, runner: Runner) -> List[Check]:
+    """El token del tablero suele abrir toda la cuenta de una persona: solo lo puede usar la rama principal."""
+    if not project.cfg("board")["connector"]:
+        return []
+    missing = [w for w in WORKFLOWS if not (project.root / w).exists()]
+    if missing:
+        return [Check("fail", f"Tablero: falta {', '.join(missing)}, así que no se actualiza", "copier update --trust, y elige el tablero cuando pregunte (capítulo 8 de la guía)")]
+    allowed, err = _who_can_use_it(slug, runner)
+    if err == "no existe":
+        return [Check("fail", f"Tablero: falta el entorno «{ENVIRONMENT}» en GitHub", "python3 scripts/aps.py github --apply")]
+    if err:
+        return [Check("warn", f"Tablero: no puedo comprobar quién puede usar su token ({err})")]
+    out: List[Check] = []
+    others = sorted(f"{kind} {name}" for name, kind in allowed or [] if (name, kind) != (default, "branch"))
+    if allowed is None:
+        out.append(Check("fail", "Tablero: cualquier rama puede usar su token", "python3 scripts/aps.py github --apply"))
+    elif others:
+        out.append(Check("fail", f"Tablero: también pueden usar su token {others}", f"GitHub → Settings → Environments → {ENVIRONMENT}: deja solo la rama {default}"))
+    elif not allowed:
+        out.append(Check("fail", "Tablero: ninguna rama puede usar su token, así que no se actualiza", "python3 scripts/aps.py github --apply"))
+    for path, where in (("actions/secrets", "del repositorio"), ("actions/organization-secrets", "de la organización")):
+        names, err = _secret_names(f"repos/{slug}/{path}", runner)
+        if names is None:
+            out.append(Check("warn", f"Tablero: no puedo comprobar si su token está también en los secretos {where} ({err})"))
+        elif names & set(SECRETS):
+            out.append(Check("fail", f"Tablero: {sorted(names & set(SECRETS))} está en los secretos {where}, donde lo puede leer cualquier rama",
+                             f"bórralo de Settings → Secrets and variables → Actions, y déjalo solo en el entorno «{ENVIRONMENT}»"))
+    if not out:
+        out.append(Check("ok", f"Tablero: solo {default} puede usar su token"))
+    names, err = _secret_names(f"repos/{slug}/environments/{ENVIRONMENT}/secrets", runner)
+    if names is None:
+        out.append(Check("warn", f"Tablero: no puedo comprobar si están sus secretos ({err})"))
+    elif not names >= set(SECRETS):
+        out.append(Check("fail", f"Tablero: faltan secretos en el entorno: {sorted(set(SECRETS) - names)}", "capítulo 8 de la guía"))
+    return out
+
+
+def board_steps(project: Project, slug: str, default: str, runner: Runner) -> List[Tuple[str, List[str], Optional[str]]]:
+    """Lo que falta para que solo la rama principal pueda usar los secretos del tablero."""
+    if not project.cfg("board")["connector"]:
+        return []
+    allowed, _ = _who_can_use_it(slug, runner)
+    path, steps = f"repos/{slug}/environments/{ENVIRONMENT}", []
+    if allowed is None:
+        policy = {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}
+        steps.append((f"Crear el entorno «{ENVIRONMENT}» para el token del tablero", ["api", "-X", "PUT", path, "--input", "-"], json.dumps(policy)))
+    if (default, "branch") not in (allowed or []):
+        steps.append((f"Dejar que solo {default} use ese entorno", ["api", "-X", "POST", f"{path}/deployment-branch-policies", "--input", "-"], json.dumps({"name": default, "type": "branch"})))
+    return steps
 
 
 def print_checks(title: str, checks: List[Check]) -> None:
@@ -314,6 +388,13 @@ def apply_github(project: Project, apply: bool, runner: Runner = None) -> int:
     else:
         steps.append((f"Crear el ruleset {RULESET_NAME} (modo {mode})",
                       ["api", "-X", "POST", f"repos/{slug}/rulesets", "--input", "-"], body))
+
+    if project.cfg("board")["connector"]:
+        code, out_s, err = runner(["api", f"repos/{slug}"])
+        if code != 0:
+            print(f"❌ No puedo leer {slug} en GitHub ({err.strip()[:120]})", file=sys.stderr)
+            return 1
+        steps += board_steps(project, slug, json.loads(out_s).get("default_branch", "main"), runner)
 
     print(f"Repositorio: {slug} · modo {mode}")
     for title, _, _ in steps:

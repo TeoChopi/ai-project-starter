@@ -40,6 +40,31 @@
         "timeout_seconds": {"type": "integer", "minimum": 10}
       }
     },
+    "board": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["connector", "url", "columns"],
+      "description": "Tablero externo donde ver las tareas (opcional). Guía, capítulo 8.",
+      "properties": {
+        "connector": {"type": "string", "pattern": "^([a-z][a-z0-9_]*)?$", "description": "Fichero de scripts/connectors/ sin .py. Vacío: sin tablero."},
+        "url": {"type": "string"},
+        "columns": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["backlog", "needs_definition", "ready", "in_progress", "automated_validation", "human_review", "done", "blocked"],
+          "properties": {
+            "backlog": {"$ref": "#/$defs/column"},
+            "needs_definition": {"$ref": "#/$defs/column"},
+            "ready": {"$ref": "#/$defs/column"},
+            "in_progress": {"$ref": "#/$defs/column"},
+            "automated_validation": {"$ref": "#/$defs/column"},
+            "human_review": {"$ref": "#/$defs/column"},
+            "done": {"$ref": "#/$defs/column"},
+            "blocked": {"$ref": "#/$defs/column"}
+          }
+        }
+      }
+    },
     "risk_policy": {
       "type": "object",
       "additionalProperties": false,
@@ -53,6 +78,7 @@
     }
   },
   "$defs": {
+    "column": {"type": "string", "pattern": "\\S"},
     "riskLevel": {
       "type": "object",
       "additionalProperties": false,

@@ -62,13 +62,14 @@ Qué significa cada parte:
 | `gh:<owner>/ai-project-starter` | De dónde se descarga la plantilla (un repositorio de GitHub). |
 | `mi-proyecto` | La carpeta nueva que se crea. Debe no existir todavía. |
 
-Copier te hará tres preguntas:
+Copier te hará cuatro preguntas:
 
 | Pregunta | Qué responder | Ejemplo |
 |---|---|---|
 | Clave del proyecto | Un nombre corto en MAYÚSCULAS, con guiones si hace falta. Aparece en los IDs y en la configuración. | `MI-APP` |
 | ¿Quién aprueba? | **Yo solo** si trabajas solo; **Un equipo** si otras personas revisarán tus PR. | Yo solo |
 | Aprobadores | Tu usuario de GitHub. Si es un equipo, los de todas las personas que aprueban, separados por comas. | `mi-usuario` |
+| ¿Tablero externo? | **No**, si es tu primera vez. Opcional: ver las tareas en Trello ([capítulo 8](/docs/guia/08-tablero.md)). | No |
 
 Al terminar verás un mensaje como `Proyecto MI-APP inicializado (aprobación: solo; aprobadores: ['mi-usuario'])`. Si no aparece, revisa la sección [Si algo falla](#si-algo-falla).
 
@@ -173,6 +174,7 @@ Copier no toca tu trabajo: el brief, los requisitos, la arquitectura, las tareas
 | Validador | Comprueba tareas, requisitos, aprobaciones y evidencias | `scripts/aps.py` |
 | Continuidad | Cada sesión empieza sabiendo en qué punto se quedó la anterior | `PROGRESS.md`, `DECISIONS.md` |
 | CI | Validación, búsqueda de secretos, la puerta de aprobación humana, y la compilación y los tests de tu producto | `.github/workflows/governance.yml` y `product.yml` |
+| Tablero | Opcional: las tareas en Trello, actualizadas solas desde el repositorio | `.github/workflows/board.yml`, `scripts/connectors/` |
 | Medición | Escenarios que comprueban que los agentes respetan las reglas | `evals/` |
 
 ## Seguridad

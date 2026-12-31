@@ -122,6 +122,20 @@
     "commands": [],
     "timeout_seconds": 900
   },
+  "board": {
+    "connector": "",
+    "url": "",
+    "columns": {
+      "backlog": "Backlog",
+      "needs_definition": "Por definir",
+      "ready": "Lista para empezar",
+      "in_progress": "En curso",
+      "automated_validation": "Validación automática",
+      "human_review": "Revisión humana",
+      "done": "Hecho",
+      "blocked": "Bloqueado"
+    }
+  },
   "risk_policy": {
     "low": {
       "required_reviews": [
