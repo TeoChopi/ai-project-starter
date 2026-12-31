@@ -10,14 +10,14 @@ flowchart TD
     end
     subgraph U["Consultar · cuando lo necesites"]
         direction LR
-        D["📅 4. El día a día"] ~~~ E["🧯 5. Cuando algo<br/>va mal"] ~~~ F["🏗️ 6. Proyectos que<br/>ya existen"] ~~~ G["📋 7. Referencia<br/>rápida"]
+        D["📅 4. El día a día"] ~~~ E["🧯 5. Cuando algo<br/>va mal"] ~~~ F["🏗️ 6. Proyectos que<br/>ya existen"] ~~~ G["📋 7. Referencia<br/>rápida"] ~~~ H["📌 8. Tablero<br/>de Trello"]
     end
     L --> U
 
     classDef cap fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
     classDef con fill:#dcfce7,stroke:#15803d,color:#0f172a
     class A,B,C cap
-    class D,E,F,G con
+    class D,E,F,G,H con
 ```
 
 ## Capítulos
@@ -31,8 +31,9 @@ flowchart TD
 | 5 | [Cuando algo va mal](05-cuando-algo-va-mal.md) | Qué significa cada bloqueo y error, y qué hacer | Consulta |
 | 6 | [Proyectos que ya existen](06-proyectos-existentes.md) | Entrar en un equipo, actualizar la plantilla, adoptarla en código existente | Consulta |
 | 7 | [Referencia rápida](07-referencia-rapida.md) | Comandos, estados, aprobaciones y dónde está cada cosa | Consulta |
+| 8 | [Ver las tareas en Trello](08-tablero.md) | Opcional: un tablero que se actualiza solo desde el repositorio | 15 min |
 
-Lee los capítulos 1 a 3 en orden la primera vez. Los capítulos 4 a 7 son de consulta: ve directamente al que necesites.
+Lee los capítulos 1 a 3 en orden la primera vez. Los capítulos 4 a 8 son de consulta: ve directamente al que necesites.
 
 ## Cómo leer esta guía
 

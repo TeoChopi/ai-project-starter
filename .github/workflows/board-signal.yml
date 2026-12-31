@@ -1,0 +1,21 @@
+# Tablero externo, paso 1 de 2: avisa de que ha cambiado alguna tarea. Guía, capítulo 8.
+#
+# Se ejecuta en la rama que se sube, así que esa rama puede cambiar este fichero: por eso no hace nada ni tiene permisos.
+# Al terminar, GitHub lanza board.yml con el código de la rama principal, que es el único que usa el token.
+name: board-signal
+
+on:
+  push:
+    paths:
+      - "docs/06-delivery/tasks/**" # si cambias task_dirs en ai-project.json, cámbialo aquí también
+      - "specs/*/tasks/**"
+      - "ai-project.json"
+
+permissions: {}
+
+jobs:
+  aviso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "Han cambiado las tareas. El workflow «board» actualiza el tablero."

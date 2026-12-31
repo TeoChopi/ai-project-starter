@@ -10,6 +10,9 @@ _exclude:
   - ".github/workflows/plantilla.yml"   # prueba la propia plantilla
   - ".github/README.md"   # README de la plantilla; el proyecto recibe el de la raíz
   - "/LICENSE"            # el proyecto elige su licencia; la de la plantilla viaja en LICENSE.ai-project-starter
+  # El tablero externo es opcional (guía, capítulo 8).
+  - "{% if board == 'none' %}.github/workflows/board.yml{% endif %}"
+  - "{% if board == 'none' %}.github/workflows/board-signal.yml{% endif %}"
   - "/VERSION"            # la versión de la plantilla; en el proyecto está en ai-project.json → template_version
   - "evals/results"
   - "build"
@@ -18,10 +21,10 @@ _exclude:
   - ".DS_Store"
 # En `copier update` no se pisa el trabajo propio del proyecto.
 _skip_if_exists:
-  - "README.md"
-  - "PROGRESS.md"
-  - "DECISIONS.md"
-  - "CHANGELOG.md"
+  - "/README.md"   # con la barra: los README de otras carpetas sí se actualizan
+  - "/PROGRESS.md"
+  - "/DECISIONS.md"
+  - "/CHANGELOG.md"
   - "docs/00-context/**"
   - "docs/01-discovery/**"
   - "docs/02-product/**"
@@ -37,6 +40,7 @@ _tasks:
   - >-
     python3 scripts/aps.py init --project-id {{ project_id }} --approval {{ approval_mode }}
     {%- for a in approvers.split(',') if a.strip() %} --approver {{ a.strip() }}{% endfor %}
+    {%- if board != 'none' %} --board '{{ board }}' --board-url '{{ board_url }}'{% endif %}
 
 project_id:
   type: str
@@ -56,3 +60,19 @@ approvers:
   type: str
   help: Logins de GitHub que pueden aprobar, separados por comas
   default: ""
+
+board:
+  type: str
+  help: ¿Quieres ver las tareas en un tablero externo? Es opcional y se puede activar más tarde
+  choices:
+    "No": none
+    Trello: trello
+  default: none
+
+board_url:
+  type: str
+  help: Dirección del tablero (p. ej. https://trello.com/b/AbCd1234/mi-tablero)
+  when: "{{ board != 'none' }}"
+  default: ""
+  validator: >-
+    {% if not (board_url | regex_search('^https://trello\\.com/b/[A-Za-z0-9]+(/[A-Za-z0-9_%-]*)?$')) %}Pega la dirección del tablero: https://trello.com/b/… sin nada detrás del nombre.{% endif %}

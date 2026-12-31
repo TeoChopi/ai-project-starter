@@ -441,7 +441,7 @@ SEARCHES = {"grep", "egrep", "fgrep", "rg"}
 _HARMLESS = {":", "cat", "cd", "date", "echo", "egrep", "fgrep", "grep", "head", "ls", "mkdir", "printf", "pwd", "rg", "tail", "tee", "true", "wc"}
 _HARMLESS_GIT = {"add", "branch", "checkout", "commit", "diff", "fetch", "grep", "log", "merge", "pull", "push", "restore", "rev-parse", "show", "status", "switch", "tag"}
 _HARMLESS_GH = {"pr", "issue", "release", "run"}
-_HARMLESS_APS = {"doctor", "export", "gate", "links", "metrics", "new-spec", "new-task", "next-id", "show", "status", "trace", "validate"}
+_HARMLESS_APS = {"board", "doctor", "export", "gate", "links", "metrics", "new-spec", "new-task", "next-id", "show", "status", "trace", "validate"}
 _GIT_WITH_TEXT = {"commit", "grep", "log", "merge", "tag"}
 
 

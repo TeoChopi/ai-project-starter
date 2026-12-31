@@ -11,7 +11,8 @@ Los más usados son `validate` (comprueba tareas, specs y documentos), `verify` 
 | Carpeta | Qué hay |
 |---|---|
 | `apslib/` | Las reglas. Las comparten los comandos, los hooks de `.claude/hooks/` y CI |
-| `ci/` | Lo que solo usa GitHub Actions: comprobar la aprobación humana |
+| `ci/` | Lo que solo usa GitHub Actions: comprobar la aprobación humana y actualizar el tablero externo |
+| `connectors/` | Los conectores del [tablero externo](connectors/README.md), que es opcional |
 | `tests/` | Los tests del sistema: `python3 -m unittest discover -s scripts/tests -t scripts/tests` |
 
 Todo lo de esta carpeta está protegido: un agente no puede cambiarlo.

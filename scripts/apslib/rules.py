@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 from . import gitutil, schema as schema_mod
+from .board import connector_path
 from .project import (
     ACTIVE_STATUSES,
     ConfigError,
@@ -215,11 +216,26 @@ def validate_config(project: Project, rep: Report) -> Project:
                 rep.err(str(exc))
                 wrong.add(key)
         project = Project(root=project.root, config={**project.config, **{k: v for k, v in DEFAULT_CONFIG.items() if k in wrong}})
+        for problem in board_errors(project):
+            rep.err(problem)
         if not project.cfg("approval").get("approvers"):
             rep.warn("ai-project.json: approval.approvers está vacío; el job approval-gate de CI no podrá verificar aprobaciones")
         if raw_cfg.get("project_id") == "PROJECT-KEY":
             rep.warn("ai-project.json: project_id sigue siendo PROJECT-KEY (ejecuta `python3 scripts/aps.py init`)")
     return project
+
+
+def board_errors(project: Project) -> List[str]:
+    """El tablero externo es opcional, pero a medias no funciona."""
+    board = project.cfg("board")
+    if not board["connector"]:
+        return []
+    out = []
+    if not connector_path(project.root, board["connector"]).is_file():
+        out.append(f"ai-project.json: board.connector: no existe scripts/connectors/{board['connector']}.py")
+    if not board["url"].startswith("https://"):
+        out.append("ai-project.json: board.url: pon la dirección del tablero, que empieza por https://")
+    return out
 
 
 def validate_epics(project: Project, rep: Report) -> Set[str]:

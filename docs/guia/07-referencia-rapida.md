@@ -1,6 +1,6 @@
 # 7. Referencia rápida
 
-[⬅ Proyectos que ya existen](06-proyectos-existentes.md) · [Índice](README.md)
+[⬅ Proyectos que ya existen](06-proyectos-existentes.md) · [Índice](README.md) · [Siguiente: Ver las tareas en Trello ➡](08-tablero.md)
 
 Todo lo que necesitas consultar a menudo, en tablas. Si algo de aquí no lo entiendes, el capítulo que lo explica está enlazado.
 
@@ -58,6 +58,7 @@ Se ejecutan en la terminal, desde la carpeta del proyecto: `python3 scripts/aps.
 | `validate` | Comprobar tareas, specs y documentos | `aps.py validate` · `--strict` (los avisos cuentan como errores) |
 | `verify` | `validate` + tus comandos de build y tests. Es lo que ejecuta el check `product` | `aps.py verify` |
 | `status` | Resumen de tareas; `--write` actualiza el tablero de `PROGRESS.md` | `aps.py status --write` |
+| `board` | En qué columna del tablero externo sale cada tarea ([capítulo 8](08-tablero.md)). No envía nada | `aps.py board` |
 | `show` | Ver una tarea entera | `aps.py show TASK-002` |
 | `next-id` | El siguiente ID libre | `aps.py next-id TASK` → `TASK-003` |
 | `new-spec` | Crear la carpeta de una spec (el número lo pone solo) | `aps.py new-spec detalle --title "Detalle de actividad" --epic EP-001` → `specs/002-detalle/` |
@@ -70,7 +71,7 @@ Se ejecutan en la terminal, desde la carpeta del proyecto: `python3 scripts/aps.
 | `doctor` | Revisar herramientas, proyecto y protección en GitHub | `aps.py doctor` |
 | `approve` | 🧑 Solo personas: aprobar tareas, specs, documentos, requisitos o épicas; hace commit y push | `aps.py approve TASK-002` · `aps.py approve SPEC-001` |
 | `approvers` | 🧑 Solo personas: añadir o quitar aprobadores, o cambiar el modo | `aps.py approvers add luis` · `aps.py approvers mode team` |
-| `github` | 🧑 Solo personas: crear la etiqueta y proteger la rama principal | `aps.py github` (muestra el plan) · `--apply` |
+| `github` | 🧑 Solo personas: crear la etiqueta, proteger la rama principal y, si usas tablero, el sitio de su token | `aps.py github` (muestra el plan) · `--apply` |
 | `init` | 🧑 Solo personas: configura el proyecto (lo lanza Copier) | — |
 | `migrate-v1` | Adaptar tareas de la versión 1 de la plantilla | `aps.py migrate-v1` |
 
@@ -238,4 +239,4 @@ Los términos básicos (spec, requisito EARS, criterio de aceptación, tarea, ev
 
 ---
 
-[⬅ Proyectos que ya existen](06-proyectos-existentes.md) · [Índice](README.md)
+[⬅ Proyectos que ya existen](06-proyectos-existentes.md) · [Índice](README.md) · [Siguiente: Ver las tareas en Trello ➡](08-tablero.md)

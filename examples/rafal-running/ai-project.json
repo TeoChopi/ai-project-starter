@@ -1,6 +1,6 @@
 {
   "$schema": "../../schemas/config.schema.json",
-  "template_version": "2.4.2",
+  "template_version": "2.5.0",
   "project_id": "RAFAL-RUNNING",
   "language": "es",
   "approval": {"mode": "solo", "approvers": ["OWNER"], "label": "human-approved", "min_approvals": 1},
@@ -9,6 +9,20 @@
   "test_globs": ["**/test/**", "**/commonTest/**", "**/androidTest/**", "**/iosTest/**"],
   "skip_markers": ["@Ignore", "@Disabled", "XCTSkip"],
   "verify": {"commands": [], "timeout_seconds": 900},
+  "board": {
+    "connector": "",
+    "url": "",
+    "columns": {
+      "backlog": "Backlog",
+      "needs_definition": "Por definir",
+      "ready": "Lista para empezar",
+      "in_progress": "En curso",
+      "automated_validation": "Validación automática",
+      "human_review": "Revisión humana",
+      "done": "Hecho",
+      "blocked": "Bloqueado"
+    }
+  },
   "risk_policy": {
     "low": {"required_reviews": ["code-reviewer"]},
     "medium": {"required_reviews": ["code-reviewer", "qa"]},

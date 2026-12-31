@@ -308,7 +308,7 @@ $ git switch -c chore/adoptar-ai-project-starter
 $ copier copy --trust gh:<owner>/ai-project-starter .
 ```
 
-Responde a las tres preguntas como en el capítulo 2. Después, por cada fichero que ya exista, Copier pregunta:
+Responde a las preguntas como en el capítulo 2. Después, por cada fichero que ya exista, Copier pregunta:
 
 ```text
  Overwrite .gitignore? (Y/n)

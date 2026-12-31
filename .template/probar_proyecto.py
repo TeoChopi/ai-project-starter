@@ -92,8 +92,13 @@ def main() -> int:
         return subprocess.run(args, cwd=root if root.exists() else REPO, env=env).returncode
 
     answers = {"project_id": "DEMO", "approval_mode": "team" if adapted else "solo", "approvers": "ana,luis" if adapted else "ana"}
+    if adapted:
+        answers.update(board="trello", board_url="https://trello.com/b/AbCd1234/demo")
     data = [part for key, value in answers.items() for part in ("-d", f"{key}={value}")]
     if run("copier", "copy", "--trust", "--defaults", "--vcs-ref", "HEAD", *data, str(REPO), str(root)):
+        return 1
+    if (root / ".github/workflows/board.yml").exists() != adapted:
+        print("El workflow del tablero tiene que estar solo si se ha elegido uno.")
         return 1
     if adapted:
         adapt(root)

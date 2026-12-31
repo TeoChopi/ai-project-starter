@@ -105,7 +105,7 @@ $ copier copy --trust gh:<owner>/ai-project-starter mi-app
 
 ```mermaid
 flowchart LR
-    T["📦 Plantilla<br/>en GitHub"] -- "copier copy" --> Q["❓ 3 preguntas"]
+    T["📦 Plantilla<br/>en GitHub"] -- "copier copy" --> Q["❓ 4 preguntas"]
     Q --> G["📁 Carpeta mi-app<br/>con todos los ficheros"]
     G -- "--trust: ejecuta<br/>aps.py init" --> C["⚙️ Configurada<br/>con tus respuestas"]
 
@@ -120,13 +120,14 @@ flowchart LR
 | `gh:<owner>/ai-project-starter` | Dónde está la plantilla: un repositorio de GitHub |
 | `mi-app` | La carpeta que se va a crear. No debe existir |
 
-Copier te hará tres preguntas:
+Copier te hará cuatro preguntas:
 
 | Pregunta | Qué responder | Ejemplo |
 |---|---|---|
 | Clave del proyecto | Nombre corto en MAYÚSCULAS. Se usa en IDs y configuración | `MI-APP` |
 | ¿Quién aprueba? | **Yo solo** si trabajas solo. **Un equipo** si otras personas revisarán | Yo solo |
 | Aprobadores | Tu usuario de GitHub (o los del equipo, separados por comas) | `mi-usuario` |
+| ¿Tablero externo? | **No**, si es tu primera vez. Se puede activar cuando quieras ([capítulo 8](08-tablero.md)) | No |
 
 Al final verás esto (salida real):
 

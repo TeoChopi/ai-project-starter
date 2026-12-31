@@ -34,7 +34,7 @@ REQ_ID_RE = re.compile(r"^(FR|NFR|BR)-[0-9]{3,}$")
 PLACEHOLDER_RE = re.compile(r"\[\.\.\.\]|\[pendiente\]|\.\.\.$")
 
 DEFAULT_CONFIG = {
-    "template_version": "2.4.2",
+    "template_version": "2.5.0",
     "project_id": "PROJECT-KEY",
     "approval": {"mode": "solo", "approvers": [], "label": "human-approved", "min_approvals": 1},
     "protected_paths": ["AGENTS.md", "CLAUDE.md", "ai-project.json", ".claude/**", ".github/**", "schemas/**", "scripts/**"],
@@ -54,6 +54,13 @@ DEFAULT_CONFIG = {
     ],
     "design_files": ["**/*.pen"],
     "verify": {"commands": [], "timeout_seconds": 900},
+    "board": {
+        "connector": "", "url": "",
+        "columns": {
+            "backlog": "Backlog", "needs_definition": "Por definir", "ready": "Lista para empezar", "in_progress": "En curso",
+            "automated_validation": "Validación automática", "human_review": "Revisión humana", "done": "Hecho", "blocked": "Bloqueado",
+        },
+    },
     "risk_policy": {
         "low": {"required_reviews": ["code-reviewer"]},
         "medium": {"required_reviews": ["code-reviewer", "qa"]},

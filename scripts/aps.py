@@ -9,6 +9,7 @@ Uso rápido (desde la raíz del repositorio):
     python3 scripts/aps.py export              # build/backlog.json y build/backlog.csv (CSV seguro)
     python3 scripts/aps.py trace               # build/traceability.md
     python3 scripts/aps.py gate --base origin/main   # cambios que exigen aprobación humana
+    python3 scripts/aps.py board               # qué se ve en el tablero externo (Trello u otro)
     python3 scripts/aps.py show TASK-001
     python3 scripts/aps.py next-id FR
     python3 scripts/aps.py new-spec calendario --title "Calendario de actividades" --epic EP-001
@@ -33,7 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from apslib import __version__, gate as gate_mod, gitutil, reports, rules  # noqa: E402
+from apslib import __version__, board as board_mod, gate as gate_mod, gitutil, reports, rules  # noqa: E402
 from apslib.project import EPICS_FILE, ConfigError, Project, read_requirements, task_index  # noqa: E402
 from apslib.schema import HAVE_JSONSCHEMA  # noqa: E402
 
@@ -120,6 +121,22 @@ def cmd_status(args) -> int:
         else:
             print("No existe PROGRESS.md", file=sys.stderr)
             return 1
+    return 0
+
+
+def cmd_board(args) -> int:
+    """Lo mismo que se enviaría al tablero, sin enviarlo: eso solo lo hace GitHub, que es quien tiene el token."""
+    proj = _project(args)
+    config = proj.cfg("board")
+    main = board_mod.main_ref(proj.root)
+    cards, notes = board_mod.cards(proj, main or "HEAD")
+    if not main:
+        notes.append("no sé cuál es la rama principal de GitHub: esto es lo que hay en la rama actual (git fetch, o git remote set-head origin -a)")
+    for card in cards:
+        print(gate_mod.printable(f"{config['columns'][card.status]:<22} {card.name}" + (f"  (rama {card.branch})" if card.branch else "")))
+    for note in notes:
+        print(gate_mod.printable(f"AVISO: {note}"))
+    print(f"{len(cards)} tarea(s) en {main.replace('refs/remotes/', '') or 'la rama actual'}. " + (f"Tablero: {config['url']}" if config["connector"] else "No hay ningún tablero configurado (guía, capítulo 8)."))
     return 0
 
 
@@ -460,6 +477,8 @@ def cmd_init(args) -> int:
     cfg["project_id"] = args.project_id
     cfg["approval"]["mode"] = args.approval
     cfg["approval"]["approvers"] = [a.lstrip("@") for a in (args.approver or [])]
+    if args.board:
+        cfg["board"].update(connector=args.board, url=args.board_url)
     cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     epics_path = proj.root / EPICS_FILE
     epics = json.loads(epics_path.read_text(encoding="utf-8"))
@@ -561,6 +580,9 @@ def main(argv=None) -> int:
     p.add_argument("--write", action="store_true", help="actualiza el tablero de PROGRESS.md")
     p.set_defaults(func=cmd_status)
 
+    p = sub.add_parser("board", help="qué se ve en el tablero externo (Trello u otro)")
+    p.set_defaults(func=cmd_board)
+
     p = sub.add_parser("show", help="muestra una tarea delimitada como datos")
     p.add_argument("task_id")
     p.set_defaults(func=cmd_show)
@@ -615,6 +637,8 @@ def main(argv=None) -> int:
     p.add_argument("--project-id", required=True)
     p.add_argument("--approval", choices=["solo", "team"], required=True)
     p.add_argument("--approver", action="append", help="login de GitHub de quien aprueba (repetible)")
+    p.add_argument("--board", help="conector del tablero externo (trello)")
+    p.add_argument("--board-url", default="", help="dirección del tablero")
     p.set_defaults(func=cmd_init)
 
     p = sub.add_parser("migrate-v1", help="adapta tareas v1 al esquema v2")

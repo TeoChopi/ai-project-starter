@@ -1,5 +1,23 @@
 # Changelog de la plantilla
 
+## [2.5.0] — 2026-12-31
+
+### Añadido
+- **Tablero de Trello, opcional.** Las tareas aparecen en Trello, cada una en la columna de su estado, y se mueven solas al subir los cambios a GitHub. Va en un solo sentido: mover una tarjeta no cambia ni aprueba nada. Copier pregunta si lo quieres; si dices que no, no se copia nada (guía, capítulo 8; D-043).
+- Se puede conectar otra herramienta escribiendo un fichero en `scripts/connectors/`. Solo se incluye el de Trello.
+- `aps.py board`: en qué columna sale cada tarea, sin enviar nada.
+- `aps.py github --apply` y `aps.py doctor` crean y comprueban el sitio de GitHub donde se guarda el token, para que solo lo pueda usar la rama principal.
+
+### Corregido
+- Copier trataba cualquier `README.md` como si fuera el tuyo, y el de `scripts/` no se actualizaba.
+
+### Migración desde 2.4.2
+1. `copier update --trust` en una rama, desde una terminal normal (guía, capítulo 6). Pregunta por el tablero: responde **No** si no lo quieres. Fusiona la PR.
+2. Si Copier deja un conflicto en `scripts/README.md`, quédate con el de la plantilla, que es el que no se actualizaba: `git checkout --theirs scripts/README.md`.
+3. Si has elegido Trello, sigue el capítulo 8 desde el paso 2.
+
+Si vienes de una versión anterior, sigue antes la migración de la 2.4.0.
+
 ## [2.4.2] — 2026-12-31
 
 Actualiza si usas pre-commit o `git worktree`.
