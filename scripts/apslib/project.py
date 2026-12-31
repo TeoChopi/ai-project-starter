@@ -34,7 +34,7 @@ REQ_ID_RE = re.compile(r"^(FR|NFR|BR)-[0-9]{3,}$")
 PLACEHOLDER_RE = re.compile(r"\[\.\.\.\]|\[pendiente\]|\.\.\.$")
 
 DEFAULT_CONFIG = {
-    "template_version": "2.4.0",
+    "template_version": "2.4.1",
     "project_id": "PROJECT-KEY",
     "approval": {"mode": "solo", "approvers": [], "label": "human-approved", "min_approvals": 1},
     "protected_paths": ["AGENTS.md", "CLAUDE.md", "ai-project.json", ".claude/**", ".github/**", "schemas/**", "scripts/**"],
@@ -363,12 +363,12 @@ class Project:
                 raise ConfigError(f"{CONFIG_FILE}: «{pattern}» no sirve como ruta: tiene que ser relativa a la raíz del proyecto")
             matches = sorted(self.root.glob(pattern + suffix))
             for p in matches:
-                rel = self.rel(p)
-                if any(part.startswith("_") for part in rel.split("/")):
+                # Donde está, sin seguir enlaces: `rel` da una ruta absoluta si el enlace está roto, y con ella contarían
+                # también las carpetas de fuera del proyecto.
+                inside = p.relative_to(self.root).parts
+                if any(part.startswith("_") or part in {".git", "node_modules", "build"} for part in inside):
                     continue  # specs/_template y similares
-                if any(part in {".git", "node_modules", "build"} for part in rel.split("/")):
-                    continue
-                found[rel] = p
+                found[self.rel(p)] = p
         return [found[k] for k in sorted(found)]
 
     def task_paths(self) -> List[Path]:

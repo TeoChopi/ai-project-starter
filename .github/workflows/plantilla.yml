@@ -1,0 +1,35 @@
+# Solo de la plantilla: `copier.yml` no lo copia a los proyectos.
+# Los tests del sistema también se ejecutan en cada proyecto. Aquí se genera uno con Copier y se comprueba que pasan.
+name: plantilla
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plantilla-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proyecto-generado:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        proyecto: [nuevo, adaptado]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Instalar Copier y jsonschema (versiones fijadas)
+        run: python -m pip install --disable-pip-version-check "copier==9.19.3" "jsonschema==4.26.0"
+      - name: Generar el proyecto y ejecutar en él los tests
+        run: python .template/probar_proyecto.py ${{ matrix.proyecto }}

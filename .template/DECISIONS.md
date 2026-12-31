@@ -251,4 +251,11 @@
 - Contexto: `git commit -m "… git push --force"` o `grep .env .gitignore` se bloqueaban por las palabras que contienen (AUD-023).
 - Elegido: una lista corta de comandos inofensivos. Si todos los de la línea están en ella, los textos entre comillas no cuentan. Con cualquier otro, se busca en todo el texto, como antes.
 - Descartado: una lista de los que ejecutan texto. La revisión encontró decenas que faltaban (`make`, `at`, `setsid`, `python3 x.py`…).
-- Tipo: Propuesta. Fusionada con la PR #46, que no la señalaba como decisión: se confirma al aprobar la PR de la v2.4.0.
+- Tipo: Confirmada por Teo al aprobar la PR #49 (2026-12-30).
+
+### D-042 — La CI de la plantilla genera un proyecto y ejecuta en él los tests (2026-12-31)
+- Contexto: los tests del sistema viajan a los proyectos, donde forman parte de un check obligatorio. Varios dependían de ficheros que cada proyecto cambia, y en la plantilla no se veía. Lo detectó el proyecto Siddhara.
+- Elegido: `.github/workflows/plantilla.yml`, que no se copia a los proyectos. Genera dos con Copier, uno recién creado y otro adaptado en modo equipo, dentro de una carpeta `_work`. Los tests usan `scripts/tests/fixtures/ai-project.json`, y otro test comprueba que es la configuración de la plantilla.
+- Dependencia nueva, solo en CI y en un job sin secretos: `copier==9.19.3` (PyPI, licencia MIT, repositorio copier-org/copier). Es la herramienta con la que se crean los proyectos.
+- Descartado: no copiar los tests a los proyectos (son los que dicen si los hooks siguen funcionando allí); imitar a Copier en un test (no vería un error de `copier.yml`).
+- Tipo: Propuesta. Se confirma al aprobar la PR de la v2.4.1.

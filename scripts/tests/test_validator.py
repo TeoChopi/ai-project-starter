@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from apslib import reports, rules, schema  # noqa: E402
 from apslib.project import Project, match_glob, parse_front_matter  # noqa: E402
-from helpers import REPO, TempProject, task  # noqa: E402
+from helpers import REPO, TempProject, default_config, task  # noqa: E402
 
 READY_APPROVAL = [{"gate": "ready", "by": "teo", "at": "2026-12-16"}]
 
@@ -51,7 +51,7 @@ class ValidatorTest(unittest.TestCase):
     def test_malformed_data_gives_an_error_that_names_the_file(self):
         """Nunca una traza de Python: no dice qué fichero hay que corregir."""
         done = task(status="done", approvals=READY_APPROVAL + [{"gate": "done", "by": "teo", "at": "2026-12-17"}])
-        cfg = json.loads((REPO / "ai-project.json").read_text(encoding="utf-8"))
+        cfg = default_config()
         rel = "docs/06-delivery/tasks/TASK-001.json"
         cases = {
             "configuración rota": ("ai-project.json", "{"),
@@ -91,7 +91,7 @@ class ValidatorTest(unittest.TestCase):
 
     def test_a_wrong_path_in_the_configuration_stops_the_hook(self):
         """El hook no sabe qué tests están bloqueados: tiene que negar, no seguir como si no hubiera ninguno."""
-        cfg = json.loads((REPO / "ai-project.json").read_text(encoding="utf-8"))
+        cfg = default_config()
         self.p.write_json("ai-project.json", {**cfg, "task_dirs": ["/docs/06-delivery/tasks"]})
         payload = {"tool_name": "Write", "tool_input": {"file_path": str(self.p.dir / "src/a.kt"), "content": "x"}, "cwd": str(self.p.dir)}
         env = {**os.environ, "CLAUDE_PROJECT_DIR": str(self.p.dir)}
@@ -109,7 +109,7 @@ class ValidatorTest(unittest.TestCase):
                 self.assertIn("functional-requirements.md: no está guardado en UTF-8", out.stderr)
 
     def test_commands_explain_a_wrong_path_in_the_configuration(self):
-        cfg = json.loads((REPO / "ai-project.json").read_text(encoding="utf-8"))
+        cfg = default_config()
         self.p.write_json("ai-project.json", {**cfg, "task_dirs": ["/docs/06-delivery/tasks"]})
         out = subprocess.run([sys.executable, str(REPO / "scripts/aps.py"), "--root", str(self.p.dir), "status"], capture_output=True, text=True)
         self.assertEqual((out.returncode, "Traceback" in out.stderr), (2, False))
@@ -130,6 +130,24 @@ class ValidatorTest(unittest.TestCase):
         os.symlink("/no/existe", self.p.dir / "docs/02-product/roto.md")
         rep = self.run_rules()
         self.assertError(rep, "docs/02-product/roto.md")
+
+    def test_the_folder_of_the_project_does_not_hide_a_broken_link(self):
+        """Solo se descartan `_plantillas` y `build/` del proyecto, no las carpetas en las que esté guardado."""
+        for folder in ("_work", "build", "node_modules"):
+            with self.subTest(folder):
+                root = self.p.dir / folder / "app"
+                (root / "docs/02-product").mkdir(parents=True)
+                (root / "docs/_borradores").mkdir()
+                (root / "ai-project.json").write_text(json.dumps(default_config()), encoding="utf-8")
+                for doc in ("docs/02-product/roto.md", "docs/_borradores/roto.md"):
+                    os.symlink("/no/existe", root / doc)
+                self.assertEqual([p.relative_to(root.resolve()).as_posix() for p in Project.load(root).governed_docs()], ["docs/02-product/roto.md"])
+
+    def test_a_link_to_a_skipped_folder_is_not_skipped(self):
+        """La tarea o el documento está donde dice su ruta, aunque sea un enlace a una carpeta que no se mira."""
+        self.p.write("docs/02-product/_viejo/x.md", "---\nstatus: listo\n---\n")
+        os.symlink("_viejo/x.md", self.p.dir / "docs/02-product/vision.md")
+        self.assertError(self.run_rules(), "status")
 
     def test_the_rest_is_still_checked_when_one_task_is_malformed(self):
         self.p.write_task(task(id="TASK-001", evidence=5))
