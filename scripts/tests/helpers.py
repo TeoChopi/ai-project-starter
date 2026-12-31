@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,22 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 
 from apslib import __version__  # noqa: E402
+
+
+def isolate_git() -> None:
+    """Que git no dependa de la máquina ni, sobre todo, toque el repositorio de verdad.
+
+    Al hacer commit, git da a sus hooks (y pre-commit, a estos tests) variables como GIT_DIR o GIT_INDEX_FILE. Con
+    ellas, un `git add` en un proyecto temporal prepara sus ficheros en el repositorio de quien hace el commit.
+    """
+    for name in subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True, check=True).stdout.split():
+        os.environ.pop(name, None)
+    os.environ.update(GIT_CONFIG_GLOBAL=str(Path(__file__).parent / "fixtures/gitconfig"), GIT_CONFIG_NOSYSTEM="1")
+
+
+isolate_git()
+# Lo que cada persona tiene en su .claude y no está en el repositorio.
+PERSONAL = ("settings.local.json", "worktrees", "*.log")
 
 BASE_TASK = {
     "schema_version": 2,
@@ -64,7 +81,7 @@ class TempProject:
     def __init__(self, git: bool = False, req_status: str = "Aprobado"):
         self.dir = Path(tempfile.mkdtemp(prefix="aps-test-"))
         for rel in ["schemas", "scripts", ".claude"]:
-            shutil.copytree(REPO / rel, self.dir / rel, ignore=shutil.ignore_patterns("__pycache__", "tests"))
+            shutil.copytree(REPO / rel, self.dir / rel, ignore=shutil.ignore_patterns("__pycache__", "tests", *PERSONAL))
         self.write_json("ai-project.json", default_config())
         (self.dir / "docs/06-delivery/tasks").mkdir(parents=True)
         (self.dir / "docs/02-product").mkdir(parents=True)

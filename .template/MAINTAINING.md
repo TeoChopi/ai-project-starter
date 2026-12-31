@@ -22,7 +22,7 @@ python3 evals/run_evals.py --live --runs 3     # si cambiaste AGENTS.md, skills,
 
 ## Reglas
 
-- Los tests de `scripts/tests/` también se ejecutan en los proyectos: no pueden depender de un fichero que el proyecto cambie. Si es inevitable, sáltalos cuando no exista `copier.yml`. Si cambias `ai-project.json`, cambia también `scripts/tests/fixtures/ai-project.json`.
+- Los tests de `scripts/tests/` también se ejecutan en los proyectos: no pueden depender de un fichero que el proyecto cambie. Si es inevitable, sáltalos cuando no exista `copier.yml`. Tampoco de la máquina: se ejecutan dentro de los commits de cada persona, así que todo test que use git importa `helpers`, que lo aísla. Si cambias `ai-project.json`, cambia también `scripts/tests/fixtures/ai-project.json`.
 - Si una PR cambia el flujo, un comando o un mensaje del sistema, actualiza el capítulo de `docs/guia/` que lo explica, con salidas reales (genera un proyecto de prueba con Copier y copia lo que sale). CI comprueba los enlaces con `aps.py links`.
 - Antes de publicar, renderiza los diagramas Mermaid y míralos: si uno no se lee a tamaño normal, divídelo. Esta orden deja las imágenes en `/tmp/diagramas` y dice `ROTO` si alguno tiene un error de sintaxis:
 
