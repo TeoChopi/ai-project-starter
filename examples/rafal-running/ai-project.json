@@ -1,6 +1,6 @@
 {
   "$schema": "../../schemas/config.schema.json",
-  "template_version": "2.4.1",
+  "template_version": "2.4.2",
   "project_id": "RAFAL-RUNNING",
   "language": "es",
   "approval": {"mode": "solo", "approvers": ["OWNER"], "label": "human-approved", "min_approvals": 1},

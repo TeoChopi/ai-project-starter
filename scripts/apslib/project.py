@@ -34,7 +34,7 @@ REQ_ID_RE = re.compile(r"^(FR|NFR|BR)-[0-9]{3,}$")
 PLACEHOLDER_RE = re.compile(r"\[\.\.\.\]|\[pendiente\]|\.\.\.$")
 
 DEFAULT_CONFIG = {
-    "template_version": "2.4.1",
+    "template_version": "2.4.2",
     "project_id": "PROJECT-KEY",
     "approval": {"mode": "solo", "approvers": [], "label": "human-approved", "min_approvals": 1},
     "protected_paths": ["AGENTS.md", "CLAUDE.md", "ai-project.json", ".claude/**", ".github/**", "schemas/**", "scripts/**"],

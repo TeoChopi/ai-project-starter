@@ -1,5 +1,21 @@
 # Changelog de la plantilla
 
+## [2.4.2] — 2026-12-31
+
+Actualiza si usas pre-commit o `git worktree`.
+
+### Corregido
+- **Importante — los tests del sistema podían estropear lo que ibas a guardar.** Al hacer un commit desde un `git worktree`, pre-commit los ejecuta con variables de git que apuntan a tu repositorio, y dejaban preparado el borrado de tus ficheros. Los ficheros en sí no se perdían. Ahora los tests quitan esas variables.
+- En un commit normal, 10 de esos tests fallaban por el mismo motivo y no dejaban guardar una actualización de la plantilla.
+- Tampoco dependen ya de tu configuración global de git ni de tu `.claude/settings.local.json`.
+
+### Migración desde 2.4.1
+`copier update --trust` en una rama, desde una terminal normal (guía, capítulo 6), y fusiona la PR.
+
+Si pre-commit no te deja guardar la actualización a la 2.4.0 o la 2.4.1 por «tests del sistema», guárdala con `SKIP=aps-tests git commit -m "…"` y actualiza después a esta versión. Esos mismos tests se ejecutan en la PR.
+
+Si vienes de una versión anterior, sigue antes la migración de la 2.4.0.
+
 ## [2.4.1] — 2026-12-31
 
 Actualiza si tu proyecto sale de la plantilla: `validate` podía quedarse en rojo en todas tus PR sin que hubiera nada mal.

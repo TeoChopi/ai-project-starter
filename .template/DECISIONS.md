@@ -258,4 +258,4 @@
 - Elegido: `.github/workflows/plantilla.yml`, que no se copia a los proyectos. Genera dos con Copier, uno recién creado y otro adaptado en modo equipo, dentro de una carpeta `_work`. Los tests usan `scripts/tests/fixtures/ai-project.json`, y otro test comprueba que es la configuración de la plantilla.
 - Dependencia nueva, solo en CI y en un job sin secretos: `copier==9.19.3` (PyPI, licencia MIT, repositorio copier-org/copier). Es la herramienta con la que se crean los proyectos.
 - Descartado: no copiar los tests a los proyectos (son los que dicen si los hooks siguen funcionando allí); imitar a Copier en un test (no vería un error de `copier.yml`).
-- Tipo: Propuesta. Se confirma al aprobar la PR de la v2.4.1.
+- Tipo: Confirmada por Teo al aprobar la PR #50 (2026-12-31).

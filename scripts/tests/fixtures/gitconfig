@@ -1,0 +1,4 @@
+# La configuración global de git durante los tests: sin la firma, los hooks ni los ficheros ignorados de quien los ejecuta.
+[core]
+	excludesFile = /dev/null
+	attributesFile = /dev/null

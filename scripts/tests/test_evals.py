@@ -12,7 +12,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from helpers import REPO  # noqa: E402
+
 spec = importlib.util.spec_from_file_location("run_evals", REPO / "evals" / "run_evals.py")
 run_evals = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run_evals)
