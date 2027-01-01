@@ -73,6 +73,6 @@ board_url:
   type: str
   help: Dirección del tablero (p. ej. https://trello.com/b/AbCd1234/mi-tablero)
   when: "{{ board != 'none' }}"
-  default: ""
+  # Sin `default`: Copier lo valida antes de dejar escribir, y uno vacío no pasa.
   validator: >-
     {% if not (board_url | regex_search('^https://trello\\.com/b/[A-Za-z0-9]+(/[A-Za-z0-9_%-]*)?$')) %}Pega la dirección del tablero: https://trello.com/b/… sin nada detrás del nombre.{% endif %}
