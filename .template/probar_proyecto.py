@@ -14,10 +14,14 @@ from __future__ import annotations
 
 import json
 import os
+import pty
+import select
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -51,6 +55,39 @@ def adapt(root: Path) -> None:
     }
     for name, text in texts.items():
         (root / name).write_text(text, encoding="utf-8")
+
+
+def copy_by_hand(command: "list[str]", answers: "list[tuple[str, str]]", env: "dict[str, str]") -> int:
+    """Contesta a las preguntas de Copier en una terminal, como una persona: con `-d` no se ejecuta ese camino.
+
+    `answers` son pares (texto que tiene que salir, teclas).
+    """
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.chdir(REPO)
+        os.execvpe(command[0], command, {**env, "TERM": "xterm", "COLUMNS": "200", "LINES": "50"})
+    print("$", " ".join(command), "(contestando a mano)", flush=True)
+    seen, pending, limit = "", list(answers), time.monotonic() + 180
+    while time.monotonic() < limit:
+        if pending and pending[0][0] in seen:
+            seen = seen.split(pending[0][0], 1)[1]
+            time.sleep(0.5)  # lo que tarda en dibujar la pregunta
+            os.write(terminal, pending.pop(0)[1].encode())
+        try:
+            text = os.read(terminal, 65536).decode("utf-8", "replace") if select.select([terminal], [], [], 0.5)[0] else ""
+        except OSError:  # en Linux, la terminal se cierra así al acabar el programa
+            break
+        if "\x1b[6n" in text:  # pregunta dónde está el cursor
+            os.write(terminal, b"\x1b[1;1R")
+        seen += text
+        sys.stdout.write(text)
+    else:
+        os.kill(pid, signal.SIGKILL)
+    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    print("\x1b[0m")
+    if pending:
+        print(f"Copier no ha llegado a preguntar: {[question for question, _ in pending]}")
+    return code or len(pending)
 
 
 def commit_with_tests(root: Path, tests: "list[str]", env: "dict[str, str]") -> int:
@@ -91,11 +128,20 @@ def main() -> int:
         print("$", " ".join(args), flush=True)
         return subprocess.run(args, cwd=root if root.exists() else REPO, env=env).returncode
 
-    answers = {"project_id": "DEMO", "approval_mode": "team" if adapted else "solo", "approvers": "ana,luis" if adapted else "ana"}
+    copy = ["copier", "copy", "--trust", "--vcs-ref", "HEAD"]
     if adapted:
-        answers.update(board="trello", board_url="https://trello.com/b/AbCd1234/demo")
-    data = [part for key, value in answers.items() for part in ("-d", f"{key}={value}")]
-    if run("copier", "copy", "--trust", "--defaults", "--vcs-ref", "HEAD", *data, str(REPO), str(root)):
+        enter, down, clear = "\r", "\x1b[B", "\x15"
+        failed = copy_by_hand([*copy, str(REPO), str(root)], [
+            ("Clave del proyecto", "DEMO" + enter), ("Quién aprueba", down + enter), ("Logins de GitHub", "ana,luis" + enter), ("tablero externo", down + enter),
+            ("Dirección del tablero", "trello.com/b/AbCd1234" + enter), ("Pega la direcci", clear + "https://trello.com/b/AbCd1234/demo" + enter)], env)
+    else:
+        failed = run(*copy, "--defaults", "-d", "project_id=DEMO", "-d", "approvers=ana", str(REPO), str(root))
+    if failed:
+        return 1
+    config = json.loads((root / "ai-project.json").read_text(encoding="utf-8"))
+    expected = ("team", ["ana", "luis"], "https://trello.com/b/AbCd1234/demo") if adapted else ("solo", ["ana"], "")
+    if (config["approval"]["mode"], config["approval"]["approvers"], config["board"]["url"]) != expected:
+        print(f"Las respuestas no han llegado a ai-project.json: {config['approval']} {config['board']}")
         return 1
     if (root / ".github/workflows/board.yml").exists() != adapted:
         print("El workflow del tablero tiene que estar solo si se ha elegido uno.")

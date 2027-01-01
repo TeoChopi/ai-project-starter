@@ -1,5 +1,15 @@
 # Changelog de la plantilla
 
+## [2.5.1] — 2027-01-01
+
+### Corregido
+- Al elegir Trello, Copier se paraba con `Validation error for question 'board_url'` antes de dejarte escribir la dirección. No llegaba a cambiar nada en el proyecto.
+
+### Migración desde 2.5.0
+`copier update --trust` en una rama, desde una terminal normal (guía, capítulo 6), y fusiona la PR. Si ya activaste el tablero dando las respuestas en el comando (`-d board=trello -d board_url=…`), no hay ninguna diferencia.
+
+Si vienes de una versión anterior, sigue antes la migración de la 2.5.0.
+
 ## [2.5.0] — 2026-12-31
 
 ### Añadido
